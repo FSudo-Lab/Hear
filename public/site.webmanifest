@@ -1,0 +1,8 @@
+{
+  "name": "Hear",
+  "short_name": "Hear",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }],
+  "theme_color": "#1D6FB8",
+  "background_color": "#EEF5FB",
+  "display": "standalone"
+}
