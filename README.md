@@ -1,4 +1,23 @@
-<img width="1915" height="1074" alt="image" src="https://github.com/user-attachments/assets/cbcaeae7-c414-4f22-898f-85894a2cce18" /># Clearvoice Report Compass
+# Clearvoice Report Compass
+
+## Run the H-001 mockup for QA
+
+Open the interactive demo locally with Node.js and npm. For a fresh checkout:
+
+```sh
+git clone --branch task/H-001 --single-branch https://github.com/FSudo-Lab/Hear.git
+cd Hear
+npm ci
+npm run dev
+```
+
+Open the **Local** URL printed in the terminal. On the homepage, choose **Sign in to report**, select a demo account, then choose **Sign in** to reach the dashboard. **Create account** opens the registration form.
+
+To test the production build locally, run `npm run build` followed by `npm run preview` and open the URL it prints. The first production preview downloads the pinned Wrangler CLI to run the Cloudflare worker locally.
+
+### Homepage screenshot
+
+<img width="1915" height="1074" alt="image" src="https://github.com/user-attachments/assets/cbcaeae7-c414-4f22-898f-85894a2cce18" />
 
 make a whistleblower app with this design(1st image attached) and the whistle contains
 
