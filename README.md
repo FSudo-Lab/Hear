@@ -1,4 +1,4 @@
-# Clearvoice Report Compass
+<img width="1915" height="1074" alt="image" src="https://github.com/user-attachments/assets/cbcaeae7-c414-4f22-898f-85894a2cce18" /># Clearvoice Report Compass
 
 make a whistleblower app with this design(1st image attached) and the whistle contains
 
@@ -29,3 +29,31 @@ cd <repository-name>
 npm i
 npm run dev
 ```
+## Issue
+
+H-001 calls for an initial Hear UI mockup based on the previous version and the requested revisions. Employees, HR, and approvers need to walk through a case from reporting to resolution, while system admins need to review how workspace access is managed.
+
+## Solution
+
+- Added role-specific dashboards, navigation, and a guided tour that spotlights key features. Users can replay the tour from Settings.
+- Built the confidential reporting flow with draft saving, submission confirmation, and case tracking.
+- Added a case workspace for reviewing details, evidence, notices, and conversations. Users can enter and exit full screen while keeping their place.
+- Added confirmation dialogs for sign-out, account activation changes, and eSignature removal.
+- Updated the Hear logo for dark mode and removed global quick search.
+
+## Files Changed
+
+- `src/routes/` and `src/components/` — role-specific pages, reporting forms, case workspace, guided tour, and shared controls.
+- `src/lib/mock/`, `src/lib/hear.tsx`, and `src/lib/types.ts` — local demo data and the API used by the screens.
+- `src/styles.css` and `public/` — theme, branding, and responsive layout.
+- `src/test/` — routing and case workflow tests.
+
+## Testing and Verification
+
+- All 19 automated tests passed.
+- TypeScript check and production build passed.
+- ESLint reported 0 errors and 18 warnings.
+
+## Database / API Changes
+
+The mockup uses a local demo backend with sample accounts and cases. No database migration or production deployment is included.
