@@ -1,0 +1,410 @@
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { useState, type ReactNode } from "react";
+import {
+  BarChart3,
+  BookOpen,
+  FileText,
+  LayoutGrid,
+  ListChecks,
+  LogOut,
+  Menu,
+  Plus,
+  History,
+  ScrollText,
+  Settings,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
+import { ConfirmButton } from "@/components/confirm";
+import { HearLogo } from "@/components/brand/logo";
+import { NotificationBell } from "@/components/notifications";
+import { Onboarding, type TourPage } from "@/components/onboarding";
+import { ThemeToggle, useTheme } from "@/components/theme";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { cn } from "@/lib/utils";
+import { useHear, useSession } from "@/lib/hear";
+import { ROLE_LABEL, type Profile, type Role } from "@/lib/types";
+
+/**
+ * Signed-in frame, kept from the original Hear design: a glass header that spans the
+ * full width (logo far left, controls far right), a narrow left nav and a content
+ * column that alone scrolls. Recent activity has its own page (/activity).
+ * Phones get a bottom tab bar (four main items + More).
+ */
+type NavItem = {
+  to: TourPage;
+  label: string;
+  icon: LucideIcon;
+  dot?: boolean;
+  /** Shorter label for the phone tab bar. */
+  short?: string;
+};
+
+const NAV: Record<Role, NavItem[]> = {
+  employee: [
+    { to: "/dashboard", label: "Dashboard", icon: LayoutGrid },
+    { to: "/report", label: "File a report", icon: Plus, short: "Report" },
+    { to: "/cases", label: "My cases", icon: FileText, dot: true, short: "Cases" },
+    { to: "/activity", label: "Recent activity", icon: History, short: "Activity" },
+    { to: "/policies", label: "Code of Conduct", icon: BookOpen },
+    { to: "/settings", label: "Settings", icon: Settings },
+  ],
+  hr: [
+    { to: "/dashboard", label: "Dashboard", icon: LayoutGrid },
+    { to: "/cases", label: "Review reports", icon: FileText, dot: true, short: "Reports" },
+    { to: "/report", label: "File a report", icon: Plus, short: "File" },
+    { to: "/accounts", label: "Accounts", icon: Users },
+    { to: "/stats", label: "Statistics", icon: BarChart3 },
+    { to: "/activity", label: "Recent activity", icon: History },
+    { to: "/policies", label: "Code of Conduct", icon: BookOpen },
+    { to: "/settings", label: "Settings", icon: Settings },
+  ],
+  approver: [
+    { to: "/dashboard", label: "Approval queue", icon: LayoutGrid, short: "Queue" },
+    { to: "/cases", label: "Cases", icon: FileText, dot: true },
+    { to: "/report", label: "File a report", icon: Plus, short: "File" },
+    { to: "/stats", label: "Statistics", icon: BarChart3 },
+    { to: "/activity", label: "Recent activity", icon: History },
+    { to: "/policies", label: "Code of Conduct", icon: BookOpen },
+    { to: "/settings", label: "Settings", icon: Settings },
+  ],
+  admin: [
+    { to: "/dashboard", label: "Overview", icon: LayoutGrid },
+    { to: "/accounts", label: "Accounts", icon: Users },
+    { to: "/options", label: "Report options", icon: ListChecks, short: "Options" },
+    { to: "/audit", label: "Audit log", icon: ScrollText, short: "Audit" },
+    { to: "/stats", label: "Statistics", icon: BarChart3 },
+    { to: "/activity", label: "Recent activity", icon: History },
+    { to: "/policies", label: "Code of Conduct", icon: BookOpen },
+    { to: "/settings", label: "Settings", icon: Settings },
+  ],
+};
+
+export const roleTitle = (u: Pick<Profile, "role" | "approverNumber">) =>
+  `${ROLE_LABEL[u.role]}${u.role === "approver" && u.approverNumber ? ` ${u.approverNumber}` : ""}`;
+
+function useActionCount() {
+  const dash = useHear(["dashboard"], (api) => api.getDashboard());
+  return dash.data?.needsAction ?? 0;
+}
+
+function SideNav({ user }: { user: Profile }) {
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  const count = useActionCount();
+  return (
+    <nav aria-label="Main" className="space-y-1">
+      {NAV[user.role].map(({ to, label, icon: Icon, dot }) => {
+        const active = path === to || (to !== "/dashboard" && path.startsWith(to + "/"));
+        return (
+          <Link
+            key={to}
+            to={to}
+            aria-current={active ? "page" : undefined}
+            className={cn(
+              "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition",
+              active
+                ? "bg-card text-foreground shadow-sm"
+                : "text-muted-foreground hover:bg-card/60",
+            )}
+          >
+            <Icon className="h-4 w-4 shrink-0" />
+            <span className="flex-1 truncate">{label}</span>
+            {dot && count > 0 && (
+              <span
+                className="min-w-5 rounded-full bg-destructive px-1.5 text-center text-[11px] font-bold leading-5 text-destructive-foreground"
+                aria-label={`${count} need your action`}
+              >
+                {count}
+              </span>
+            )}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+const isActive = (path: string, to: string) =>
+  path === to || (to !== "/dashboard" && path.startsWith(to + "/"));
+
+/**
+ * Phone / tablet navigation: a bottom tab bar with the four main items for the
+ * role, and More for everything else (plus theme and sign out).
+ */
+function BottomTabs({
+  user,
+  theme,
+  onToggleTheme,
+  onSignOut,
+}: {
+  user: Profile;
+  theme: "light" | "dark";
+  onToggleTheme: () => void;
+  onSignOut: () => void;
+}) {
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  const count = useActionCount();
+  const [more, setMore] = useState(false);
+  const items = NAV[user.role];
+  const main = items.slice(0, 4);
+  const rest = items.slice(4);
+  const moreActive = rest.some((n) => isActive(path, n.to));
+  const tab =
+    "relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-semibold transition";
+  return (
+    <>
+      <nav
+        aria-label="Main"
+        className="bottom-tabs glass fixed inset-x-0 bottom-0 z-40 border-t border-border md:hidden"
+      >
+        <div className="flex gap-1 px-2 py-1.5">
+          {main.map(({ to, label, short, icon: Icon, dot }) => {
+            const active = isActive(path, to);
+            return (
+              <Link
+                key={to}
+                to={to}
+                aria-current={active ? "page" : undefined}
+                className={cn(tab, active ? "text-primary" : "text-muted-foreground")}
+              >
+                <span
+                  className={cn(
+                    "flex h-7 w-12 items-center justify-center rounded-full transition",
+                    active && "bg-info-soft",
+                  )}
+                >
+                  <Icon className="h-[18px] w-[18px]" />
+                </span>
+                <span className="max-w-full truncate">{short ?? label}</span>
+                {dot && count > 0 && (
+                  <span
+                    className="absolute right-[calc(50%-22px)] top-0.5 min-w-4 rounded-full bg-destructive px-1 text-center text-[10px] font-bold leading-4 text-destructive-foreground"
+                    aria-label={`${count} need your action`}
+                  >
+                    {count}
+                  </span>
+                )}
+              </Link>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setMore(true)}
+            aria-haspopup="dialog"
+            className={cn(tab, moreActive ? "text-primary" : "text-muted-foreground")}
+          >
+            <span
+              className={cn(
+                "flex h-7 w-12 items-center justify-center rounded-full",
+                moreActive && "bg-info-soft",
+              )}
+            >
+              <Menu className="h-[18px] w-[18px]" />
+            </span>
+            More
+          </button>
+        </div>
+      </nav>
+
+      <Sheet open={more} onOpenChange={setMore}>
+        <SheetContent
+          side="bottom"
+          className="app-ui rounded-t-3xl border-t bg-card px-4 pb-8 pt-3"
+        >
+          <span aria-hidden className="mx-auto mb-3 block h-1.5 w-10 rounded-full bg-border" />
+          <SheetTitle className="px-2 text-base">More</SheetTitle>
+          <SheetDescription className="sr-only">Other pages and options</SheetDescription>
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            {rest.map(({ to, label, icon: Icon }) => {
+              const active = isActive(path, to);
+              return (
+                <Link
+                  key={to}
+                  to={to}
+                  onClick={() => setMore(false)}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "flex flex-col items-center gap-2 rounded-2xl p-3 text-center text-xs font-semibold transition",
+                    active ? "bg-info-soft text-primary" : "bg-secondary/60 hover:bg-secondary",
+                  )}
+                >
+                  <Icon className="h-5 w-5" />
+                  {label}
+                </Link>
+              );
+            })}
+          </div>
+          <div className="mt-4 divide-y divide-border overflow-hidden rounded-2xl bg-secondary/40">
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              className="flex w-full items-center justify-between px-4 py-3 text-sm font-medium"
+            >
+              Dark mode
+              <span
+                className={cn(
+                  "rounded-full px-2 py-0.5 text-xs font-semibold",
+                  theme === "dark"
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-card text-muted-foreground",
+                )}
+              >
+                {theme === "dark" ? "On" : "Off"}
+              </span>
+            </button>
+            <SignOutButton mobile onConfirm={onSignOut} />
+          </div>
+        </SheetContent>
+      </Sheet>
+    </>
+  );
+}
+
+function SignOutButton({ mobile = false, onConfirm }: { mobile?: boolean; onConfirm: () => void }) {
+  return (
+    <ConfirmButton
+      title="Sign out of Hear?"
+      summary="You'll need to sign in again to access your workspace."
+      confirmLabel="Sign out"
+      onConfirm={onConfirm}
+      variant="ghost"
+      aria-label="Sign out"
+      className={
+        mobile
+          ? "h-auto w-full justify-start px-4 py-3 text-destructive"
+          : "hidden size-9 rounded-full bg-card p-0 md:flex"
+      }
+    >
+      <LogOut className="size-4" />
+      {mobile && "Sign out"}
+    </ConfirmButton>
+  );
+}
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const { session, signOut } = useSession();
+  const navigate = useNavigate();
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  const { theme, toggle } = useTheme();
+  if (!session) return null;
+  const me = session.user;
+  const out = async () => {
+    await signOut();
+    await navigate({ to: "/" });
+  };
+
+  return (
+    <div className="app-ui app-shell flex h-dvh flex-col overflow-hidden text-foreground">
+      <a
+        href="#app-main"
+        className="sr-only z-[60] rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground focus:not-sr-only focus:fixed focus:left-4 focus:top-3"
+      >
+        Skip to content
+      </a>
+      <header className="glass shrink-0 border-b border-border">
+        <div className="flex h-16 w-full items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+          <Link to="/dashboard" aria-label="Hear dashboard">
+            <HearLogo className="h-8 md:h-9" />
+          </Link>
+          <div className="flex items-center gap-2 sm:gap-3">
+            {/* The signed-in person's name, not their role (role stays in the tooltip). */}
+            <span
+              className="hidden max-w-48 truncate rounded-full bg-card px-3 py-1 text-sm font-medium sm:inline"
+              title={roleTitle(me)}
+            >
+              {me.name}
+            </span>
+            <NotificationBell />
+            <span className="hidden md:inline-flex">
+              <ThemeToggle theme={theme} onToggle={toggle} />
+            </span>
+            <SignOutButton onConfirm={out} />
+            <Link
+              to="/settings"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-brand text-sm font-bold text-brand-foreground"
+              aria-label={`${me.name}, settings`}
+              title={me.name}
+            >
+              {me.name[0]}
+            </Link>
+          </div>
+        </div>
+      </header>
+
+      {/* Only the header spans the full width; the nav and content stay in the centered column. */}
+      <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 gap-8 overflow-hidden px-4 sm:px-6">
+        <aside className="no-scrollbar hidden w-48 shrink-0 flex-col overflow-y-auto overscroll-contain py-8 md:flex">
+          <SideNav user={me} />
+        </aside>
+
+        <main
+          id="app-main"
+          tabIndex={-1}
+          className="no-scrollbar relative min-w-0 flex-1 overflow-y-auto overscroll-contain pb-28 pt-5 md:pb-10 md:pt-8"
+        >
+          {/* Re-keyed per page so each page fades in. The case workspace is skipped: it is a
+              fixed modal, and an animating parent would shift it while the animation runs. */}
+          <div
+            key={path}
+            className={cn("min-w-0 space-y-5", !path.startsWith("/cases/") && "page-enter")}
+          >
+            {children}
+          </div>
+        </main>
+      </div>
+      <BottomTabs user={me} theme={theme} onToggleTheme={toggle} onSignOut={out} />
+      <Onboarding key={me.id} user={me} pages={NAV[me.role]} />
+    </div>
+  );
+}
+
+export function greeting() {
+  const h = new Date().getHours();
+  return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+}
+
+/** Page title in the original style, with optional actions on the right. */
+export function PageHeader({
+  title,
+  description,
+  actions,
+}: {
+  title: string;
+  description?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="min-w-0">
+        <h1 className="text-2xl font-semibold">{title}</h1>
+        {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+      </div>
+      {actions && <div className="flex shrink-0 flex-wrap gap-2">{actions}</div>}
+    </div>
+  );
+}
+
+/** The white rounded panel that holds each page's main content. */
+export function Panel({
+  children,
+  className,
+  title,
+  actions,
+}: {
+  children: ReactNode;
+  className?: string;
+  title?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <section className={cn("card-soft min-w-0 p-5 sm:p-6", className)}>
+      {(title || actions) && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          {title && <h2 className="font-semibold">{title}</h2>}
+          {actions}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}

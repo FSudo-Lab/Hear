@@ -10,10 +10,12 @@
 <!-- LOVABLE:END -->
 
 ## Application structure
-- Keep the public landing page at `/`, demo sign-in at `/signin`, and the registration entry at `/signup`; the shared public header keeps entry navigation consistent.
-- Public account registration remains informational while authentication is demo-only; do not imply the browser-local workspace is secure production authentication.
-- Keep demo workflow eligibility in `src/lib/workflow.ts` and test it independently; reports carry optional incident/review/chat fields so existing browser-local demo data stays compatible.
-- Keep reporter–HR conversation separate from group chat so an anonymous reporter is not exposed when HR explicitly adds the reported person or other employees; group chat remains participant-only.
-- Approver designation is optional for compatibility with existing demo accounts; levels label accounts without imposing a new sequential approval chain, and approvers never approve their own reports or cases against them.
-- Keep the one-document selector in a dedicated case-document component so version selection and document display stay separate from case workflow actions.
-- Case workspace uses three fixed-height columns; chat owns a separately scrolling history and fixed composer, while case review and timeline use view controls rather than scrolling.
+- UI phase: every screen reads and writes through `getApi()` in `src/lib/hear.tsx`, which wraps the local demo backend in `src/lib/mock/` (contract in `src/lib/types.ts`). Do not wire Supabase yet — `supabase/` belongs to the database phase. `src/test/server.test.ts` must keep passing.
+- Public pages: landing `/`, `/signin` (email + password with a demo-accounts helper), `/signup` (no role picker; the role comes only from an `?invite=` link), `/forgot-password`, `/reset-password`, and `/track` (case code + tracking key, status only; no longer linked from the landing page).
+- Signed-in pages live under the `_app` layout and keep the original Hear look: soft blue gradient, glass header spanning the full width (logo far left, controls far right), narrow left nav and a content column that alone scrolls. There is no right rail: Recent activity is its own page (`/activity`, audit entries for the System Admin) and "File a report" lives in the nav only. Phones get the nav as pills. Use `PageHeader` and `Panel` from `src/components/app-shell.tsx`.
+- Brand: one logo (`src/components/brand/logo.tsx`), light blue only — Hear Blue #3A9BDC, actions #1D6FB8, ink #0F2340, page #EEF5FB; no orange.
+- Reports are confidential, not anonymous: only HR and the reporter see the reporter's name. There is no "keep my identity hidden" option. The reporter picks a numbered approver.
+- System Admin invites HR (single organisation); HR invites employees/approvers and can create numbered approvers.
+- Case workspace (`/cases/$caseId`) is a large modal with three fixed-height columns — details/review/evidence/timeline (view controls, not scrolling), documents (widest, one-document selector, expand + print), chat (private reporter–HR thread kept separate from the group chat; history scrolls, composer fixed). Below 1024px the columns become tabs.
+- Notices are edited in `DocumentEditor` with a live `DocumentSheet` preview, which is also what prints. eSignatures are saved in Settings only after an "I agree" check.
+- Every screen must work at 375px and 1440px.

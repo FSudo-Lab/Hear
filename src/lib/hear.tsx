@@ -1,0 +1,86 @@
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
+import { createLocalApi } from "./mock/server";
+import type { HearApi, Session } from "./types";
+
+/**
+ * The one place screens get data from. UI phase: the local demo backend
+ * (src/lib/mock). The Supabase backend will implement the same HearApi later,
+ * so screens do not change when it is swapped in.
+ */
+let instance: HearApi | null = null;
+export function getApi(): HearApi {
+  instance ??= createLocalApi();
+  return instance;
+}
+
+/** Turns any thrown value into a sentence a person can act on. */
+export function errorText(e: unknown) {
+  return e instanceof Error && e.message ? e.message : "Something went wrong. Try again.";
+}
+
+type SessionCtx = {
+  session: Session | null;
+  /** false until the browser has read the saved session (avoids SSR flashes). */
+  ready: boolean;
+  refresh: () => Promise<void>;
+  signIn: (email: string, password: string) => Promise<Session>;
+  signOut: () => Promise<void>;
+};
+const Ctx = createContext<SessionCtx | null>(null);
+
+export function HearProvider({ children }: { children: ReactNode }) {
+  const qc = useQueryClient();
+  const [session, setSession] = useState<Session | null>(null);
+  const [ready, setReady] = useState(false);
+
+  const refresh = useCallback(async () => {
+    setSession(await getApi().getSession());
+    setReady(true);
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    // Shared data changed (this tab or another): refetch everything on screen.
+    return getApi().subscribe(() => {
+      void qc.invalidateQueries();
+      void getApi().getSession().then(setSession);
+    });
+  }, [qc, refresh]);
+
+  const signIn = useCallback(
+    async (email: string, password: string) => {
+      const s = await getApi().signIn(email, password);
+      qc.clear();
+      setSession(s);
+      return s;
+    },
+    [qc],
+  );
+
+  const signOut = useCallback(async () => {
+    await getApi().signOut();
+    qc.clear();
+    setSession(null);
+  }, [qc]);
+
+  return (
+    <Ctx.Provider value={{ session, ready, refresh, signIn, signOut }}>{children}</Ctx.Provider>
+  );
+}
+
+export function useSession() {
+  const c = useContext(Ctx);
+  if (!c) throw new Error("HearProvider is required");
+  return c;
+}
+
+/** Read data through the API; refetches automatically when shared data changes. */
+export function useHear<T>(key: QueryKey, fn: (api: HearApi) => Promise<T>, enabled = true) {
+  const { session } = useSession();
+  return useQuery({
+    queryKey: [session?.user.id ?? "anon", ...key],
+    queryFn: () => fn(getApi()),
+    enabled,
+  });
+}

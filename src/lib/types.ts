@@ -1,0 +1,434 @@
+/**
+ * Hear — shared data types and API contract.
+ * Agreed by the team before building (requirement 10.1). Both backends
+ * (local demo backend and Supabase) implement the HearApi interface below,
+ * so screens never talk to storage directly.
+ */
+
+export type Role = "admin" | "hr" | "employee" | "approver";
+
+export const ROLE_LABEL: Record<Role, string> = {
+  admin: "System Admin",
+  hr: "HR",
+  employee: "Employee",
+  approver: "Approver",
+};
+
+export interface Profile {
+  id: string;
+  /** Human-readable unique ID, e.g. EMP-0004. Avoids confusion between people with the same name. */
+  userCode: string;
+  name: string;
+  email: string;
+  role: Role;
+  departmentId: string | null;
+  position: string;
+  /** Auto-assigned, only for approvers (1, 2, 3…). */
+  approverNumber: number | null;
+  active: boolean;
+  createdAt: string;
+  hasSignature: boolean;
+  notificationPrefs: NotificationPrefs;
+}
+
+export interface NotificationPrefs {
+  newReports: boolean;
+  statusChanges: boolean;
+  approvals: boolean;
+  messages: boolean;
+  email: boolean;
+}
+
+/** What other users may see about a person (directory / pickers). */
+export interface PersonRef {
+  id: string;
+  userCode: string;
+  name: string;
+  role: Role;
+  department: string | null;
+  position: string;
+  approverNumber?: number | null;
+}
+
+export interface Session {
+  user: Profile;
+  signature: string | null; // data URL of the saved eSignature, only for the owner
+}
+
+// ---------- Reference data ----------
+export type RefKind = "categories" | "departments" | "locations" | "sources" | "positions";
+
+export interface RefItem {
+  id: string;
+  name: string;
+  active: boolean;
+}
+export interface Category extends RefItem {
+  subcategories: string[];
+}
+export interface ReferenceData {
+  categories: Category[];
+  departments: RefItem[];
+  locations: RefItem[];
+  sources: RefItem[];
+  positions: RefItem[];
+}
+
+// ---------- Cases ----------
+export type CaseStatus =
+  | "pending_approval"
+  | "rejected"
+  | "investigation"
+  | "nte_review"
+  | "nte_issued"
+  | "explanation_received"
+  | "nod_review"
+  | "closed";
+
+export const STATUS_LABEL: Record<CaseStatus, string> = {
+  pending_approval: "Awaiting approver",
+  rejected: "Report rejected",
+  investigation: "Under investigation",
+  nte_review: "NTE awaiting approval",
+  nte_issued: "Awaiting explanation",
+  explanation_received: "Explanation under review",
+  nod_review: "NOD awaiting approval",
+  closed: "Closed",
+};
+
+/** Index into the due-process track: Report → Review → Investigation → NTE → Explanation → NOD → Closed */
+export const STATUS_STAGE: Record<CaseStatus, number> = {
+  pending_approval: 1,
+  rejected: 1,
+  investigation: 2,
+  nte_review: 3,
+  nte_issued: 4,
+  explanation_received: 5,
+  nod_review: 5,
+  closed: 6,
+};
+
+export const TRACK_STEPS = [
+  "Report filed",
+  "Approver review",
+  "Investigation",
+  "NTE",
+  "Explanation",
+  "NOD",
+  "Closed",
+];
+
+export type Severity = "low" | "medium" | "high" | "critical";
+
+export interface ReportInput {
+  accusedId: string;
+  involvedIds: string[];
+  categoryId: string; // 'other' allowed
+  categoryOther?: string;
+  subcategory: string; // 'Other' allowed
+  subcategoryOther?: string;
+  severity: Severity;
+  sourceId: string;
+  incidentDateFrom: string; // yyyy-mm-dd
+  incidentDateTo?: string;
+  locationId: string;
+  departmentId: string; // 'other' allowed
+  departmentOther?: string;
+  description: string;
+  approverId: string;
+}
+
+export const DESCRIPTION_MIN = 50;
+export const DESCRIPTION_MAX = 3000;
+export const NTE_DEADLINE_DAYS = 5;
+export const MAX_EVIDENCE_BYTES = 50 * 1024 * 1024;
+export const EVIDENCE_TYPES = ["image/", "video/", "application/pdf", "audio/"];
+
+export type Relation = "reporter" | "accused" | "hr" | "approver" | "participant";
+
+export interface CasePermissions {
+  viewReporter: boolean;
+  viewEvidence: boolean;
+  uploadEvidence: boolean;
+  viewPrivateChat: boolean;
+  viewGroupChat: boolean;
+  postGroupChat: boolean;
+  manageParticipants: boolean;
+  decideReport: boolean;
+  draftNte: boolean;
+  decideDocument: boolean;
+  submitExplanation: boolean;
+  proceedWithoutExplanation: boolean;
+  draftNod: boolean;
+  useAssistant: boolean;
+}
+
+export interface CaseSummary {
+  id: string;
+  code: string;
+  status: CaseStatus;
+  category: string;
+  subcategory: string;
+  severity: Severity;
+  department: string;
+  accusedName: string | null; // hidden from the accused's own view? no — accused sees their own name
+  relation: Relation;
+  incidentDate: string;
+  createdAt: string;
+  updatedAt: string;
+  nteDueAt: string | null;
+  needsMyAction: boolean;
+}
+
+export interface CaseView extends CaseSummary {
+  /** null when the viewer may not see who reported. */
+  reporter: PersonRef | null;
+  accused: PersonRef;
+  involved: PersonRef[];
+  approver: PersonRef;
+  assignedHr: PersonRef | null;
+  description: string | null; // the accused sees the allegations through the NTE, not the raw report
+  source: string;
+  location: string;
+  incidentDateTo: string | null;
+  explanationLapsed: boolean;
+  resolutionSummary: string | null;
+  participants: PersonRef[];
+  permissions: CasePermissions;
+  documents: CaseDocument[];
+  log: LogEntry[];
+  version: number;
+}
+
+export type DocKind = "nte" | "explanation" | "nod";
+export const DOC_LABEL: Record<DocKind, string> = {
+  nte: "Notice to Explain",
+  explanation: "Written Explanation",
+  nod: "Notice of Decision",
+};
+export type DocStatus = "draft" | "pending_approval" | "approved" | "rejected" | "submitted";
+
+export interface DocSignature {
+  name: string;
+  image: string;
+  signedAt: string;
+}
+
+export interface CaseDocument {
+  id: string;
+  caseId: string;
+  kind: DocKind;
+  version: number;
+  status: DocStatus;
+  fields: Record<string, string>;
+  authorLabel: string;
+  createdAt: string;
+  signature: DocSignature | null;
+  approval: {
+    byLabel: string;
+    at: string;
+    decision: "approved" | "rejected";
+    remarks: string;
+    signature: DocSignature | null;
+  } | null;
+  aiAssisted: boolean;
+}
+
+export interface Evidence {
+  id: string;
+  caseId: string;
+  fileName: string;
+  mime: string;
+  size: number;
+  uploaderLabel: string;
+  uploadedAt: string;
+}
+
+export type Channel = "group" | "private";
+export interface Message {
+  id: string;
+  caseId: string;
+  channel: Channel;
+  senderLabel: string;
+  mine: boolean;
+  body: string;
+  createdAt: string;
+}
+
+export interface LogEntry {
+  id: string;
+  caseId: string;
+  caseCode: string;
+  at: string;
+  action: string;
+  actorLabel: string;
+}
+
+export interface AppNotification {
+  id: string;
+  caseId: string | null;
+  title: string;
+  body: string;
+  createdAt: string;
+  read: boolean;
+}
+
+export interface PublicTrack {
+  code: string;
+  status: CaseStatus;
+  stage: number;
+  filedAt: string;
+  updatedAt: string;
+  timeline: { label: string; at: string }[];
+}
+
+export interface DashboardCounts {
+  open: number;
+  awaitingExplanation: number;
+  closed: number;
+  needsAction: number;
+  extra: { label: string; value: number }[];
+}
+
+export interface Stats {
+  total: number;
+  byStatus: { label: string; value: number }[];
+  byCategory: { label: string; value: number }[];
+  byDepartment: { label: string; value: number }[];
+  byMonth: { label: string; value: number }[];
+  avgDaysToClose: number | null;
+}
+
+export interface CaseFilters {
+  q?: string;
+  status?: CaseStatus | "open" | "all";
+  categoryId?: string;
+  departmentId?: string;
+  relation?: Relation | "all";
+  sort?: "newest" | "oldest" | "updated" | "severity";
+}
+
+export interface AccountQuery {
+  q?: string;
+  role?: Role | "all";
+  status?: "active" | "inactive" | "all";
+  sort?: "name" | "newest" | "role";
+  page?: number;
+  pageSize?: number;
+}
+
+export interface Invitation {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+  token: string;
+  invitedByLabel: string;
+  createdAt: string;
+  acceptedAt: string | null;
+}
+
+export interface AuditEntry {
+  id: string;
+  at: string;
+  actorLabel: string;
+  action: string;
+}
+
+export interface AssistReply {
+  text: string;
+  draft?: { kind: DocKind; fields: Record<string, string> };
+}
+
+/** The single API contract used by every screen. */
+export interface HearApi {
+  // auth
+  getSession(): Promise<Session | null>;
+  signIn(email: string, password: string): Promise<Session>;
+  signUp(input: {
+    name: string;
+    email: string;
+    password: string;
+    inviteToken?: string;
+  }): Promise<Session>;
+  signOut(): Promise<void>;
+  getInvitation(token: string): Promise<Invitation | null>;
+  requestPasswordReset(email: string): Promise<{ resetToken: string | null }>;
+  resetPassword(token: string, password: string): Promise<void>;
+  changePassword(current: string, next: string): Promise<void>;
+  updateProfile(
+    patch: Partial<Pick<Profile, "name" | "position" | "departmentId" | "notificationPrefs">>,
+  ): Promise<Profile>;
+  saveSignature(dataUrl: string | null): Promise<void>;
+
+  // people & accounts
+  listPeople(): Promise<PersonRef[]>;
+  listApprovers(): Promise<PersonRef[]>;
+  listAccounts(q: AccountQuery): Promise<{ rows: Profile[]; total: number }>;
+  inviteUser(input: {
+    name: string;
+    email: string;
+    role: Role;
+    departmentId: string | null;
+  }): Promise<Invitation>;
+  listInvitations(): Promise<Invitation[]>;
+  createApprover(input: {
+    name: string;
+    email: string;
+    departmentId: string | null;
+    position: string;
+  }): Promise<{ profile: Profile; tempPassword: string }>;
+  updateAccount(
+    id: string,
+    patch: Partial<Pick<Profile, "name" | "position" | "departmentId" | "active">>,
+  ): Promise<Profile>;
+
+  // reference data
+  getReferenceData(includeInactive?: boolean): Promise<ReferenceData>;
+  saveRefItem(kind: RefKind, item: Partial<Category> & { name: string }): Promise<void>;
+  setRefActive(kind: RefKind, id: string, active: boolean): Promise<void>;
+  listAudit(): Promise<AuditEntry[]>;
+
+  // cases
+  submitReport(
+    input: ReportInput,
+    files: File[],
+  ): Promise<{ id: string; code: string; trackingToken: string }>;
+  listCases(f: CaseFilters): Promise<CaseSummary[]>;
+  getCase(id: string): Promise<CaseView>;
+  trackPublic(code: string, token: string): Promise<PublicTrack>;
+  decideReport(caseId: string, approve: boolean, remarks: string): Promise<void>;
+  saveDocument(
+    caseId: string,
+    kind: DocKind,
+    fields: Record<string, string>,
+    opts: { submit: boolean; signature?: boolean; aiAssisted?: boolean },
+  ): Promise<CaseDocument>;
+  decideDocument(docId: string, approve: boolean, remarks: string, sign: boolean): Promise<void>;
+  proceedWithoutExplanation(caseId: string): Promise<void>;
+  addParticipant(caseId: string, userId: string): Promise<void>;
+  removeParticipant(caseId: string, userId: string): Promise<void>;
+
+  // evidence
+  listEvidence(caseId: string): Promise<Evidence[]>;
+  uploadEvidence(caseId: string, files: File[]): Promise<void>;
+  openEvidence(evidenceId: string): Promise<string>; // short-lived object URL, auth checked each time
+
+  // chat
+  listMessages(caseId: string, channel: Channel): Promise<Message[]>;
+  sendMessage(caseId: string, channel: Channel, body: string): Promise<void>;
+
+  // notifications & dashboards
+  listNotifications(): Promise<AppNotification[]>;
+  markNotificationsRead(id?: string): Promise<void>;
+  getDashboard(): Promise<DashboardCounts>;
+  getRecentActivity(): Promise<LogEntry[]>;
+  getStats(f: { from?: string; to?: string; categoryId?: string }): Promise<Stats>;
+  exportCsv(f: CaseFilters): Promise<string>;
+
+  // assistant
+  assist(caseId: string, prompt: string): Promise<AssistReply>;
+
+  /** Realtime: called whenever shared data changes (≤ 5 s). Returns unsubscribe. */
+  subscribe(cb: () => void): () => void;
+}

@@ -1,12 +1,47 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowUpRight, Megaphone } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { HearLogo } from "@/components/brand/logo";
 
 export function PublicHeader() {
-  return <header className="border-b border-border bg-card">
-    <div className="mx-auto flex h-20 max-w-7xl items-center justify-between gap-4 px-6 md:px-10">
-      <Link to="/" className="flex items-center gap-2.5 text-xl font-bold"><span className="flex size-9 items-center justify-center rounded-lg bg-primary text-primary-foreground"><Megaphone className="size-5" /></span>Hear<span className="text-primary">.</span><span className="ml-4 hidden border-l border-border pl-5 text-xs font-normal text-muted-foreground sm:block">A better workplace starts with a voice.</span></Link>
-      <nav className="flex items-center gap-2"><Button asChild variant="ghost"><Link to="/signin">Sign in</Link></Button><Button asChild className="hidden sm:inline-flex"><Link to="/signup">Get started<ArrowUpRight /></Link></Button></nav>
+  return (
+    <header className="border-b border-border bg-card/90 backdrop-blur">
+      <div className="flex h-16 w-full items-center justify-between gap-3 px-4 sm:px-6 md:h-20 lg:px-8">
+        <Link
+          to="/"
+          aria-label="Hear home"
+          className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <HearLogo className="h-7 md:h-8" />
+        </Link>
+        <nav className="flex items-center gap-1 sm:gap-2">
+          <Button asChild variant="ghost" className="px-2.5 sm:px-4">
+            <Link to="/signin">Sign in</Link>
+          </Button>
+          <Button asChild className="hidden sm:inline-flex">
+            <Link to="/signup">Create account</Link>
+          </Button>
+        </nav>
+      </div>
+    </header>
+  );
+}
+
+/** Narrow centered column used by sign-in, sign-up, password and tracking pages. */
+export function PublicShell({
+  children,
+  wide = false,
+}: {
+  children: React.ReactNode;
+  wide?: boolean;
+}) {
+  return (
+    <div className="min-h-screen bg-background">
+      <PublicHeader />
+      <main
+        className={`mx-auto w-full px-4 pb-16 pt-8 sm:px-6 md:pt-14 ${wide ? "max-w-2xl" : "max-w-[460px]"}`}
+      >
+        {children}
+      </main>
     </div>
-  </header>;
+  );
 }
