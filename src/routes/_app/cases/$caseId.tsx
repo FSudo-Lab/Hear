@@ -240,7 +240,7 @@ function CaseWorkspace() {
                   aria-selected={tab === t.id}
                   onClick={() => setTab(t.id)}
                   className={cn(
-                    "relative flex items-center justify-center gap-1.5 rounded-lg py-2 text-sm font-semibold transition",
+                    "relative flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-lg px-1 py-2 text-xs font-semibold transition sm:gap-1.5 sm:text-sm",
                     tab === t.id ? "bg-card text-foreground shadow-sm" : "text-muted-foreground",
                   )}
                 >
@@ -256,7 +256,7 @@ function CaseWorkspace() {
               ))}
             </div>
 
-            <div className="grid min-h-0 flex-1 gap-5 p-4 sm:p-5 lg:grid-cols-[minmax(280px,1fr)_minmax(400px,1.55fr)_minmax(290px,1fr)]">
+            <div className="grid min-h-0 flex-1 gap-4 p-3 sm:p-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1fr)] lg:gap-3 xl:gap-5">
               <div
                 className={cn(
                   "min-h-0 min-w-0",

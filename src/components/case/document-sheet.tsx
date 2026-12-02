@@ -92,7 +92,7 @@ export function DocumentSheet({
           ))}
         </div>
 
-        <footer className="mt-10 grid gap-8 text-[12.5px] sm:grid-cols-2">
+        <footer className="mt-10 grid grid-cols-2 gap-8 text-[12.5px]">
           <SignatureBlock
             label={kind === "explanation" ? "Respectfully submitted" : "Issued by"}
             name={f("from")}

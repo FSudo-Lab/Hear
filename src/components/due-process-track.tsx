@@ -28,7 +28,7 @@ export function DueProcessTrack({ status, className }: { status: CaseStatus; cla
           return (
             <li
               key={label}
-              className="relative flex flex-1 flex-col items-center"
+              className="relative flex min-w-0 flex-1 flex-col items-center"
               aria-current={s === "current" ? "step" : undefined}
             >
               {i > 0 && (
@@ -60,7 +60,7 @@ export function DueProcessTrack({ status, className }: { status: CaseStatus; cla
               </span>
               <span
                 className={cn(
-                  "mt-2 hidden px-1 text-center text-xs leading-tight md:block",
+                  "mt-2 hidden px-0.5 text-center text-[11px] leading-tight [overflow-wrap:anywhere] md:block xl:text-xs",
                   s === "current" || s === "rejected"
                     ? "font-bold text-foreground"
                     : s === "done"

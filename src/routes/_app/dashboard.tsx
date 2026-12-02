@@ -233,7 +233,7 @@ function Dashboard() {
         {greeting()} {u.name.split(" ")[0]}!
       </h1>
 
-      <div className="grid grid-cols-2 gap-3 sm:gap-5 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 sm:gap-5 xl:grid-cols-3">
         {dash.isLoading
           ? Array.from({ length: 3 }, (_, i) => <StatSkeleton key={i} />)
           : cards.map((c, i) => <StatCard key={c.label} card={c} first={i === 0} />)}

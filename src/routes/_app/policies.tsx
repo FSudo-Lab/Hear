@@ -133,7 +133,7 @@ function PoliciesPage() {
                           {r.gravity}
                         </span>
                       </div>
-                      <dl className="mt-2 grid grid-cols-3 gap-2 text-xs">
+                      <dl className="mt-2 grid grid-cols-1 gap-2 text-xs min-[420px]:grid-cols-3">
                         {[
                           ["1st", r.first],
                           ["2nd", r.second],

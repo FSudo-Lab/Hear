@@ -80,12 +80,14 @@
 
 @layer base {
   * { border-color: var(--color-border); }
+  html { overflow-x: clip; }
   body {
     background: var(--gradient-app);
     background-attachment: fixed;
     color: var(--color-foreground);
     font-family: var(--font-sans);
-    min-height: 100vh;
+    min-height: 100dvh;
+    overflow-wrap: break-word;
   }
   h1, h2, h3, .font-display { font-family: var(--font-display); letter-spacing: -0.01em; }
 }
@@ -101,12 +103,12 @@
 }
 
 .public-page { letter-spacing: 0; }
-.workplace-hero { min-height: 580px; }
+.workplace-hero { min-height: clamp(28rem, 78dvh, 40rem); }
 .hero-wash { background: var(--hero-wash); }
 .no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; width: 0; height: 0; }
 @media (max-width: 640px) {
-  .workplace-hero { min-height: 600px; }
+  .workplace-hero { min-height: clamp(32rem, 88dvh, 40rem); }
   .hero-wash { background: color-mix(in oklab, var(--public-surface) 88%, transparent); }
 }
 
@@ -136,6 +138,15 @@ select.hear-select {
   .print-area, .print-area * { visibility: visible !important; }
   .print-area { position: absolute !important; inset: 0 !important; height: auto !important; overflow: visible !important; background: #fff !important; padding: 0 !important; }
   .print-area .doc-sheet { box-shadow: none !important; max-width: none !important; }
+  .print-area .print-frame,
+  .print-area .print-frame-clip,
+  .print-area .print-page {
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    transform: none !important;
+  }
 }
 
 /* Dialogs that reuse the app font sit on a plain white card, not the page gradient. */
