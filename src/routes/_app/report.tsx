@@ -1,7 +1,7 @@
 import { ConfirmationContent } from "@/components/confirm";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
@@ -192,6 +192,37 @@ function ReportPage() {
   const [drag, setDrag] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (done) return;
+    const main = document.getElementById("app-main");
+    const form = formRef.current;
+    if (!main || !form) return;
+    const origin = new WeakMap<HTMLSelectElement, number>();
+    const onFocus = (event: FocusEvent) => {
+      const el = event.target;
+      if (el instanceof HTMLSelectElement) origin.set(el, el.getBoundingClientRect().top);
+    };
+    const onScroll = () => {
+      const el = document.activeElement;
+      if (!(el instanceof HTMLSelectElement) || !form.contains(el)) return;
+      const start = origin.get(el);
+      const top = el.getBoundingClientRect().top;
+      if (start === undefined) {
+        origin.set(el, top);
+        return;
+      }
+      if (Math.abs(top - start) > 12) {
+        el.blur();
+        origin.delete(el);
+      }
+    };
+    form.addEventListener("focusin", onFocus);
+    main.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      form.removeEventListener("focusin", onFocus);
+      main.removeEventListener("scroll", onScroll);
+    };
+  }, [done]);
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => {
     setF((s) => ({ ...s, [k]: v }));
