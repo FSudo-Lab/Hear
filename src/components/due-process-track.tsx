@@ -4,7 +4,7 @@ import { STATUS_LABEL, STATUS_STAGE, TRACK_STEPS, type CaseStatus } from "@/lib/
 
 /**
  * Report → Approver review → Investigation → NTE → Explanation → NOD → Closed.
- * Used as the header of every case and on the public tracking page.
+ * Used as the header of every case.
  * Phones show dots plus the current step in words; wider screens label every step.
  */
 export function DueProcessTrack({ status, className }: { status: CaseStatus; className?: string }) {

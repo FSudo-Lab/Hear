@@ -34,7 +34,7 @@ const steps = [
   {
     icon: Search,
     title: "Follow it",
-    copy: "Get a case code and a tracking key. Check the status any time, no sign-in needed.",
+    copy: "Get a case code and a tracking key. Sign in any time to check the status.",
   },
   {
     icon: Scale,
@@ -78,14 +78,6 @@ function Landing() {
                     Sign in to report
                     <ArrowRight />
                   </Link>
-                </Button>
-                <Button
-                  asChild
-                  size="lg"
-                  variant="outline"
-                  className="h-12 bg-card/90 px-6 text-base"
-                >
-                  <Link to="/track">Track a case</Link>
                 </Button>
               </div>
             </div>

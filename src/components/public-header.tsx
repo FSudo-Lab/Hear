@@ -15,9 +15,6 @@ export function PublicHeader() {
         </Link>
         <nav className="flex items-center gap-1 sm:gap-2">
           <Button asChild variant="ghost" className="px-2.5 sm:px-4">
-            <Link to="/track">Track a case</Link>
-          </Button>
-          <Button asChild variant="ghost" className="px-2.5 sm:px-4">
             <Link to="/signin">Sign in</Link>
           </Button>
           <Button asChild className="hidden sm:inline-flex">
@@ -29,7 +26,7 @@ export function PublicHeader() {
   );
 }
 
-/** Narrow centered column used by sign-in, sign-up, password and tracking pages. */
+/** Narrow centered column used by sign-in, sign-up, and password pages. */
 export function PublicShell({
   children,
   wide = false,
