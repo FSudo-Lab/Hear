@@ -1,0 +1,769 @@
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  MailPlus,
+  Pencil,
+  Search,
+  UserPlus,
+} from "lucide-react";
+import { ConfirmButton } from "@/components/confirm";
+import { PageHeader, Panel } from "@/components/app-shell";
+import { useRun } from "@/components/case/use-run";
+import { Field, TextInput, inputClass } from "@/components/form-bits";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
+import { getApi, useHear, useSession } from "@/lib/hear";
+import { fmtDate } from "@/lib/format";
+import { validateAccountSearch, type AccountSearch } from "@/lib/search";
+import {
+  ROLE_LABEL,
+  type AccountQuery,
+  type Invitation,
+  type Profile,
+  type Role,
+} from "@/lib/types";
+
+export const Route = createFileRoute("/_app/accounts")({
+  validateSearch: validateAccountSearch,
+  head: () => ({ meta: [{ title: "Accounts — Hear" }] }),
+  component: AccountsPage,
+});
+
+const PAGE_SIZE = 8;
+const roleLabel = (p: Pick<Profile, "role" | "approverNumber">) =>
+  `${ROLE_LABEL[p.role]}${p.role === "approver" && p.approverNumber ? ` ${p.approverNumber}` : ""}`;
+
+function AccountsPage() {
+  const search = Route.useSearch();
+  const navigate = useNavigate({ from: "/accounts" });
+  const { session } = useSession();
+  const me = session!.user;
+  const tab = search.tab ?? "accounts";
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [approverOpen, setApproverOpen] = useState(false);
+
+  if (me.role !== "admin" && me.role !== "hr")
+    return (
+      <>
+        <PageHeader title="Accounts" />
+        <Panel>
+          <p className="text-sm text-muted-foreground">
+            Only the System Admin and HR can manage accounts.
+          </p>
+        </Panel>
+      </>
+    );
+
+  const setTab = (t: NonNullable<AccountSearch["tab"]>) =>
+    void navigate({ search: (p: AccountSearch) => ({ ...p, tab: t }), replace: true });
+
+  return (
+    <>
+      <PageHeader
+        title="Accounts"
+        description={
+          me.role === "admin"
+            ? "Invite HR officers and manage every account in the workplace."
+            : "Invite employees and approvers, and manage their accounts."
+        }
+        actions={
+          <>
+            {me.role === "hr" && (
+              <Button
+                variant="secondary"
+                className="h-10 rounded-xl"
+                onClick={() => setApproverOpen(true)}
+              >
+                <UserPlus className="h-4 w-4" />
+                Add approver
+              </Button>
+            )}
+            <Button
+              data-tour-feature="accounts"
+              className="h-10 rounded-xl"
+              onClick={() => setInviteOpen(true)}
+            >
+              <MailPlus className="h-4 w-4" />
+              {me.role === "admin" ? "Invite HR" : "Invite"}
+            </Button>
+          </>
+        }
+      />
+
+      <div role="tablist" className="flex gap-1">
+        {(["accounts", "invitations"] as const).map((t) => (
+          <Button
+            key={t}
+            role="tab"
+            aria-selected={tab === t}
+            size="sm"
+            variant={tab === t ? "default" : "secondary"}
+            className="rounded-xl"
+            onClick={() => setTab(t)}
+          >
+            {t === "accounts" ? "Accounts" : "Invitations"}
+          </Button>
+        ))}
+      </div>
+
+      {tab === "accounts" ? (
+        <AccountsList
+          key={search.q ?? ""}
+          initialRole={search.role}
+          initialQuery={search.q}
+          me={me}
+        />
+      ) : (
+        <InvitationsList />
+      )}
+      {inviteOpen && (
+        <InviteDialog
+          me={me}
+          onClose={() => setInviteOpen(false)}
+          onSent={() => setTab("invitations")}
+        />
+      )}
+      {approverOpen && <ApproverDialog onClose={() => setApproverOpen(false)} />}
+    </>
+  );
+}
+
+function AccountsList({
+  initialRole,
+  initialQuery,
+  me,
+}: {
+  initialRole: AccountSearch["role"];
+  initialQuery?: string | undefined;
+  me: Profile;
+}) {
+  const [q, setQ] = useState(initialQuery ?? "");
+  const [term, setTerm] = useState(initialQuery ?? "");
+  const [role, setRole] = useState<Role | "all">(initialRole ?? "all");
+  const [status, setStatus] = useState<"all" | "active" | "inactive">("all");
+  const [sort, setSort] = useState<NonNullable<AccountQuery["sort"]>>("name");
+  const [page, setPage] = useState(1);
+  const [editing, setEditing] = useState<Profile | null>(null);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setTerm(q.trim());
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [q]);
+  useEffect(() => {
+    setRole(initialRole ?? "all");
+    setPage(1);
+  }, [initialRole]);
+
+  const query: AccountQuery = { q: term, role, status, sort, page, pageSize: PAGE_SIZE };
+  const data = useHear(["accounts", query], (api) => api.listAccounts(query));
+  const total = data.data?.total ?? 0;
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const rows = data.data?.rows ?? [];
+  const canEdit = (p: Profile) =>
+    me.role === "admin" || (me.role === "hr" && (p.role === "employee" || p.role === "approver"));
+  const sel = cn(inputClass, "hear-select");
+
+  return (
+    <Panel>
+      <div className="space-y-2">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <input
+            type="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            aria-label="Search accounts"
+            placeholder="Name, email or ID (e.g. EMP-0003)"
+            className={cn(inputClass, "pl-9")}
+          />
+        </div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <select
+            aria-label="Role"
+            className={sel}
+            value={role}
+            onChange={(e) => {
+              setRole(e.target.value as Role | "all");
+              setPage(1);
+            }}
+          >
+            <option value="all">All roles</option>
+            {(["admin", "hr", "approver", "employee"] as Role[]).map((r) => (
+              <option key={r} value={r}>
+                {ROLE_LABEL[r]}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Status"
+            className={sel}
+            value={status}
+            onChange={(e) => {
+              setStatus(e.target.value as typeof status);
+              setPage(1);
+            }}
+          >
+            <option value="all">Active and inactive</option>
+            <option value="active">Active only</option>
+            <option value="inactive">Inactive only</option>
+          </select>
+          <select
+            aria-label="Sort"
+            className={sel}
+            value={sort}
+            onChange={(e) => setSort(e.target.value as typeof sort)}
+          >
+            <option value="name">Name A–Z</option>
+            <option value="newest">Newest first</option>
+            <option value="role">By role</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="mt-3 hidden grid-cols-[minmax(0,1.5fr)_minmax(0,1.5fr)_minmax(0,0.9fr)_minmax(0,1fr)_112px] gap-3 border-b border-border px-2 pb-2 text-xs font-semibold text-muted-foreground md:grid">
+        <span>Name</span>
+        <span>Email</span>
+        <span>Role</span>
+        <span>Department</span>
+        <span className="pr-10 text-right">Status</span>
+      </div>
+      {data.isLoading ? (
+        <div className="mt-3 space-y-2">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-14 animate-pulse rounded-xl bg-muted" />
+          ))}
+        </div>
+      ) : rows.length === 0 ? (
+        <p className="py-6 text-sm text-muted-foreground">No accounts match.</p>
+      ) : (
+        <ul className="divide-y divide-border">
+          {rows.map((p) => (
+            <li
+              key={p.id}
+              className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 px-2 py-3 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1.5fr)_minmax(0,0.9fr)_minmax(0,1fr)_112px]"
+            >
+              <div className="min-w-0">
+                <p className="truncate font-medium">
+                  {p.name}
+                  {p.id === me.id && (
+                    <span className="text-xs font-normal text-muted-foreground"> (you)</span>
+                  )}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {p.userCode} · {p.position}
+                </p>
+              </div>
+              <p className="col-span-2 truncate text-sm text-muted-foreground md:col-span-1 md:row-auto">
+                {p.email}
+              </p>
+              <p className="text-sm">
+                <span className="rounded-lg bg-secondary px-2 py-1 text-xs font-medium">
+                  {roleLabel(p)}
+                </span>
+              </p>
+              <p className="hidden truncate text-sm text-muted-foreground md:block">
+                {p.departmentId ? <DeptName id={p.departmentId} /> : "—"}
+              </p>
+              <div className="col-start-2 row-start-1 flex items-center justify-end gap-1 md:col-start-auto md:row-start-auto">
+                <span
+                  className={cn(
+                    "rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                    p.active ? "bg-success-soft text-success" : "bg-muted text-muted-foreground",
+                  )}
+                >
+                  {p.active ? "Active" : "Inactive"}
+                </span>
+                {canEdit(p) ? (
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className="h-8 w-8 shrink-0"
+                    aria-label={`Edit ${p.name}`}
+                    onClick={() => setEditing(p)}
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </Button>
+                ) : (
+                  // Keeps the Status pills lined up whether or not a row can be edited.
+                  <span aria-hidden className="h-8 w-8 shrink-0" />
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-3 text-sm">
+        <span className="text-muted-foreground">
+          {total} account{total === 1 ? "" : "s"}
+        </span>
+        <div className="flex items-center gap-2">
+          <Button
+            size="icon"
+            variant="secondary"
+            className="h-8 w-8 rounded-lg"
+            disabled={page <= 1}
+            onClick={() => setPage((x) => x - 1)}
+            aria-label="Previous page"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </Button>
+          <span className="text-xs text-muted-foreground">
+            Page {page} of {pages}
+          </span>
+          <Button
+            size="icon"
+            variant="secondary"
+            className="h-8 w-8 rounded-lg"
+            disabled={page >= pages}
+            onClick={() => setPage((x) => x + 1)}
+            aria-label="Next page"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </Button>
+        </div>
+      </div>
+      {editing && <EditDialog p={editing} me={me} onClose={() => setEditing(null)} />}
+    </Panel>
+  );
+}
+
+function DeptName({ id }: { id: string }) {
+  const ref = useHear(["ref", "all"], (api) => api.getReferenceData(true));
+  return <>{ref.data?.departments.find((d) => d.id === id)?.name ?? "—"}</>;
+}
+
+function EditDialog({ p, me, onClose }: { p: Profile; me: Profile; onClose: () => void }) {
+  const ref = useHear(["ref"], (api) => api.getReferenceData());
+  const [name, setName] = useState(p.name);
+  const [position, setPosition] = useState(p.position);
+  const [dep, setDep] = useState(p.departmentId ?? "");
+  const { run, busy } = useRun();
+  const qc = useQueryClient();
+  const self = p.id === me.id;
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="app-ui max-w-md rounded-2xl">
+        <DialogTitle>Edit {p.name}</DialogTitle>
+        <DialogDescription>
+          {p.userCode} · {roleLabel(p)} · {p.email}
+        </DialogDescription>
+        <form
+          className="space-y-4"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (
+              await run(
+                () =>
+                  getApi().updateAccount(p.id, {
+                    name: name.trim(),
+                    position,
+                    departmentId: dep || null,
+                  }),
+                "Account saved.",
+              )
+            )
+              onClose();
+          }}
+        >
+          <TextInput label="Full name" value={name} onChange={(e) => setName(e.target.value)} />
+          <Field label="Position" htmlFor="ed-pos">
+            <select
+              id="ed-pos"
+              className={cn(inputClass, "hear-select")}
+              value={position}
+              onChange={(e) => setPosition(e.target.value)}
+            >
+              {[...new Set([position, ...(ref.data?.positions.map((x) => x.name) ?? [])])].map(
+                (x) => (
+                  <option key={x}>{x}</option>
+                ),
+              )}
+            </select>
+          </Field>
+          <Field label="Department" htmlFor="ed-dep">
+            <select
+              id="ed-dep"
+              className={cn(inputClass, "hear-select")}
+              value={dep}
+              onChange={(e) => setDep(e.target.value)}
+            >
+              <option value="">None</option>
+              {ref.data?.departments.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
+            <Button type="submit" className="rounded-xl" disabled={busy}>
+              Save
+            </Button>
+            {!self && (
+              <ConfirmButton
+                title={p.active ? "Deactivate this account?" : "Reactivate this account?"}
+                summary={
+                  p.active
+                    ? `Deactivating this account stops ${p.name} from signing in.`
+                    : `${p.name} will be able to sign in again.`
+                }
+                confirmLabel={p.active ? "Deactivate account" : "Reactivate account"}
+                tone={p.active ? "danger" : "default"}
+                type="button"
+                variant="ghost"
+                className={cn(
+                  "ml-auto rounded-xl",
+                  p.active && "text-destructive hover:bg-destructive/10 hover:text-destructive",
+                )}
+                disabled={busy}
+                onConfirm={async () => {
+                  const was = p.active;
+                  if (await run(() => getApi().updateAccount(p.id, { active: !was }))) {
+                    onClose();
+                    toast.success(
+                      was ? `${p.name} can no longer sign in.` : `${p.name} can sign in again.`,
+                      {
+                        duration: 8000,
+                        action: {
+                          label: "Undo",
+                          onClick: async () => {
+                            await getApi().updateAccount(p.id, { active: was });
+                            await qc.invalidateQueries();
+                            toast(
+                              was
+                                ? `${p.name} is active again.`
+                                : `${p.name} is deactivated again.`,
+                            );
+                          },
+                        },
+                      },
+                    );
+                  }
+                }}
+              >
+                {p.active ? "Deactivate account" : "Reactivate account"}
+              </ConfirmButton>
+            )}
+          </div>
+          {p.active && !self && (
+            <p className="text-xs text-muted-foreground">
+              Deactivating keeps their cases and history; they just cannot sign in.
+            </p>
+          )}
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function inviteLink(token: string) {
+  return `${typeof window !== "undefined" ? window.location.origin : ""}/signup?invite=${token}`;
+}
+
+function CopyField({ value, label }: { value: string; label: string }) {
+  const [ok, setOk] = useState(false);
+  return (
+    <div className="flex items-center gap-2">
+      <input
+        readOnly
+        value={value}
+        aria-label={label}
+        onFocus={(e) => e.currentTarget.select()}
+        className={cn(inputClass, "h-10 font-mono text-xs")}
+      />
+      <Button
+        type="button"
+        variant="secondary"
+        className="h-10 shrink-0 rounded-xl"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(value);
+          } catch {
+            /* text stays selectable */
+          }
+          setOk(true);
+          setTimeout(() => setOk(false), 1500);
+        }}
+      >
+        {ok ? (
+          <>
+            <Check className="h-4 w-4" />
+            Copied
+          </>
+        ) : (
+          <>
+            <Copy className="h-4 w-4" />
+            Copy
+          </>
+        )}
+      </Button>
+    </div>
+  );
+}
+
+function InviteDialog({
+  me,
+  onClose,
+  onSent,
+}: {
+  me: Profile;
+  onClose: () => void;
+  onSent: () => void;
+}) {
+  const ref = useHear(["ref"], (api) => api.getReferenceData());
+  const roles: Role[] =
+    me.role === "admin" ? ["hr", "approver", "employee"] : ["employee", "approver"];
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<Role>(roles[0]!);
+  const [dep, setDep] = useState(me.role === "admin" ? "dep4" : "");
+  const [sent, setSent] = useState<Invitation | null>(null);
+  const { run, busy } = useRun();
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="app-ui max-w-md rounded-2xl">
+        <DialogTitle>
+          {sent
+            ? "Invitation created"
+            : me.role === "admin"
+              ? "Invite an HR officer"
+              : "Invite someone"}
+        </DialogTitle>
+        <DialogDescription>
+          {sent
+            ? "Demo mode: no email is sent. Share this link with them — it works once, for that email only."
+            : "They get a link to create their account. Their role comes from the invitation; sign-up has no role picker."}
+        </DialogDescription>
+        {sent ? (
+          <div className="space-y-4">
+            <p className="text-sm">
+              <b>{sent.name}</b> · {sent.email} · {ROLE_LABEL[sent.role]}
+            </p>
+            <CopyField value={inviteLink(sent.token)} label="Invitation link" />
+            <Button
+              className="w-full rounded-xl"
+              onClick={() => {
+                onSent();
+                onClose();
+              }}
+            >
+              Done
+            </Button>
+          </div>
+        ) : (
+          <form
+            className="space-y-4"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              let inv: Invitation | null = null;
+              if (
+                await run(async () => {
+                  inv = await getApi().inviteUser({ name, email, role, departmentId: dep || null });
+                }, "Invitation created.")
+              )
+                setSent(inv);
+            }}
+          >
+            <TextInput label="Full name" value={name} onChange={(e) => setName(e.target.value)} />
+            <TextInput
+              label="Work email"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+            {roles.length > 1 && (
+              <Field label="Role" htmlFor="inv-role">
+                <select
+                  id="inv-role"
+                  className={cn(inputClass, "hear-select")}
+                  value={role}
+                  onChange={(e) => setRole(e.target.value as Role)}
+                >
+                  {roles.map((r) => (
+                    <option key={r} value={r}>
+                      {ROLE_LABEL[r]}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            <Field label="Department" htmlFor="inv-dep">
+              <select
+                id="inv-dep"
+                className={cn(inputClass, "hear-select")}
+                value={dep}
+                onChange={(e) => setDep(e.target.value)}
+              >
+                <option value="">None</option>
+                {ref.data?.departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Button
+              type="submit"
+              className="w-full rounded-xl"
+              disabled={busy || name.trim().length < 2 || !email.trim()}
+            >
+              <MailPlus className="h-4 w-4" />
+              Create invitation
+            </Button>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ApproverDialog({ onClose }: { onClose: () => void }) {
+  const ref = useHear(["ref"], (api) => api.getReferenceData());
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [position, setPosition] = useState("Manager");
+  const [dep, setDep] = useState("");
+  const [done, setDone] = useState<{ profile: Profile; tempPassword: string } | null>(null);
+  const { run, busy } = useRun();
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="app-ui max-w-md rounded-2xl">
+        <DialogTitle>
+          {done ? `Approver ${done.profile.approverNumber} created` : "Add an approver"}
+        </DialogTitle>
+        <DialogDescription>
+          {done
+            ? "Give them this temporary password. It is shown only once; they should change it in Settings."
+            : "Approvers are numbered automatically (Approver 1, 2, 3…). Reporters pick one when filing."}
+        </DialogDescription>
+        {done ? (
+          <div className="space-y-4">
+            <p className="text-sm">
+              <b>{done.profile.name}</b> · {done.profile.email} · {done.profile.userCode}
+            </p>
+            <CopyField value={done.tempPassword} label="Temporary password" />
+            <Button className="w-full rounded-xl" onClick={onClose}>
+              Done
+            </Button>
+          </div>
+        ) : (
+          <form
+            className="space-y-4"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              let r: { profile: Profile; tempPassword: string } | null = null;
+              if (
+                await run(async () => {
+                  r = await getApi().createApprover({
+                    name,
+                    email,
+                    departmentId: dep || null,
+                    position,
+                  });
+                }, "Approver created.")
+              )
+                setDone(r);
+            }}
+          >
+            <TextInput label="Full name" value={name} onChange={(e) => setName(e.target.value)} />
+            <TextInput
+              label="Work email"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+            <Field label="Position" htmlFor="ap-pos">
+              <select
+                id="ap-pos"
+                className={cn(inputClass, "hear-select")}
+                value={position}
+                onChange={(e) => setPosition(e.target.value)}
+              >
+                {[...new Set([position, ...(ref.data?.positions.map((x) => x.name) ?? [])])].map(
+                  (x) => (
+                    <option key={x}>{x}</option>
+                  ),
+                )}
+              </select>
+            </Field>
+            <Field label="Department" htmlFor="ap-dep">
+              <select
+                id="ap-dep"
+                className={cn(inputClass, "hear-select")}
+                value={dep}
+                onChange={(e) => setDep(e.target.value)}
+              >
+                <option value="">None</option>
+                {ref.data?.departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Button
+              type="submit"
+              className="w-full rounded-xl"
+              disabled={busy || name.trim().length < 2 || !email.trim()}
+            >
+              <UserPlus className="h-4 w-4" />
+              Create approver
+            </Button>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function InvitationsList() {
+  const inv = useHear(["invitations"], (api) => api.listInvitations());
+  const rows = inv.data ?? [];
+  return (
+    <Panel title="Invitations">
+      {inv.isLoading ? (
+        <div className="h-16 animate-pulse rounded-xl bg-muted" />
+      ) : rows.length === 0 ? (
+        <p className="py-6 text-sm text-muted-foreground">No invitations yet.</p>
+      ) : (
+        <ul className="divide-y divide-border">
+          {rows.map((i) => (
+            <li key={i.id} className="space-y-2 py-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">
+                    {i.name} · <span className="font-normal text-muted-foreground">{i.email}</span>
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {ROLE_LABEL[i.role]} · invited by {i.invitedByLabel} · {fmtDate(i.createdAt)}
+                  </span>
+                </span>
+                <span
+                  className={cn(
+                    "rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                    i.acceptedAt ? "bg-success-soft text-success" : "bg-warn-soft text-warn",
+                  )}
+                >
+                  {i.acceptedAt ? `Accepted ${fmtDate(i.acceptedAt)}` : "Pending"}
+                </span>
+              </div>
+              {!i.acceptedAt && (
+                <CopyField value={inviteLink(i.token)} label={`Invitation link for ${i.email}`} />
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  );
+}
