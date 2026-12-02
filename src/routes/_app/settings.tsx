@@ -1,0 +1,312 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
+import { Eraser, PenLine, Save, ShieldCheck, Trash2 } from "lucide-react";
+import { PageHeader, Panel, roleTitle } from "@/components/app-shell";
+import { SignaturePad, type SignaturePadHandle } from "@/components/signature-pad";
+import { useRun } from "@/components/case/use-run";
+import { Field, PasswordInput, TextInput, inputClass } from "@/components/form-bits";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
+import { getApi, useHear, useSession } from "@/lib/hear";
+import type { NotificationPrefs } from "@/lib/types";
+
+export const Route = createFileRoute("/_app/settings")({
+  head: () => ({ meta: [{ title: "Settings — Hear" }] }),
+  component: SettingsPage,
+});
+
+function SettingsPage() {
+  const { session } = useSession();
+  const me = session!.user;
+  useEffect(() => {
+    if (window.location.hash === "#signature")
+      document.getElementById("signature")?.scrollIntoView({ behavior: "smooth" });
+  }, []);
+  return (
+    <>
+      <PageHeader
+        title="Settings"
+        description={`${me.email} · ${roleTitle(me)} · ${me.userCode}`}
+      />
+      <Profile />
+      <Signature />
+      <Notifications />
+      <Password />
+    </>
+  );
+}
+
+function Profile() {
+  const { session } = useSession();
+  const me = session!.user;
+  const ref = useHear(["ref"], (api) => api.getReferenceData());
+  const [name, setName] = useState(me.name);
+  const [position, setPosition] = useState(me.position);
+  const [dep, setDep] = useState(me.departmentId ?? "");
+  const { run, busy } = useRun();
+  const changed =
+    name.trim() !== me.name || position !== me.position || (dep || null) !== me.departmentId;
+  const positions = ref.data?.positions.map((p) => p.name) ?? [];
+  return (
+    <Panel title="Profile">
+      <form
+        className="grid gap-4 sm:grid-cols-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run(
+            () =>
+              getApi().updateProfile({ name: name.trim(), position, departmentId: dep || null }),
+            "Profile saved.",
+          );
+        }}
+      >
+        <TextInput
+          label="Full name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          autoComplete="name"
+        />
+        <TextInput
+          label="Work email"
+          value={me.email}
+          disabled
+          hint="Contact your System Admin to change it."
+        />
+        <Field label="Position" htmlFor="pos">
+          <select
+            id="pos"
+            className={cn(inputClass, "hear-select")}
+            value={position}
+            onChange={(e) => setPosition(e.target.value)}
+          >
+            {[...new Set([position, ...positions])].filter(Boolean).map((p) => (
+              <option key={p}>{p}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Department" htmlFor="dep">
+          <select
+            id="dep"
+            className={cn(inputClass, "hear-select")}
+            value={dep}
+            onChange={(e) => setDep(e.target.value)}
+          >
+            <option value="">None</option>
+            {ref.data?.departments.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <div className="sm:col-span-2">
+          <Button type="submit" className="rounded-xl" disabled={busy || !changed}>
+            <Save className="h-4 w-4" />
+            Save profile
+          </Button>
+        </div>
+      </form>
+    </Panel>
+  );
+}
+
+function Signature() {
+  const { session } = useSession();
+  const saved = session!.signature;
+  const pad = useRef<SignaturePadHandle>(null);
+  const [empty, setEmpty] = useState(true);
+  const [agree, setAgree] = useState(false);
+  const [editing, setEditing] = useState(!saved);
+  const { run, busy } = useRun();
+  useEffect(() => {
+    setEditing(!saved);
+  }, [saved]);
+
+  async function save() {
+    const url = pad.current?.toDataUrl();
+    if (!url || !agree) return;
+    if (
+      await run(() => getApi().saveSignature(url), "eSignature saved. You can now sign notices.")
+    ) {
+      setAgree(false);
+      setEditing(false);
+    }
+  }
+
+  return (
+    <section id="signature" className="scroll-mt-4">
+      <Panel title="eSignature">
+        <p className="text-sm text-muted-foreground">
+          Used when you sign a Notice to Explain, a written explanation or a Notice of Decision.
+          Only you can apply it, and only when you tick “Sign” on a document.
+        </p>
+        {!editing && saved ? (
+          <div className="mt-4 space-y-3">
+            <div className="flex h-32 items-center justify-center rounded-xl border border-border bg-white p-3">
+              <img
+                src={saved}
+                alt="Your saved signature"
+                className="max-h-24 max-w-full object-contain"
+              />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" className="rounded-xl" onClick={() => setEditing(true)}>
+                <PenLine className="h-4 w-4" />
+                Replace
+              </Button>
+              <Button
+                variant="ghost"
+                className="rounded-xl text-destructive hover:bg-destructive/10 hover:text-destructive"
+                disabled={busy}
+                onClick={() => void run(() => getApi().saveSignature(null), "eSignature removed.")}
+              >
+                <Trash2 className="h-4 w-4" />
+                Remove
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="mt-4 space-y-3">
+            <SignaturePad ref={pad} onChange={setEmpty} />
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span>Draw inside the box with a mouse, finger or stylus.</span>
+              <button
+                type="button"
+                onClick={() => pad.current?.clear()}
+                className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
+              >
+                <Eraser className="h-3.5 w-3.5" />
+                Clear
+              </button>
+            </div>
+            <label className="flex items-start gap-2 rounded-xl bg-accent/50 p-3 text-sm">
+              <input
+                type="checkbox"
+                className="mt-0.5 size-4 shrink-0 accent-[var(--primary)]"
+                checked={agree}
+                onChange={(e) => setAgree(e.target.checked)}
+              />
+              <span>
+                <b className="font-semibold">I agree</b> that this electronic signature is mine and
+                has the same effect as my handwritten signature on documents I choose to sign in
+                Hear (RA 8792, E-Commerce Act).
+              </span>
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                className="rounded-xl"
+                disabled={busy || empty || !agree}
+                onClick={() => void save()}
+              >
+                <ShieldCheck className="h-4 w-4" />
+                Save eSignature
+              </Button>
+              {saved && (
+                <Button variant="ghost" className="rounded-xl" onClick={() => setEditing(false)}>
+                  Cancel
+                </Button>
+              )}
+            </div>
+            {!agree && !empty && (
+              <p className="text-xs text-muted-foreground">Tick “I agree” to save.</p>
+            )}
+          </div>
+        )}
+      </Panel>
+    </section>
+  );
+}
+
+const PREFS: { key: keyof NotificationPrefs; label: string; hint: string }[] = [
+  { key: "newReports", label: "New reports", hint: "A report is filed or assigned to you" },
+  { key: "statusChanges", label: "Status changes", hint: "A case you are part of moves forward" },
+  {
+    key: "approvals",
+    label: "Approvals",
+    hint: "Something waits for your approval, or was decided",
+  },
+  { key: "messages", label: "Messages", hint: "New chat messages on your cases" },
+  { key: "email", label: "Also send by email", hint: "Demo only: no email is actually sent" },
+];
+
+function Notifications() {
+  const { session } = useSession();
+  const prefs = session!.user.notificationPrefs;
+  const { run, busy } = useRun();
+  return (
+    <Panel title="Notifications">
+      <ul className="divide-y divide-border">
+        {PREFS.map((p) => (
+          <li key={p.key} className="flex items-center justify-between gap-4 py-3">
+            <label htmlFor={`pref-${p.key}`} className="min-w-0">
+              <span className="block text-sm font-medium">{p.label}</span>
+              <span className="block text-xs text-muted-foreground">{p.hint}</span>
+            </label>
+            <Switch
+              id={`pref-${p.key}`}
+              checked={prefs[p.key]}
+              disabled={busy}
+              onCheckedChange={(v) =>
+                void run(() =>
+                  getApi().updateProfile({ notificationPrefs: { ...prefs, [p.key]: v } }),
+                )
+              }
+            />
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+function Password() {
+  const [cur, setCur] = useState("");
+  const [next, setNext] = useState("");
+  const [again, setAgain] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const { run, busy } = useRun();
+  return (
+    <Panel title="Password">
+      <form
+        className="grid max-w-md gap-4"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setErr(null);
+          if (next !== again) return setErr("The new passwords do not match.");
+          if (await run(() => getApi().changePassword(cur, next), "Password changed.")) {
+            setCur("");
+            setNext("");
+            setAgain("");
+          }
+        }}
+      >
+        <PasswordInput
+          label="Current password"
+          autoComplete="current-password"
+          value={cur}
+          onChange={(e) => setCur(e.target.value)}
+        />
+        <PasswordInput
+          label="New password"
+          autoComplete="new-password"
+          value={next}
+          onChange={(e) => setNext(e.target.value)}
+          hint="At least 8 characters."
+        />
+        <PasswordInput
+          label="Confirm new password"
+          autoComplete="new-password"
+          value={again}
+          onChange={(e) => setAgain(e.target.value)}
+          error={err}
+        />
+        <div>
+          <Button type="submit" className="rounded-xl" disabled={busy || !cur || !next}>
+            Change password
+          </Button>
+        </div>
+      </form>
+    </Panel>
+  );
+}

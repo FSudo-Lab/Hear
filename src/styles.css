@@ -5,7 +5,8 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque", "Manrope", ui-sans-serif, system-ui, sans-serif;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -42,38 +43,39 @@
 }
 
 :root {
-  --radius: 0.875rem;
-  --background: oklch(0.93 0.03 265);
-  --foreground: oklch(0.2 0.03 265);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.2 0.03 265);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.2 0.03 265);
-  --primary: oklch(0.6 0.19 258);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.96 0.015 265);
-  --secondary-foreground: oklch(0.3 0.04 265);
-  --muted: oklch(0.96 0.012 265);
-  --muted-foreground: oklch(0.52 0.03 265);
-  --accent: oklch(0.94 0.03 258);
-  --accent-foreground: oklch(0.4 0.15 258);
-  --brand: oklch(0.72 0.17 50);
-  --brand-foreground: oklch(0.99 0 0);
-  --success: oklch(0.55 0.15 150);
-  --success-soft: oklch(0.93 0.08 140);
-  --info-soft: oklch(0.92 0.04 240);
-  --violet-soft: oklch(0.92 0.04 300);
-  --warn: oklch(0.55 0.13 60);
-  --warn-soft: oklch(0.93 0.05 70);
-  --destructive: oklch(0.58 0.22 27);
-  --destructive-foreground: oklch(0.99 0 0);
-  --border: oklch(0.91 0.015 265);
-  --input: oklch(0.91 0.015 265);
-  --ring: oklch(0.6 0.19 258);
-  --gradient-app: linear-gradient(180deg, oklch(0.95 0.02 265) 0%, oklch(0.88 0.05 262) 60%, oklch(0.74 0.11 262) 100%);
-  --shadow-card: 0 8px 30px -12px oklch(0.4 0.1 262 / 0.25);
-  --public-surface: oklch(0.985 0.002 250);
-  --hero-wash: linear-gradient(90deg, oklch(0.985 0.002 250 / 0.97) 0%, oklch(0.985 0.002 250 / 0.88) 28%, oklch(0.985 0.002 250 / 0.05) 65%);
+  /* Hear brand: Hear Blue #3A9BDC, action #1D6FB8, ink #0F2340, page #EEF5FB */
+  --radius: 0.75rem;
+  --background: #EEF5FB;
+  --foreground: #0F2340;
+  --card: #FFFFFF;
+  --card-foreground: #0F2340;
+  --popover: #FFFFFF;
+  --popover-foreground: #0F2340;
+  --primary: #1D6FB8;
+  --primary-foreground: #FFFFFF;
+  --secondary: #E3EFF9;
+  --secondary-foreground: #123A63;
+  --muted: #F3F8FC;
+  --muted-foreground: #4B5E78;
+  --accent: #DCEBF8;
+  --accent-foreground: #155B99;
+  --brand: #3A9BDC;
+  --brand-foreground: #FFFFFF;
+  --success: #1F7A4D;
+  --success-soft: #DDF3E7;
+  --info-soft: #DCEBF8;
+  --violet-soft: #E7E6F7;
+  --warn: #8A5A00;
+  --warn-soft: #FDF0D5;
+  --destructive: #C2352B;
+  --destructive-foreground: #FFFFFF;
+  --border: #D6E4F0;
+  --input: #C9DAEA;
+  --ring: #3A9BDC;
+  --gradient-app: linear-gradient(180deg, #F4F9FE 0%, #DDEDFA 55%, #A8D3F2 100%);
+  --shadow-card: 0 1px 2px rgb(15 35 64 / 0.05), 0 8px 24px -14px rgb(15 35 64 / 0.18);
+  --public-surface: #EEF5FB;
+  --hero-wash: linear-gradient(90deg, rgb(238 245 251 / 0.98) 0%, rgb(238 245 251 / 0.9) 32%, rgb(238 245 251 / 0.05) 68%);
 }
 
 @layer base {
@@ -85,6 +87,7 @@
     font-family: var(--font-sans);
     min-height: 100vh;
   }
+  h1, h2, h3, .font-display { font-family: var(--font-display); letter-spacing: -0.01em; }
 }
 
 @utility card-soft {
@@ -105,4 +108,32 @@
 @media (max-width: 640px) {
   .workplace-hero { min-height: 600px; }
   .hero-wash { background: color-mix(in oklab, var(--public-surface) 88%, transparent); }
+}
+
+@media print {
+  body { background: #fff; }
+  .no-print { display: none !important; }
+}
+
+/* Native select with the brand chevron (keeps the OS picker on phones). */
+select.hear-select {
+  appearance: none;
+  padding-right: 2.25rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%234B5E78' stroke-width='2' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+  background-size: 16px;
+}
+
+/* Signed-in area keeps the original Hear look: Plus Jakarta Sans, soft gradient, glass header. */
+.app-ui { font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif; background: var(--gradient-app); background-attachment: fixed; }
+.app-ui h1, .app-ui h2, .app-ui h3 { font-family: inherit; letter-spacing: normal; }
+.app-ui .font-display { font-family: inherit; }
+
+/* Print only the document being viewed. */
+@media print {
+  body * { visibility: hidden !important; }
+  .print-area, .print-area * { visibility: visible !important; }
+  .print-area { position: absolute !important; inset: 0 !important; height: auto !important; overflow: visible !important; background: #fff !important; padding: 0 !important; }
+  .print-area .doc-sheet { box-shadow: none !important; max-width: none !important; }
 }
