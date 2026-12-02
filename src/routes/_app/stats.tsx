@@ -116,7 +116,7 @@ function StatsPage() {
       {/* Filters: one row above the charts */}
       <div className="card-soft flex flex-col gap-2 p-3 lg:flex-row lg:flex-wrap lg:items-center">
         <div
-          className="no-scrollbar -mx-1 flex gap-1 overflow-x-auto px-1"
+          className="flex flex-wrap gap-1"
           role="group"
           data-tour-feature="stats"
           aria-label="Date range"
@@ -131,7 +131,7 @@ function StatsPage() {
               }}
               aria-pressed={activePreset === p.label}
               className={cn(
-                "shrink-0 rounded-lg px-3 py-2 text-xs font-semibold transition",
+                "min-h-11 rounded-lg px-3 py-2 text-xs font-semibold transition",
                 activePreset === p.label
                   ? "bg-primary text-primary-foreground"
                   : "bg-secondary text-secondary-foreground hover:bg-accent",
@@ -195,7 +195,7 @@ function StatsPage() {
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:gap-5 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 sm:gap-5 xl:grid-cols-4">
         {tiles.map((t) => (
           <div key={t.label} className="card-soft p-5">
             <div className="min-h-10 text-sm leading-tight text-muted-foreground sm:min-h-0">

@@ -13,6 +13,7 @@ import {
   ScrollText,
   Settings,
   Users,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { ConfirmButton } from "@/components/confirm";
@@ -29,7 +30,9 @@ import { ROLE_LABEL, type Profile, type Role } from "@/lib/types";
  * Signed-in frame, kept from the original Hear design: a glass header that spans the
  * full width (logo far left, controls far right), a narrow left nav and a content
  * column that alone scrolls. Recent activity has its own page (/activity).
- * Phones get a bottom tab bar (four main items + More).
+ * Phones get a bottom tab bar (four main items + More). Tablets open this same
+ * sidebar from a floating button on the left; it stays open until closed.
+ * Desktop keeps the sidebar visible.
  */
 type NavItem = {
   to: TourPage;
@@ -128,8 +131,8 @@ const isActive = (path: string, to: string) =>
   path === to || (to !== "/dashboard" && path.startsWith(to + "/"));
 
 /**
- * Phone / tablet navigation: a bottom tab bar with the four main items for the
- * role, and More for everything else (plus theme and sign out).
+ * Phone navigation: a bottom tab bar with the four main items for the role,
+ * and More for everything else (plus theme and sign out).
  */
 function BottomTabs({
   user,
@@ -286,6 +289,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const { theme, toggle } = useTheme();
+  const [menuOpen, setMenuOpen] = useState(false);
   if (!session) return null;
   const me = session.user;
   const out = async () => {
@@ -332,15 +336,51 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
 
       {/* Only the header spans the full width; the nav and content stay in the centered column. */}
-      <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 gap-8 overflow-hidden px-4 sm:px-6">
-        <aside className="no-scrollbar hidden w-48 shrink-0 flex-col overflow-y-auto overscroll-contain py-8 md:flex">
-          <SideNav user={me} />
+      <div
+        className={cn(
+          "mx-auto flex min-h-0 w-full max-w-7xl flex-1 overflow-hidden px-4 sm:px-6 lg:gap-8",
+          menuOpen ? "md:gap-8" : "md:gap-0",
+        )}
+      >
+        <aside
+          id="app-sidebar"
+          className={cn(
+            "no-scrollbar flex shrink-0 overflow-hidden max-md:hidden",
+            "md:transition-[width] md:duration-700 md:ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:md:transition-none",
+            menuOpen ? "md:w-48" : "md:w-0",
+            "lg:w-48 lg:overflow-visible",
+          )}
+        >
+          <div
+            className={cn(
+              "flex h-full w-48 flex-col overflow-y-auto overscroll-contain py-6 lg:py-8",
+              "transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+              menuOpen ? "translate-x-0" : "-translate-x-full",
+              "lg:translate-x-0",
+              !menuOpen && "max-lg:pointer-events-none",
+            )}
+          >
+            <div className="mb-3 flex justify-end lg:hidden">
+              <button
+                type="button"
+                className="flex size-11 items-center justify-center rounded-lg text-foreground hover:bg-card/60"
+                aria-label="Close menu"
+                onClick={() => setMenuOpen(false)}
+              >
+                <X className="size-5" />
+              </button>
+            </div>
+            <SideNav user={me} />
+          </div>
         </aside>
 
         <main
           id="app-main"
           tabIndex={-1}
-          className="no-scrollbar relative min-w-0 flex-1 overflow-y-auto overscroll-contain pb-28 pt-5 md:pb-10 md:pt-8"
+          className={cn(
+            "no-scrollbar relative min-w-0 flex-1 overflow-y-auto overscroll-contain pb-28 pt-5 md:pb-10 md:pt-8",
+            !menuOpen && "md:pl-16 lg:pl-0",
+          )}
         >
           {/* Re-keyed per page so each page fades in. The case workspace is skipped: it is a
               fixed modal, and an animating parent would shift it while the animation runs. */}
@@ -352,6 +392,21 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </main>
       </div>
+      <button
+        type="button"
+        className={cn(
+          "fixed z-40 hidden size-[3.25rem] items-center justify-center rounded-lg border border-border bg-background/80 text-foreground shadow-[0_10px_28px_rgba(15,35,64,0.12)] backdrop-blur-sm md:flex lg:hidden",
+          "left-[max(1rem,env(safe-area-inset-left))] top-[max(4.75rem,env(safe-area-inset-top))]",
+          "transition duration-300 motion-reduce:transition-none",
+          menuOpen && "pointer-events-none scale-90 opacity-0",
+        )}
+        aria-label="Open menu"
+        aria-expanded={menuOpen}
+        aria-controls="app-sidebar"
+        onClick={() => setMenuOpen(true)}
+      >
+        <Menu className="size-6" strokeWidth={2.25} />
+      </button>
       <BottomTabs user={me} theme={theme} onToggleTheme={toggle} onSignOut={out} />
       <Onboarding key={me.id} user={me} pages={NAV[me.role]} />
     </div>

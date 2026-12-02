@@ -19,12 +19,12 @@ function Tip({
   children: React.ReactNode;
   className?: string;
 }) {
+  if (!show) return null;
   return (
     <span
       role="tooltip"
       className={cn(
-        "pointer-events-none absolute z-10 whitespace-nowrap rounded-lg bg-foreground px-2.5 py-1.5 text-xs font-medium text-background shadow-lg transition-opacity",
-        show ? "opacity-100" : "opacity-0",
+        "pointer-events-none absolute z-10 max-w-[min(16rem,calc(100vw-2rem))] whitespace-normal rounded-lg bg-foreground px-2.5 py-1.5 text-xs font-medium text-background shadow-lg",
         className,
       )}
     >
@@ -152,7 +152,7 @@ export function ColumnChart({ rows, unit = "reports" }: { rows: Row[]; unit?: st
       <span />
       <div className="flex justify-around px-1 pt-1.5 text-[11px] text-muted-foreground">
         {rows.map((r) => (
-          <span key={r.label} className="flex-1 text-center">
+          <span key={r.label} className="min-w-0 flex-1 truncate px-0.5 text-center">
             {r.label}
           </span>
         ))}
