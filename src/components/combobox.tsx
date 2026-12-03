@@ -42,7 +42,7 @@ function useCloseOnScrollAway(open: boolean, setOpen: (open: boolean) => void) {
 }
 
 const triggerClass =
-  "flex min-h-11 w-full items-center gap-2 rounded-xl border border-input bg-card px-3 py-2 text-left text-sm outline-none transition-shadow focus-visible:border-brand focus-visible:ring-3 focus-visible:ring-brand/25 data-[state=open]:border-brand";
+  "flex min-h-11 min-w-0 w-full items-center gap-2 rounded-xl border border-input bg-card px-3 py-2 text-left text-sm outline-none transition-shadow focus-visible:border-brand focus-visible:ring-3 focus-visible:ring-brand/25 data-[state=open]:border-brand disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground";
 
 function OptionRow({ o, selected }: { o: ComboOption; selected: boolean }) {
   return (
@@ -60,7 +60,7 @@ function OptionRow({ o, selected }: { o: ComboOption; selected: boolean }) {
   );
 }
 
-/** Searchable single-choice list (people, categories). */
+/** Searchable single-choice list. */
 export function Combobox({
   id,
   value,
@@ -70,6 +70,7 @@ export function Combobox({
   searchPlaceholder,
   empty = "No match.",
   invalid,
+  disabled = false,
   footer,
 }: {
   id?: string;
@@ -80,6 +81,7 @@ export function Combobox({
   searchPlaceholder?: string;
   empty?: string;
   invalid?: boolean;
+  disabled?: boolean;
   footer?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -93,6 +95,7 @@ export function Combobox({
           id={id}
           type="button"
           role="combobox"
+          disabled={disabled}
           aria-expanded={open}
           aria-invalid={invalid || undefined}
           className={cn(triggerClass, invalid && "border-destructive")}
