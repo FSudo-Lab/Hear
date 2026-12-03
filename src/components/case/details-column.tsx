@@ -10,6 +10,7 @@ import {
   FileText,
   FileVideo,
   Info as InfoIcon,
+  Link2,
   Paperclip,
   ShieldCheck,
   XCircle,
@@ -24,7 +25,13 @@ import { inputClass } from "@/components/form-bits";
 import { cn } from "@/lib/utils";
 import { errorText, getApi, useHear } from "@/lib/hear";
 import { fmtDate, fmtDateTime, timeAgo } from "@/lib/format";
-import { EVIDENCE_TYPES, MAX_EVIDENCE_BYTES, type CaseView, type PersonRef } from "@/lib/types";
+import {
+  EVIDENCE_TYPES,
+  MAX_EVIDENCE_BYTES,
+  MAX_EVIDENCE_MB,
+  type CaseView,
+  type PersonRef,
+} from "@/lib/types";
 
 type View = "details" | "review" | "evidence" | "timeline";
 
@@ -351,6 +358,7 @@ function Evidence({ c }: { c: CaseView }) {
 
   async function open(id: string) {
     const w = window.open("", "_blank");
+    if (w) w.opener = null;
     try {
       const url = await getApi().openEvidence(id);
       if (w) w.location.href = url;
@@ -365,7 +373,10 @@ function Evidence({ c }: { c: CaseView }) {
     const bad = arr.find(
       (f) => !EVIDENCE_TYPES.some((t) => f.type.startsWith(t)) || f.size > MAX_EVIDENCE_BYTES,
     );
-    if (bad) return void toast.error(`"${bad.name}" is not supported or is larger than 50 MB.`);
+    if (bad)
+      return void toast.error(
+        `"${bad.name}" is not supported or is larger than ${MAX_EVIDENCE_MB} MB.`,
+      );
     if (arr.length)
       void run(
         () => getApi().uploadEvidence(c.id, arr),
@@ -377,7 +388,7 @@ function Evidence({ c }: { c: CaseView }) {
     <div className="space-y-3">
       {c.relation === "reporter" && (
         <p className="text-xs text-muted-foreground">
-          You can see the files you attached. HR and the approver see all evidence.
+          You can see the files and links you attached. HR and the approver see all evidence.
         </p>
       )}
       {ev.isLoading ? (
@@ -389,7 +400,8 @@ function Evidence({ c }: { c: CaseView }) {
       ) : (
         <ul className="space-y-2">
           {list.map((e) => {
-            const Icon = fileIcon(e.mime);
+            const isLink = e.mime === "text/uri-list";
+            const Icon = isLink ? Link2 : fileIcon(e.mime);
             return (
               <li key={e.id}>
                 <button
@@ -401,7 +413,7 @@ function Evidence({ c }: { c: CaseView }) {
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{e.fileName}</span>
                     <span className="text-xs text-muted-foreground">
-                      {size(e.size)} · {e.uploaderLabel} ·{" "}
+                      {isLink ? "Link" : size(e.size)} · {e.uploaderLabel} ·{" "}
                       <time dateTime={e.uploadedAt} title={fmtDateTime(e.uploadedAt)}>
                         {timeAgo(e.uploadedAt)}
                       </time>

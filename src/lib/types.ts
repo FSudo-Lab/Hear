@@ -144,19 +144,23 @@ export interface ReportInput {
   subcategoryOther?: string;
   severity: Severity;
   sourceId: string;
+  sourceOther?: string;
   incidentDateFrom: string; // yyyy-mm-dd
   incidentDateTo?: string;
-  locationId: string;
+  locationId: string; // 'unknown' when the reporter cannot remember
   departmentId: string; // 'other' allowed
   departmentOther?: string;
   description: string;
   approverId: string;
+  evidenceLinks?: string[];
 }
 
 export const DESCRIPTION_MIN = 50;
 export const DESCRIPTION_MAX = 3000;
 export const NTE_DEADLINE_DAYS = 5;
-export const MAX_EVIDENCE_BYTES = 50 * 1024 * 1024;
+export const MAX_EVIDENCE_MB = 500;
+export const MAX_EVIDENCE_BYTES = MAX_EVIDENCE_MB * 1024 * 1024;
+export const MAX_EVIDENCE_LINKS = 5;
 export const EVIDENCE_TYPES = ["image/", "video/", "application/pdf", "audio/"];
 
 export type Relation = "reporter" | "accused" | "hr" | "approver" | "participant";

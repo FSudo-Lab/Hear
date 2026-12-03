@@ -13,6 +13,8 @@ import {
   FileText,
   FileVideo,
   Lock,
+  Link2,
+  Plus,
   Paperclip,
   Send,
   ShieldCheck,
@@ -30,15 +32,17 @@ import { PrivacyNote } from "@/components/privacy-note";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { errorText, getApi, useHear, useSession } from "@/lib/hear";
+import { normalizeEvidenceUrl } from "@/lib/evidence";
 import {
   DESCRIPTION_MAX,
   DESCRIPTION_MIN,
   EVIDENCE_TYPES,
   MAX_EVIDENCE_BYTES,
+  MAX_EVIDENCE_MB,
+  MAX_EVIDENCE_LINKS,
   type PersonRef,
   type CasePerson,
   type ReportInput,
-  type Severity,
 } from "@/lib/types";
 
 export const Route = createFileRoute("/_app/report")({
@@ -50,13 +54,6 @@ const MAX_FILES = 5;
 /** Same "today" the server checks against, so the picker and the rule agree. */
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
-const SEVERITIES: { value: Severity; label: string; hint: string }[] = [
-  { value: "low", label: "Low", hint: "Minor, one-time" },
-  { value: "medium", label: "Medium", hint: "Repeated or affects work" },
-  { value: "high", label: "High", hint: "Serious harm or loss" },
-  { value: "critical", label: "Critical", hint: "Safety risk or urgent" },
-];
-
 type Form = {
   accusedId: string;
   people: CasePersonDraft[];
@@ -64,8 +61,8 @@ type Form = {
   categoryOther: string;
   subcategory: string;
   subcategoryOther: string;
-  severity: Severity | "";
   sourceId: string;
+  sourceOther: string;
   incidentDateFrom: string;
   incidentDateTo: string;
   multiDay: boolean;
@@ -74,6 +71,7 @@ type Form = {
   departmentOther: string;
   description: string;
   approverId: string;
+  evidenceLinks: string[];
 };
 const EMPTY: Form = {
   accusedId: "",
@@ -82,8 +80,8 @@ const EMPTY: Form = {
   categoryOther: "",
   subcategory: "",
   subcategoryOther: "",
-  severity: "",
   sourceId: "",
+  sourceOther: "",
   incidentDateFrom: "",
   incidentDateTo: "",
   multiDay: false,
@@ -92,6 +90,7 @@ const EMPTY: Form = {
   departmentOther: "",
   description: "",
   approverId: "",
+  evidenceLinks: [],
 };
 type Errors = Partial<Record<keyof Form | "files", string>>;
 
@@ -113,8 +112,12 @@ function validate(f: Form, files: File[]): Errors {
     e.subcategory = "Choose a subcategory.";
   if (f.subcategory === "Other" && f.subcategoryOther.trim().length < 3)
     e.subcategoryOther = "Describe the subcategory (at least 3 characters).";
-  if (!f.severity) e.severity = "Choose how serious it is.";
   if (!f.sourceId) e.sourceId = "Tell us how you know about this.";
+  else if (f.sourceId === "other") {
+    if (f.sourceOther.trim().length < 3)
+      e.sourceOther = "Describe how you know about this (at least 3 characters).";
+    else if (f.sourceOther.trim().length > 300) e.sourceOther = "Keep it under 300 characters.";
+  }
   if (
     f.people.some((p) => !p.name.trim() || !p.role || (p.role === "other" && !p.roleOther.trim()))
   )
@@ -137,6 +140,10 @@ function validate(f: Form, files: File[]): Errors {
   else if (len > DESCRIPTION_MAX) e.description = `Keep it under ${DESCRIPTION_MAX} characters.`;
   if (!f.approverId) e.approverId = "Choose an approver.";
   if (files.length > MAX_FILES) e.files = `Attach up to ${MAX_FILES} files.`;
+  if (f.evidenceLinks.length > MAX_EVIDENCE_LINKS)
+    e.evidenceLinks = `Attach up to ${MAX_EVIDENCE_LINKS} evidence links.`;
+  else if (f.evidenceLinks.some((link) => link.trim() && !normalizeEvidenceUrl(link)))
+    e.evidenceLinks = "Enter a valid link starting with https:// or http://.";
   return e;
 }
 
@@ -278,8 +285,16 @@ function ReportPage() {
           role: "" as const,
           roleOther: "",
         }));
-      setF({ ...EMPTY, ...v, people: restoredPeople });
-      toast("Your draft was restored.", {
+      // Require a fresh category choice instead of preselecting it from a saved draft.
+      setF({
+        ...EMPTY,
+        ...v,
+        people: restoredPeople,
+        categoryId: "",
+        subcategory: "",
+        subcategoryOther: "",
+      });
+      toast("Your draft was restored. Choose a category to continue.", {
         action: { label: "Start over", onClick: () => setF(EMPTY) },
       });
     },
@@ -315,7 +330,7 @@ function ReportPage() {
     setErrors((e) => {
       const n = { ...e };
       if (bad) n.files = `"${bad.name}" is not supported. Use images, videos, audio or PDF.`;
-      else if (big) n.files = `"${big.name}" is larger than 50 MB.`;
+      else if (big) n.files = `"${big.name}" is larger than ${MAX_EVIDENCE_MB} MB.`;
       else if (files.length + incoming.length > MAX_FILES)
         n.files = `Only ${MAX_FILES} files can be attached. Extra files were left out.`;
       else delete n.files;
@@ -352,13 +367,15 @@ function ReportPage() {
 
       categoryId: f.categoryId,
       subcategory: f.categoryId === "other" ? "Other" : f.subcategory,
-      severity: f.severity as Severity,
+      severity: "low", // Required by the mock API; reporters no longer choose severity.
       sourceId: f.sourceId,
+      ...(f.sourceId === "other" ? { sourceOther: f.sourceOther.trim() } : {}),
       incidentDateFrom: f.incidentDateFrom,
       locationId: f.locationId,
       departmentId: f.departmentId,
       description: f.description.trim(),
       approverId: f.approverId,
+      evidenceLinks: f.evidenceLinks.filter((link) => link.trim()).map((link) => link.trim()),
       ...(f.categoryId === "other" ? { categoryOther: f.categoryOther.trim() } : {}),
       ...(f.subcategory === "Other" ? { subcategoryOther: f.subcategoryOther.trim() } : {}),
       ...(f.multiDay && f.incidentDateTo ? { incidentDateTo: f.incidentDateTo } : {}),
@@ -391,9 +408,6 @@ function ReportPage() {
         }}
       />
     );
-
-  const selectClass = (k: keyof Errors) =>
-    cn(inputClass, "hear-select", errors[k] && "border-destructive");
 
   return (
     <>
@@ -473,18 +487,19 @@ function ReportPage() {
           </Section>
 
           <Section n={2} title="What happened">
-            <div className="grid gap-5 sm:grid-cols-2">
+            <div className="grid min-w-0 gap-5 sm:grid-cols-2 [&>*]:min-w-0">
               <Field label="Category *" htmlFor="category" error={errors.categoryId ?? null}>
                 <Combobox
                   id="category"
-                  value={f.categoryId}
                   invalid={!!errors.categoryId}
+                  value={f.categoryId}
                   options={categoryOpts}
-                  placeholder="Choose a category"
+                  placeholder="Choose a Category"
                   searchPlaceholder="Search categories…"
                   onChange={(v) => {
                     set("categoryId", v);
-                    setF((s) => ({ ...s, categoryId: v, subcategory: "", subcategoryOther: "" }));
+                    set("subcategory", "");
+                    set("subcategoryOther", "");
                   }}
                 />
               </Field>
@@ -506,22 +521,23 @@ function ReportPage() {
                 </Field>
               ) : (
                 <Field label="Subcategory *" htmlFor="sub" error={errors.subcategory ?? null}>
-                  <select
+                  <Combobox
                     id="sub"
                     disabled={!category}
-                    className={selectClass("subcategory")}
-                    aria-invalid={!!errors.subcategory || undefined}
+                    invalid={!!errors.subcategory}
                     value={f.subcategory}
-                    onChange={(e) => set("subcategory", e.target.value)}
-                  >
-                    <option value="">
-                      {category ? "Choose a subcategory" : "Choose a category first"}
-                    </option>
-                    {category?.subcategories.map((s) => (
-                      <option key={s}>{s}</option>
-                    ))}
-                    {category && <option value="Other">Other</option>}
-                  </select>
+                    onChange={(v) => set("subcategory", v)}
+                    placeholder={category ? "Choose a subcategory" : "Choose a category first"}
+                    searchPlaceholder="Search subcategories…"
+                    options={
+                      category
+                        ? [
+                            ...category.subcategories.map((s) => ({ value: s, label: s })),
+                            { value: "Other", label: "Other" },
+                          ]
+                        : []
+                    }
+                  />
                 </Field>
               )}
             </div>
@@ -542,61 +558,40 @@ function ReportPage() {
               </Field>
             )}
 
-            <fieldset data-invalid={!!errors.severity || undefined}>
-              <legend className="mb-1.5 text-sm font-semibold">How serious is it? *</legend>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {SEVERITIES.map((s) => (
-                  <label
-                    key={s.value}
-                    className={cn(
-                      "cursor-pointer rounded-xl border px-3 py-2.5 transition-colors has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-brand/25",
-                      f.severity === s.value
-                        ? "border-primary bg-secondary"
-                        : "border-input hover:border-brand",
-                      errors.severity && !f.severity && "border-destructive",
-                    )}
-                  >
-                    <input
-                      type="radio"
-                      name="severity"
-                      value={s.value}
-                      checked={f.severity === s.value}
-                      onChange={() => set("severity", s.value)}
-                      className="sr-only"
-                    />
-                    <span className="flex items-center justify-between text-sm font-bold">
-                      {s.label}
-                      {f.severity === s.value && <Check className="size-4 text-primary" />}
-                    </span>
-                    <span className="block text-xs text-muted-foreground">{s.hint}</span>
-                  </label>
-                ))}
-              </div>
-              {errors.severity && (
-                <p className="mt-1.5 text-xs font-medium text-destructive">{errors.severity}</p>
-              )}
-            </fieldset>
-
             <Field
               label="How do you know about this? *"
               htmlFor="source"
               error={errors.sourceId ?? null}
             >
-              <select
+              <Combobox
                 id="source"
-                className={selectClass("sourceId")}
-                aria-invalid={!!errors.sourceId || undefined}
+                invalid={!!errors.sourceId}
                 value={f.sourceId}
-                onChange={(e) => set("sourceId", e.target.value)}
-              >
-                <option value="">Choose one</option>
-                {ref?.sources.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(v) => set("sourceId", v)}
+                placeholder="Choose one"
+                searchPlaceholder="Search sources…"
+                options={[
+                  ...(ref?.sources ?? []).map((s) => ({ value: s.id, label: s.name })),
+                  { value: "other", label: "Other" },
+                ]}
+              />
             </Field>
+            {f.sourceId === "other" && (
+              <Field
+                label="Please specify how you know about this *"
+                htmlFor="sourceOther"
+                error={errors.sourceOther ?? null}
+              >
+                <input
+                  id="sourceOther"
+                  className={cn(inputClass, errors.sourceOther && "border-destructive")}
+                  aria-invalid={!!errors.sourceOther || undefined}
+                  value={f.sourceOther}
+                  onChange={(e) => set("sourceOther", e.target.value)}
+                  maxLength={300}
+                />
+              </Field>
+            )}
           </Section>
 
           <Section n={3} title="When and where">
@@ -640,41 +635,43 @@ function ReportPage() {
             </label>
             <div className="grid gap-5 sm:grid-cols-2">
               <Field label="Location *" htmlFor="loc" error={errors.locationId ?? null}>
-                <select
+                <Combobox
                   id="loc"
-                  className={selectClass("locationId")}
-                  aria-invalid={!!errors.locationId || undefined}
-                  value={f.locationId}
-                  onChange={(e) => set("locationId", e.target.value)}
-                >
-                  <option value="">Choose a location</option>
-                  {ref?.locations.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
+                  invalid={!!errors.locationId}
+                  value={f.locationId === "unknown" ? "" : f.locationId}
+                  disabled={f.locationId === "unknown"}
+                  onChange={(v) => set("locationId", v)}
+                  placeholder="Choose a location"
+                  searchPlaceholder="Search locations…"
+                  options={(ref?.locations ?? []).map((s) => ({ value: s.id, label: s.name }))}
+                />
+                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-normal">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-[var(--primary)]"
+                    checked={f.locationId === "unknown"}
+                    onChange={(e) => set("locationId", e.target.checked ? "unknown" : "")}
+                  />
+                  I can't remember
+                </label>
               </Field>
               <Field
                 label="Department where it happened *"
                 htmlFor="dep"
                 error={errors.departmentId ?? null}
               >
-                <select
+                <Combobox
                   id="dep"
-                  className={selectClass("departmentId")}
-                  aria-invalid={!!errors.departmentId || undefined}
+                  invalid={!!errors.departmentId}
                   value={f.departmentId}
-                  onChange={(e) => set("departmentId", e.target.value)}
-                >
-                  <option value="">Choose a department</option>
-                  {ref?.departments.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                  <option value="other">Other</option>
-                </select>
+                  onChange={(v) => set("departmentId", v)}
+                  placeholder="Choose a department"
+                  searchPlaceholder="Search departments…"
+                  options={[
+                    ...(ref?.departments ?? []).map((s) => ({ value: s.id, label: s.name })),
+                    { value: "other", label: "Other" },
+                  ]}
+                />
               </Field>
             </div>
             {f.departmentId === "other" && (
@@ -711,7 +708,7 @@ function ReportPage() {
                 value={f.description}
                 onChange={(e) => set("description", e.target.value)}
                 aria-invalid={!!errors.description || undefined}
-                aria-describedby="desc-count"
+                aria-describedby={cn("desc-count desc-minimum", errors.description && "desc-error")}
                 className={cn(
                   inputClass,
                   "h-auto min-h-[180px] resize-y py-2.5 leading-6",
@@ -719,8 +716,10 @@ function ReportPage() {
                 )}
                 placeholder="On [date], at [place], I saw…"
               />
-              <div className="flex items-start justify-between gap-3 text-xs">
-                <span className="font-medium text-destructive">{errors.description}</span>
+              <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 text-xs">
+                <span id="desc-minimum" className="text-muted-foreground">
+                  Minimum of {DESCRIPTION_MIN} characters.
+                </span>
                 <span
                   id="desc-count"
                   className={cn(
@@ -732,10 +731,14 @@ function ReportPage() {
                         : "font-semibold text-success",
                   )}
                 >
-                  {descLen} / {DESCRIPTION_MAX}
-                  {descLen < DESCRIPTION_MIN ? ` · min ${DESCRIPTION_MIN}` : ""}
+                  {descLen} {descLen === 1 ? "character" : "characters"}
                 </span>
               </div>
+              {errors.description && (
+                <p id="desc-error" className="text-xs font-medium text-destructive">
+                  {errors.description}
+                </p>
+              )}
               <PrivacyNote>
                 HR and your approver read this. The person you report does not see your words or
                 your name — they receive a formal Notice to Explain from HR.
@@ -746,7 +749,7 @@ function ReportPage() {
           <Section
             n={5}
             title="Evidence"
-            hint={`Optional. Photos, videos, audio or PDF — up to ${MAX_FILES} files, 50 MB each.`}
+            hint={`Optional. Photos, videos, audio or PDF — up to ${MAX_FILES} files, ${MAX_EVIDENCE_MB} MB each. You can also attach up to ${MAX_EVIDENCE_LINKS} links.`}
           >
             <PrivacyNote>
               Only HR and the people assigned to the case can open your files. Each view is checked.
@@ -820,6 +823,83 @@ function ReportPage() {
                 })}
               </ul>
             )}
+            <div className="space-y-3 rounded-xl border border-border p-4">
+              <div>
+                <h3 className="flex items-center gap-2 text-sm font-semibold">
+                  <Link2 className="size-4 text-primary" />
+                  Evidence links
+                </h3>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Add a Google Drive, OneDrive, Dropbox, or other shared link. Make sure HR and your
+                  approver have access.
+                </p>
+              </div>
+              {f.evidenceLinks.map((link, i) => {
+                const invalid = !!link.trim() && !normalizeEvidenceUrl(link);
+                return (
+                  <div key={i} className="flex items-end gap-2">
+                    <div className="min-w-0 flex-1">
+                      <Field label={`Evidence link ${i + 1}`} htmlFor={`evidence-link-${i}`}>
+                        <input
+                          id={`evidence-link-${i}`}
+                          type="url"
+                          value={link}
+                          maxLength={2048}
+                          placeholder="https://drive.google.com/…"
+                          className={cn(
+                            inputClass,
+                            errors.evidenceLinks && invalid && "border-destructive",
+                          )}
+                          aria-invalid={(!!errors.evidenceLinks && invalid) || undefined}
+                          aria-describedby={
+                            errors.evidenceLinks ? "evidence-links-error" : undefined
+                          }
+                          onChange={(e) =>
+                            set(
+                              "evidenceLinks",
+                              f.evidenceLinks.map((v, j) => (j === i ? e.target.value : v)),
+                            )
+                          }
+                        />
+                      </Field>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-11 shrink-0"
+                      aria-label={`Remove evidence link ${i + 1}`}
+                      onClick={() =>
+                        set(
+                          "evidenceLinks",
+                          f.evidenceLinks.filter((_, j) => j !== i),
+                        )
+                      }
+                    >
+                      <Trash2 className="size-4" />
+                    </Button>
+                  </div>
+                );
+              })}
+              {errors.evidenceLinks && (
+                <p
+                  id="evidence-links-error"
+                  data-invalid
+                  className="text-xs font-medium text-destructive"
+                >
+                  {errors.evidenceLinks}
+                </p>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                disabled={f.evidenceLinks.length >= MAX_EVIDENCE_LINKS}
+                onClick={() => set("evidenceLinks", [...f.evidenceLinks, ""])}
+              >
+                <Plus className="size-4" />
+                Add link
+              </Button>
+            </div>
           </Section>
 
           <Section
@@ -828,60 +908,29 @@ function ReportPage() {
             hint="The approver checks your report before the investigation starts. People named in the report cannot be the approver."
           >
             <PrivacyNote>The approver sees the report, but not that you filed it.</PrivacyNote>
-            <div
-              role="radiogroup"
-              aria-label="Approver"
-              className="grid gap-2 sm:grid-cols-2"
-              data-invalid={!!errors.approverId || undefined}
-            >
-              {(approvers.data ?? []).map((a) => {
-                const blocked = conflicted.has(a.id);
-                const on = f.approverId === a.id;
-                return (
-                  <label
-                    key={a.id}
-                    className={cn(
-                      "flex items-start gap-3 rounded-xl border p-3 transition-colors has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-brand/25",
-                      blocked
-                        ? "cursor-not-allowed opacity-50"
-                        : "cursor-pointer hover:border-brand",
-                      on ? "border-primary bg-secondary" : "border-input",
-                      errors.approverId && !f.approverId && "border-destructive",
-                    )}
-                  >
-                    <input
-                      type="radio"
-                      name="approver"
-                      className="sr-only"
-                      disabled={blocked}
-                      checked={on}
-                      onChange={() => set("approverId", a.id)}
-                    />
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
-                      {a.approverNumber}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-bold">
-                        Approver {a.approverNumber} — {a.name}
-                      </span>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {a.position}
-                        {a.department ? `, ${a.department}` : ""}
-                      </span>
-                      {blocked && (
-                        <span className="block text-xs font-medium text-warn">
-                          Named in this report
-                        </span>
-                      )}
-                    </span>
-                    {on && <Check className="size-4 shrink-0 text-primary" />}
-                  </label>
-                );
-              })}
-            </div>
-            {errors.approverId && (
-              <p className="text-xs font-medium text-destructive">{errors.approverId}</p>
-            )}
+            <Field label="Approver *" htmlFor="approver" error={errors.approverId ?? null}>
+              <Combobox
+                id="approver"
+                value={f.approverId}
+                invalid={!!errors.approverId}
+                placeholder={approvers.isLoading ? "Loading approvers…" : "Choose an approver"}
+                searchPlaceholder="Search approver name or number…"
+                empty="No matching approvers."
+                onChange={(v) => set("approverId", v)}
+                options={(approvers.data ?? []).map((a) => ({
+                  value: a.id,
+                  label: `Approver ${a.approverNumber} — ${a.name}`,
+                  detail: [
+                    [a.position, a.department].filter(Boolean).join(", "),
+                    conflicted.has(a.id) ? "Named in this report" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · "),
+                  keywords: a.userCode,
+                  disabled: conflicted.has(a.id),
+                }))}
+              />
+            </Field>
           </Section>
 
           <div className="flex flex-col-reverse gap-3 border-t border-border pt-6 sm:flex-row sm:items-center sm:justify-between">
