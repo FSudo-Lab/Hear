@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { Eraser, PenLine, Redo2, Save, ShieldCheck, Trash2, Undo2 } from "lucide-react";
 import { PageHeader, Panel, roleTitle } from "@/components/app-shell";
+import { useCardView } from "@/components/card-view";
 import { ConfirmButton } from "@/components/confirm";
 import { TakeTourButton } from "@/components/onboarding";
 import {
@@ -39,6 +40,7 @@ function SettingsPage() {
       <Profile />
       <Signature />
       <Notifications />
+      <Appearance />
       <Password />
     </>
   );
@@ -316,6 +318,26 @@ function Notifications() {
           </li>
         ))}
       </ul>
+    </Panel>
+  );
+}
+
+function Appearance() {
+  const { cardView, setCardView } = useCardView();
+  return (
+    <Panel title="Appearance">
+      <p className="-mt-2 mb-1 text-sm text-muted-foreground">
+        Choose how your workspace navigation appears.
+      </p>
+      <div className="flex items-center justify-between gap-4 border-t border-border py-3">
+        <label htmlFor="card-view" className="min-w-0">
+          <span className="block text-sm font-medium">Card view</span>
+          <span className="block text-xs text-muted-foreground">
+            Show dashboard actions as cards instead of the sidebar
+          </span>
+        </label>
+        <Switch id="card-view" checked={cardView} onCheckedChange={setCardView} />
+      </div>
     </Panel>
   );
 }
