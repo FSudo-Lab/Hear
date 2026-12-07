@@ -22,6 +22,7 @@ import {
 import { PageHeader, Panel } from "@/components/app-shell";
 import { Combobox, MultiCombobox, type ComboOption } from "@/components/combobox";
 import { Field, FormError, inputClass } from "@/components/form-bits";
+import { DatePicker } from "@/components/date-picker";
 import { Button } from "@/components/ui/button";
 import { DraftStatus, UnsavedGuard, useDraft } from "@/components/unsaved";
 import { PrivacyNote } from "@/components/privacy-note";
@@ -581,27 +582,23 @@ function ReportPage() {
                 htmlFor="from"
                 error={errors.incidentDateFrom ?? null}
               >
-                <input
+                <DatePicker
                   id="from"
-                  type="date"
                   max={todayIso()}
-                  className={cn(inputClass, errors.incidentDateFrom && "border-destructive")}
-                  aria-invalid={!!errors.incidentDateFrom || undefined}
+                  invalid={!!errors.incidentDateFrom}
                   value={f.incidentDateFrom}
-                  onChange={(e) => set("incidentDateFrom", e.target.value)}
+                  onChange={(value) => set("incidentDateFrom", value)}
                 />
               </Field>
               {f.multiDay && (
                 <Field label="Last date *" htmlFor="to" error={errors.incidentDateTo ?? null}>
-                  <input
+                  <DatePicker
                     id="to"
-                    type="date"
                     min={f.incidentDateFrom || undefined}
                     max={todayIso()}
-                    className={cn(inputClass, errors.incidentDateTo && "border-destructive")}
-                    aria-invalid={!!errors.incidentDateTo || undefined}
+                    invalid={!!errors.incidentDateTo}
                     value={f.incidentDateTo}
-                    onChange={(e) => set("incidentDateTo", e.target.value)}
+                    onChange={(value) => set("incidentDateTo", value)}
                   />
                 </Field>
               )}
