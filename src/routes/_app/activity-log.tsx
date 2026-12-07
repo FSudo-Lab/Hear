@@ -3,9 +3,11 @@ import { useMemo, useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
   Calendar as CalendarIcon,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  ChevronsUpDown,
   FileText,
   Search,
   UserCheck,
@@ -155,18 +157,13 @@ function ActivityLogPage() {
                 />
               </div>
 
-              <select
-                aria-label="Sort activity log"
+              <SortSelect
                 value={sort}
-                onChange={(e) => {
-                  setSort(e.target.value as "newest" | "oldest");
+                onChange={(v) => {
+                  setSort(v);
                   setPage(0);
                 }}
-                className={cn(inputClass, "hear-select shrink-0 sm:w-44")}
-              >
-                <option value="newest">Newest first</option>
-                <option value="oldest">Oldest first</option>
-              </select>
+              />
             </div>
 
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -319,6 +316,76 @@ function ActivityLogPage() {
 
       <ActivityDetailDialog entry={selected} onClose={() => setSelected(null)} />
     </>
+  );
+}
+
+const SORT_OPTIONS: { value: "newest" | "oldest"; label: string }[] = [
+  { value: "newest", label: "Newest first" },
+  { value: "oldest", label: "Oldest first" },
+];
+
+function SortSelect({
+  value,
+  onChange,
+}: {
+  value: "newest" | "oldest";
+  onChange: (value: "newest" | "oldest") => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const current = SORT_OPTIONS.find((o) => o.value === value) ?? SORT_OPTIONS[0]!;
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label="Sort activity log"
+          aria-expanded={open}
+          className={cn(
+            "flex min-h-11 w-full shrink-0 items-center justify-between gap-2 rounded-xl border border-input bg-card px-3.5 py-2 text-left text-sm outline-none transition-shadow focus-visible:border-brand focus-visible:ring-3 focus-visible:ring-brand/25 data-[state=open]:border-brand sm:w-44",
+          )}
+        >
+          <span className="truncate font-medium">{current.label}</span>
+          <ChevronsUpDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        className="w-[var(--radix-popover-trigger-width)] rounded-2xl border-border bg-card p-1.5 shadow-lg"
+      >
+        <div role="listbox" aria-label="Sort options" className="space-y-0.5">
+          {SORT_OPTIONS.map((opt) => {
+            const selected = opt.value === value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                onClick={() => {
+                  onChange(opt.value);
+                  setOpen(false);
+                }}
+                className={cn(
+                  "flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-sm transition",
+                  selected
+                    ? "bg-info-soft font-semibold text-primary"
+                    : "text-foreground hover:bg-secondary/60",
+                )}
+              >
+                <Check
+                  className={cn(
+                    "h-4 w-4 shrink-0 text-primary",
+                    selected ? "opacity-100" : "opacity-0",
+                  )}
+                />
+                <span className="truncate">{opt.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 
