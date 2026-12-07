@@ -1,3 +1,4 @@
+import { CASE_PERSON_ROLE_LABEL } from "@/lib/types";
 import { useRef, useState, type ReactNode } from "react";
 import {
   CheckCircle2,
@@ -116,9 +117,18 @@ function Details({ c }: { c: CaseView }) {
           )}
         </Info>
         <Info label="Person reported">{person(c.accused)}</Info>
-        {c.involved.length > 0 && (
-          <Info label="Others involved" wide>
-            {c.involved.map((x) => x.name).join(", ")}
+        {c.people.length > 0 && (
+          <Info label="People in this case" wide>
+            <ul className="space-y-2">
+              {c.people.map((p, i) => (
+                <li key={i} className="break-words">
+                  <span className="font-medium">{p.name}</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {p.role === "other" ? `Other: ${p.roleOther}` : CASE_PERSON_ROLE_LABEL[p.role]}
+                  </span>
+                </li>
+              ))}
+            </ul>
           </Info>
         )}
         <Info label="Category">{c.category}</Info>

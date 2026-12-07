@@ -1,5 +1,6 @@
 import type {
   Category,
+  CasePerson,
   DocKind,
   DocStatus,
   NotificationPrefs,
@@ -34,6 +35,7 @@ export interface CaseRec {
   reporterId: string;
   accusedId: string;
   involvedIds: string[];
+  people?: CasePerson[];
   categoryId: string;
   categoryOther: string;
   subcategory: string;

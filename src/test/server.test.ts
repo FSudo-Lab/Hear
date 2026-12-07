@@ -85,6 +85,73 @@ describe("auth", () => {
   });
 });
 
+describe("people in this case", () => {
+  it("persists employee and external names with each role and keeps them private", async () => {
+    const api = await as("ethan@demo.com");
+    const people: NonNullable<ReportInput["people"]> = [
+      { employeeId: "u_mia", name: "Untrusted name", role: "witness", roleOther: "" },
+      { employeeId: null, name: "  Visitor A  ", role: "affected", roleOther: "" },
+      { employeeId: null, name: "Visitor B", role: "co_respondent", roleOther: "" },
+      { employeeId: null, name: "Visitor C", role: "other", roleOther: " Supervisor on duty " },
+    ];
+    const filed = await api.submitReport(report({ people }), []);
+    const restored = await (await as("ethan@demo.com")).getCase(filed.id);
+    expect(restored.people.map((p) => p.role)).toEqual([
+      "witness",
+      "affected",
+      "co_respondent",
+      "other",
+    ]);
+    expect(restored.people[0]!.name).toBe("Mia Santos");
+    expect(restored.people[1]!.name).toBe("Visitor A");
+    expect(restored.people[3]!.roleOther).toBe("Supervisor on duty");
+    const hr = await as("hr@demo.com");
+    expect((await hr.getCase(filed.id)).people).toEqual(restored.people);
+    await hr.addParticipant(filed.id, "u_mia");
+    expect((await (await as("mia@demo.com")).getCase(filed.id)).people).toEqual([]);
+  });
+  it("allows an empty section and does not cap the number of people", async () => {
+    const api = await as("ethan@demo.com");
+    const empty = await api.submitReport(report({ people: [] }), []);
+    expect((await api.getCase(empty.id)).people).toEqual([]);
+    const people = Array.from({ length: 30 }, (_, i) => ({
+      employeeId: null,
+      name: `Visitor ${i}`,
+      role: "witness" as const,
+      roleOther: "",
+    }));
+    const many = await api.submitReport(report({ people }), []);
+    expect((await api.getCase(many.id)).people).toHaveLength(30);
+  });
+  it("rejects incomplete names, Other descriptions, invalid roles and unknown employees", async () => {
+    const api = await as("ethan@demo.com");
+    for (const person of [
+      { employeeId: null, name: " ", role: "witness", roleOther: "" },
+      { employeeId: null, name: "Visitor", role: "other", roleOther: " " },
+      { employeeId: null, name: "Visitor", role: "invalid", roleOther: "" },
+      { employeeId: "missing", name: "Visitor", role: "witness", roleOther: "" },
+    ]) {
+      await expect(
+        api.submitReport(
+          report({ people: [person as NonNullable<ReportInput["people"]>[number]] }),
+          [],
+        ),
+      ).rejects.toThrow();
+    }
+  });
+  it("prevents an employee listed in the case from approving it", async () => {
+    const api = await as("ethan@demo.com");
+    await expect(
+      api.submitReport(
+        report({
+          people: [{ employeeId: "u_paula", name: "Paula", role: "witness", roleOther: "" }],
+        }),
+        [],
+      ),
+    ).rejects.toThrow(/approver/i);
+  });
+});
+
 describe("report submission rules", () => {
   it("rejects future dates, short descriptions and conflicted approvers", async () => {
     const ethan = await as("ethan@demo.com");

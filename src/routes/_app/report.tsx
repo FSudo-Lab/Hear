@@ -20,8 +20,10 @@ import {
   Upload,
 } from "lucide-react";
 import { PageHeader, Panel } from "@/components/app-shell";
-import { Combobox, MultiCombobox, type ComboOption } from "@/components/combobox";
+import { Combobox, type ComboOption } from "@/components/combobox";
 import { Field, FormError, inputClass } from "@/components/form-bits";
+import { CasePeopleFields, type CasePersonDraft } from "@/components/case-people-fields";
+import { DatePicker } from "@/components/date-picker";
 import { Button } from "@/components/ui/button";
 import { DraftStatus, UnsavedGuard, useDraft } from "@/components/unsaved";
 import { PrivacyNote } from "@/components/privacy-note";
@@ -34,6 +36,7 @@ import {
   EVIDENCE_TYPES,
   MAX_EVIDENCE_BYTES,
   type PersonRef,
+  type CasePerson,
   type ReportInput,
   type Severity,
 } from "@/lib/types";
@@ -56,7 +59,7 @@ const SEVERITIES: { value: Severity; label: string; hint: string }[] = [
 
 type Form = {
   accusedId: string;
-  involvedIds: string[];
+  people: CasePersonDraft[];
   categoryId: string;
   categoryOther: string;
   subcategory: string;
@@ -74,7 +77,7 @@ type Form = {
 };
 const EMPTY: Form = {
   accusedId: "",
-  involvedIds: [],
+  people: [],
   categoryId: "",
   categoryOther: "",
   subcategory: "",
@@ -112,6 +115,10 @@ function validate(f: Form, files: File[]): Errors {
     e.subcategoryOther = "Describe the subcategory (at least 3 characters).";
   if (!f.severity) e.severity = "Choose how serious it is.";
   if (!f.sourceId) e.sourceId = "Tell us how you know about this.";
+  if (
+    f.people.some((p) => !p.name.trim() || !p.role || (p.role === "other" && !p.roleOther.trim()))
+  )
+    e.people = "Complete each person's name and role, or remove the entry.";
   if (!f.incidentDateFrom) e.incidentDateFrom = "Enter the date it happened.";
   else if (f.incidentDateFrom > today) e.incidentDateFrom = "The date cannot be in the future.";
   if (f.multiDay) {
@@ -250,7 +257,10 @@ function ReportPage() {
     })),
     { value: "other", label: "Other", detail: "Not in the list — describe it" },
   ];
-  const conflicted = new Set([f.accusedId, ...f.involvedIds]);
+  const conflicted = new Set([
+    f.accusedId,
+    ...f.people.flatMap((p) => (p.employeeId ? [p.employeeId] : [])),
+  ]);
   const descLen = f.description.trim().length;
 
   // Draft kept in this browser while the report is being written; cleared on submit.
@@ -258,7 +268,17 @@ function ReportPage() {
   const draft = useDraft(`report:${me.id}`, f, {
     isEmpty: isBlank,
     onRestore: (v) => {
-      setF({ ...EMPTY, ...v });
+      const legacyIds = (v as Form & { involvedIds?: string[] }).involvedIds ?? [];
+      const restoredPeople =
+        v.people ??
+        legacyIds.map((id) => ({
+          key: crypto.randomUUID(),
+          employeeId: id,
+          name: people.data?.find((p) => p.id === id)?.name ?? "",
+          role: "" as const,
+          roleOther: "",
+        }));
+      setF({ ...EMPTY, ...v, people: restoredPeople });
       toast("Your draft was restored.", {
         action: { label: "Start over", onClick: () => setF(EMPTY) },
       });
@@ -322,7 +342,14 @@ function ReportPage() {
   async function sendReport() {
     const input: ReportInput = {
       accusedId: f.accusedId,
-      involvedIds: f.involvedIds,
+      involvedIds: f.people.flatMap((p) => (p.employeeId ? [p.employeeId] : [])),
+      people: f.people.map(({ employeeId, name, role, roleOther }) => ({
+        employeeId,
+        name: name.trim(),
+        role: role as CasePerson["role"],
+        roleOther: roleOther.trim(),
+      })),
+
       categoryId: f.categoryId,
       subcategory: f.categoryId === "other" ? "Other" : f.subcategory,
       severity: f.severity as Severity,
@@ -402,7 +429,7 @@ function ReportPage() {
 
           <Section n={1} title="Who is involved">
             <Field
-              label="Person you are reporting *"
+              label="Reported Person *"
               htmlFor="accused"
               error={errors.accusedId ?? null}
               hint="Search by name or employee ID. The ID tells apart people with the same name."
@@ -419,32 +446,30 @@ function ReportPage() {
                   setF((s) => ({
                     ...s,
                     accusedId: v,
-                    involvedIds: s.involvedIds.filter((x) => x !== v),
+                    people: s.people.filter((p) => p.employeeId !== v),
                     approverId: s.approverId === v ? "" : s.approverId,
                   }));
                 }}
               />
             </Field>
-            <Field
-              label="Other persons involved"
-              htmlFor="involved"
-              hint="Optional. Witnesses or others who took part. They may be asked for statements."
-            >
-              <MultiCombobox
-                id="involved"
-                values={f.involvedIds}
-                options={involvedOpts}
-                placeholder="Add people (optional)"
-                searchPlaceholder="Search name or ID…"
-                onChange={(v) =>
-                  setF((s) => ({
-                    ...s,
-                    involvedIds: v,
-                    approverId: v.includes(s.approverId) ? "" : s.approverId,
-                  }))
-                }
-              />
-            </Field>
+            <CasePeopleFields
+              value={f.people}
+              options={involvedOpts}
+              showErrors={!!errors.people}
+              onChange={(people) => {
+                set("people", people);
+                setF((s) => ({
+                  ...s,
+                  people,
+                  approverId: people.some((p) => p.employeeId === s.approverId) ? "" : s.approverId,
+                }));
+              }}
+            />
+            {errors.people && (
+              <p data-invalid className="text-xs text-destructive">
+                {errors.people}
+              </p>
+            )}
           </Section>
 
           <Section n={2} title="What happened">
@@ -581,27 +606,23 @@ function ReportPage() {
                 htmlFor="from"
                 error={errors.incidentDateFrom ?? null}
               >
-                <input
+                <DatePicker
                   id="from"
-                  type="date"
                   max={todayIso()}
-                  className={cn(inputClass, errors.incidentDateFrom && "border-destructive")}
-                  aria-invalid={!!errors.incidentDateFrom || undefined}
+                  invalid={!!errors.incidentDateFrom}
                   value={f.incidentDateFrom}
-                  onChange={(e) => set("incidentDateFrom", e.target.value)}
+                  onChange={(value) => set("incidentDateFrom", value)}
                 />
               </Field>
               {f.multiDay && (
                 <Field label="Last date *" htmlFor="to" error={errors.incidentDateTo ?? null}>
-                  <input
+                  <DatePicker
                     id="to"
-                    type="date"
                     min={f.incidentDateFrom || undefined}
                     max={todayIso()}
-                    className={cn(inputClass, errors.incidentDateTo && "border-destructive")}
-                    aria-invalid={!!errors.incidentDateTo || undefined}
+                    invalid={!!errors.incidentDateTo}
                     value={f.incidentDateTo}
-                    onChange={(e) => set("incidentDateTo", e.target.value)}
+                    onChange={(value) => set("incidentDateTo", value)}
                   />
                 </Field>
               )}
