@@ -128,7 +128,7 @@ function Track() {
           </ol>
           <p className="mt-6 flex items-center gap-2 rounded-lg bg-secondary px-3 py-2 text-xs text-secondary-foreground">
             <ShieldCheck className="size-4 shrink-0" />
-            For details or messages, sign in. Only HR can see who filed a report.
+            For details or messages, sign in. Reporter names are visible only to users with access to the case.
           </p>
         </section>
       )}

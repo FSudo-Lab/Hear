@@ -193,22 +193,22 @@ describe("confidentiality", () => {
     expect(list.find((c) => c.id === "c2")).toBeUndefined();
     await expect(ethan.getCase("c2")).rejects.toThrow(/do not have access/);
   });
-  it("the accused never receives the reporter identity, the raw report or evidence", async () => {
+  it("the accused sees the reporter identity but not the raw report or evidence", async () => {
     const leo = await as("leo@demo.com"); // accused in c1 (NTE issued)
     const c = await leo.getCase("c1");
-    expect(c.reporter).toBeNull();
+    expect(c.reporter).toEqual({ id: "u_ethan", name: "Ethan Cruz" });
     expect(c.description).toBeNull();
-    expect(JSON.stringify(c)).not.toContain("Ethan");
     expect(await leo.listEvidence("c1")).toEqual([]);
     await expect(leo.listMessages("c1", "private")).rejects.toThrow();
   });
-  it("approvers do not see the reporter name; HR does", async () => {
+  it("reporters, approvers and HR see the reporter name", async () => {
     const paula = await as("approver@demo.com");
     const c = await paula.getCase("c2");
-    expect(c.reporter).toBeNull();
-    expect(JSON.stringify(c)).not.toContain("Mia Santos");
+    expect(c.reporter).toEqual({ id: "u_mia", name: "Mia Santos" });
     const hr = await as("hr@demo.com");
     expect((await hr.getCase("c2")).reporter?.name).toBe("Mia Santos");
+    const mia = await as("mia@demo.com");
+    expect((await mia.getCase("c2")).reporter?.name).toBe("Mia Santos");
   });
   it("an uninvolved employee cannot open a case even with its code", async () => {
     const mia = await as("mia@demo.com"); // involved witness in c1 but not reporter/accused/participant
@@ -281,7 +281,7 @@ describe("full workflow", () => {
     const asAccused = await ethan.getCase("c2");
     expect(asAccused.relation).toBe("accused");
     expect(asAccused.documents.map((d) => d.version)).toEqual([2]);
-    expect(asAccused.reporter).toBeNull();
+    expect(asAccused.reporter).toEqual({ id: "u_mia", name: "Mia Santos" });
     await ethan.saveDocument(
       "c2",
       "explanation",
@@ -318,7 +318,7 @@ describe("full workflow", () => {
 });
 
 describe("chat privacy", () => {
-  it("group chat labels the reporter as confidential for non-HR members", async () => {
+  it("group chat shows the reporter's name to all chat viewers", async () => {
     const hr = await as("hr@demo.com");
     await hr.addParticipant("c1", "u_ethan");
     const ethan = await as("ethan@demo.com");
@@ -326,7 +326,7 @@ describe("chat privacy", () => {
     const leo = await as("leo@demo.com");
     const msgs = await leo.listMessages("c1", "group");
     const last = msgs[msgs.length - 1];
-    expect(last!.senderLabel).toBe("Confidential reporter");
+    expect(last!.senderLabel).toBe("Ethan Cruz");
     expect((await hr.listMessages("c1", "group")).at(-1)!.senderLabel).toBe("Ethan Cruz");
   });
 });

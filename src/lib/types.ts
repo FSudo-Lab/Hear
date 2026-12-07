@@ -50,6 +50,8 @@ export interface PersonRef {
   approverNumber?: number | null;
 }
 
+export type ReporterRef = Pick<PersonRef, "id" | "name">;
+
 export interface Session {
   user: Profile;
   signature: string | null; // data URL of the saved eSignature, only for the owner
@@ -196,8 +198,8 @@ export interface CaseSummary {
 }
 
 export interface CaseView extends CaseSummary {
-  /** null when the viewer may not see who reported. */
-  reporter: PersonRef | null;
+  /** Null when the reporter identity is unavailable to this case viewer. */
+  reporter: ReporterRef | null;
   accused: PersonRef;
   involved: PersonRef[];
   people: CasePerson[];
