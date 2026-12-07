@@ -15,6 +15,7 @@ import type {
   AssistReply,
   AuditEntry,
   CaseDocument,
+  CasePerson,
   CaseFilters,
   CasePermissions,
   CaseStatus,
@@ -40,6 +41,7 @@ import type {
   Stats,
 } from "../types";
 import {
+  CASE_PERSON_ROLE_LABEL,
   DESCRIPTION_MAX,
   DESCRIPTION_MIN,
   EVIDENCE_TYPES,
@@ -374,6 +376,15 @@ export function createLocalApi(
       reporter: p.viewReporter ? ref(c.reporterId) : null,
       accused: ref(c.accusedId),
       involved: staffOrReporter ? c.involvedIds.map(ref) : [],
+      people: staffOrReporter
+        ? (c.people ??
+          c.involvedIds.map((id) => ({
+            employeeId: id,
+            name: ref(id).name,
+            role: "other" as const,
+            roleOther: "Person involved",
+          })))
+        : [],
       approver: ref(c.approverId),
       assignedHr: c.assignedHrId ? ref(c.assignedHrId) : null,
       description: staffOrReporter ? c.description : null,
@@ -836,9 +847,33 @@ export function createLocalApi(
       const accused = db.users.find((x) => x.id === input.accusedId && x.active);
       need(accused, "Choose the person you are reporting from the list.");
       need(accused!.id !== u.id, "You cannot report yourself.");
-      const involved = [...new Set(input.involvedIds)].filter(
-        (id) => id !== accused!.id && id !== u.id,
-      );
+      const people: CasePerson[] | undefined = input.people?.map((person) => {
+        need(
+          Object.prototype.hasOwnProperty.call(CASE_PERSON_ROLE_LABEL, person.role),
+          "Choose a role for each person.",
+        );
+        const employee = person.employeeId
+          ? db.users.find((x) => x.id === person.employeeId && x.active && x.role !== "admin")
+          : null;
+        need(!person.employeeId || employee, "Choose a valid employee.");
+        need(
+          !employee || (employee.id !== u.id && employee.id !== accused!.id),
+          "The reporter and reported person are already listed separately.",
+        );
+        const name = employee?.name ?? person.name.trim();
+        need(name.length > 0, "Enter a name for each person.");
+        const roleOther = person.role === "other" ? person.roleOther.trim() : "";
+        need(
+          person.role !== "other" || roleOther.length > 0,
+          "Describe the person's role when choosing Other.",
+        );
+        return { employeeId: employee?.id ?? null, name, role: person.role, roleOther };
+      });
+      const involved = [
+        ...new Set(
+          people ? people.flatMap((p) => (p.employeeId ? [p.employeeId] : [])) : input.involvedIds,
+        ),
+      ].filter((id) => id !== accused!.id && id !== u.id);
       need(
         involved.every((id) => db.users.some((x) => x.id === id && x.active)),
         "One of the persons involved is not a valid account.",
@@ -914,6 +949,7 @@ export function createLocalApi(
         code,
         trackingToken: rand(6),
         ...base,
+        ...(people ? { people } : {}),
         categoryId: input.categoryId,
         categoryOther: input.categoryOther?.trim() ?? "",
         subcategory: input.categoryId === "other" ? "Other" : input.subcategory,

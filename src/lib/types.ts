@@ -120,9 +120,24 @@ export const TRACK_STEPS = [
 
 export type Severity = "low" | "medium" | "high" | "critical";
 
+export const CASE_PERSON_ROLE_LABEL = {
+  witness: "Witness",
+  affected: "Affected Person",
+  co_respondent: "Co-respondent (also took part)",
+  other: "Other",
+} as const;
+
+export interface CasePerson {
+  employeeId: string | null;
+  name: string;
+  role: keyof typeof CASE_PERSON_ROLE_LABEL;
+  roleOther: string;
+}
+
 export interface ReportInput {
   accusedId: string;
   involvedIds: string[];
+  people?: CasePerson[];
   categoryId: string; // 'other' allowed
   categoryOther?: string;
   subcategory: string; // 'Other' allowed
@@ -185,6 +200,7 @@ export interface CaseView extends CaseSummary {
   reporter: PersonRef | null;
   accused: PersonRef;
   involved: PersonRef[];
+  people: CasePerson[];
   approver: PersonRef;
   assignedHr: PersonRef | null;
   description: string | null; // the accused sees the allegations through the NTE, not the raw report
