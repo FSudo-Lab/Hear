@@ -18,6 +18,7 @@ import { Route as SignupRouteImport } from './routes/signup'
 import { Route as TrackRouteImport } from './routes/track'
 import { Route as AppAccountsRouteImport } from './routes/_app/accounts'
 import { Route as AppActivityRouteImport } from './routes/_app/activity'
+import { Route as AppActivityLogRouteImport } from './routes/_app/activity-log'
 import { Route as AppAuditRouteImport } from './routes/_app/audit'
 import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
 import { Route as AppOptionsRouteImport } from './routes/_app/options'
@@ -70,6 +71,11 @@ const AppAccountsRoute = AppAccountsRouteImport.update({
 const AppActivityRoute = AppActivityRouteImport.update({
   id: '/activity',
   path: '/activity',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppActivityLogRoute = AppActivityLogRouteImport.update({
+  id: '/activity-log',
+  path: '/activity-log',
   getParentRoute: () => AppRoute,
 } as any)
 const AppAuditRoute = AppAuditRouteImport.update({
@@ -127,6 +133,7 @@ export interface FileRoutesByFullPath {
   '/track': typeof TrackRoute
   '/accounts': typeof AppAccountsRoute
   '/activity': typeof AppActivityRoute
+  '/activity-log': typeof AppActivityLogRoute
   '/audit': typeof AppAuditRoute
   '/dashboard': typeof AppDashboardRoute
   '/options': typeof AppOptionsRoute
@@ -146,6 +153,7 @@ export interface FileRoutesByTo {
   '/track': typeof TrackRoute
   '/accounts': typeof AppAccountsRoute
   '/activity': typeof AppActivityRoute
+  '/activity-log': typeof AppActivityLogRoute
   '/audit': typeof AppAuditRoute
   '/dashboard': typeof AppDashboardRoute
   '/options': typeof AppOptionsRoute
@@ -167,6 +175,7 @@ export interface FileRoutesById {
   '/track': typeof TrackRoute
   '/_app/accounts': typeof AppAccountsRoute
   '/_app/activity': typeof AppActivityRoute
+  '/_app/activity-log': typeof AppActivityLogRoute
   '/_app/audit': typeof AppAuditRoute
   '/_app/dashboard': typeof AppDashboardRoute
   '/_app/options': typeof AppOptionsRoute
@@ -188,6 +197,7 @@ export interface FileRouteTypes {
     | '/track'
     | '/accounts'
     | '/activity'
+    | '/activity-log'
     | '/audit'
     | '/dashboard'
     | '/options'
@@ -207,6 +217,7 @@ export interface FileRouteTypes {
     | '/track'
     | '/accounts'
     | '/activity'
+    | '/activity-log'
     | '/audit'
     | '/dashboard'
     | '/options'
@@ -227,6 +238,7 @@ export interface FileRouteTypes {
     | '/track'
     | '/_app/accounts'
     | '/_app/activity'
+    | '/_app/activity-log'
     | '/_app/audit'
     | '/_app/dashboard'
     | '/_app/options'
@@ -313,6 +325,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppActivityRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/activity-log': {
+      id: '/_app/activity-log'
+      path: '/activity-log'
+      fullPath: '/activity-log'
+      preLoaderRoute: typeof AppActivityLogRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/audit': {
       id: '/_app/audit'
       path: '/audit'
@@ -382,6 +401,7 @@ declare module '@tanstack/react-router' {
 interface AppRouteChildren {
   AppAccountsRoute: typeof AppAccountsRoute
   AppActivityRoute: typeof AppActivityRoute
+  AppActivityLogRoute: typeof AppActivityLogRoute
   AppAuditRoute: typeof AppAuditRoute
   AppDashboardRoute: typeof AppDashboardRoute
   AppOptionsRoute: typeof AppOptionsRoute
@@ -396,6 +416,7 @@ interface AppRouteChildren {
 const AppRouteChildren: AppRouteChildren = {
   AppAccountsRoute: AppAccountsRoute,
   AppActivityRoute: AppActivityRoute,
+  AppActivityLogRoute: AppActivityLogRoute,
   AppAuditRoute: AppAuditRoute,
   AppDashboardRoute: AppDashboardRoute,
   AppOptionsRoute: AppOptionsRoute,

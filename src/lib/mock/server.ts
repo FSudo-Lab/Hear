@@ -11,6 +11,8 @@
  */
 import type {
   AccountQuery,
+  ActivityFilter,
+  ActivityLogEntry,
   AppNotification,
   AssistReply,
   AuditEntry,
@@ -201,6 +203,21 @@ export function createLocalApi(
       audience,
       ...(publicLabel ? { publicLabel } : {}),
     });
+  const recordActivity = (
+    db: DB,
+    actorId: string | null,
+    action: string,
+    opts?: { caseId?: string | null; audience?: Audience },
+  ) => {
+    db.activities ??= [];
+    db.activities.unshift({
+      id: uid("act"),
+      at: iso(),
+      actorId,
+      action,
+      ...(opts?.caseId ? { caseId: opts.caseId, audience: opts.audience ?? "staff" } : {}),
+    });
+  };
 
   type PrefKey = "newReports" | "statusChanges" | "approvals" | "messages";
   function notify(
@@ -562,6 +579,7 @@ export function createLocalApi(
       need(password.length >= 8, "Use at least 8 characters for your password.");
       u!.passwordHash = await hashPassword(u!.email, password);
       u!.resetToken = null;
+      recordActivity(db, u!.id, "Reset account password");
       commit(db);
     },
 
@@ -574,6 +592,7 @@ export function createLocalApi(
       );
       need(next.length >= 8, "Use at least 8 characters for your new password.");
       u.passwordHash = await hashPassword(u.email, next);
+      recordActivity(db, u.id, "Changed account password");
       commit(db);
     },
 
@@ -588,6 +607,16 @@ export function createLocalApi(
       if (patch.departmentId !== undefined) u.departmentId = patch.departmentId;
       if (patch.notificationPrefs)
         u.notificationPrefs = { ...u.notificationPrefs, ...patch.notificationPrefs };
+      const prefsOnly =
+        patch.notificationPrefs &&
+        patch.name === undefined &&
+        patch.position === undefined &&
+        patch.departmentId === undefined;
+      recordActivity(
+        db,
+        u.id,
+        prefsOnly ? "Updated notification preferences" : "Updated profile details",
+      );
       commit(db);
       return toProfile(u);
     },
@@ -600,6 +629,7 @@ export function createLocalApi(
         "Use a PNG or JPG signature under 400 KB.",
       );
       u.signature = dataUrl;
+      recordActivity(db, u.id, dataUrl ? "Updated eSignature" : "Removed eSignature");
       commit(db);
     },
 
@@ -1232,6 +1262,11 @@ export function createLocalApi(
         }
         doc.createdAt = iso();
         touch(c);
+      } else {
+        recordActivity(db, u.id, `Saved ${DOC_LABEL[kind]} v${doc.version} draft`, {
+          caseId: c.id,
+          audience: kind === "explanation" ? "accused" : "staff",
+        });
       }
       commit(db);
       return toDoc(db, c, doc, u, rel);
@@ -1563,6 +1598,15 @@ export function createLocalApi(
             "messages",
           ),
         );
+      recordActivity(
+        db,
+        u.id,
+        ch === "private" ? "Sent a private message" : "Sent a message in case chat",
+        {
+          caseId: c.id,
+          audience: ch === "private" ? "reporter" : "staff",
+        },
+      );
       commit(db);
     },
 
@@ -1690,6 +1734,91 @@ export function createLocalApi(
             actorLabel: labelFor(db, c, l.actorId, u, rel),
           };
         });
+    },
+
+    async listActivityLog(filter: ActivityFilter = "all"): Promise<ActivityLogEntry[]> {
+      const db = await load();
+      const u = me(db);
+      need(u.role === "hr", "Only HR can view the activity log.");
+      const vis = new Map(visibleCases(db, u).map((x) => [x.c.id, x]));
+
+      const toCaseEntry = (
+        id: string,
+        at: string,
+        action: string,
+        actorId: string | null,
+        caseId: string,
+      ): ActivityLogEntry => {
+        const { c, rel } = vis.get(caseId)!;
+        const actor = actorId ? userById(db, actorId) : null;
+        const isMine = actorId === u.id;
+        const hideReporterRole = actorId === c.reporterId && rel !== "hr";
+        return {
+          id,
+          at,
+          action,
+          actorLabel: labelFor(db, c, actorId, u, rel),
+          actorRole: hideReporterRole ? "employee" : (actor?.role ?? "system"),
+          isMine,
+          caseId: c.id,
+          caseCode: c.code,
+        };
+      };
+
+      const caseLogs = db.logs
+        .filter((l) => vis.has(l.caseId) && audienceOk(l.audience, vis.get(l.caseId)!.rel))
+        .map((l) => toCaseEntry(l.id, l.at, l.action, l.actorId, l.caseId));
+
+      const extraActivities = (db.activities ?? []).flatMap((a): ActivityLogEntry[] => {
+        if (a.caseId) {
+          if (!vis.has(a.caseId) || !audienceOk(a.audience ?? "staff", vis.get(a.caseId)!.rel))
+            return [];
+          return [toCaseEntry(a.id, a.at, a.action, a.actorId, a.caseId)];
+        }
+        const actor = a.actorId ? userById(db, a.actorId) : null;
+        if (actor?.role === "admin") return [];
+        const isMine = a.actorId === u.id;
+        return [
+          {
+            id: a.id,
+            at: a.at,
+            action: a.action,
+            actorLabel: isMine ? "You" : (actor?.name ?? (a.actorId ? "Former user" : "Hear")),
+            actorRole: actor?.role ?? "system",
+            isMine,
+            caseId: null,
+            caseCode: null,
+          },
+        ];
+      });
+
+      const auditEntries = db.audit.map((a): ActivityLogEntry => {
+        const actor = userById(db, a.actorId);
+        const isMine = a.actorId === u.id;
+        return {
+          id: a.id,
+          at: a.at,
+          action: a.action,
+          actorLabel: isMine ? "You" : (actor?.name ?? "System"),
+          actorRole: actor?.role ?? "system",
+          isMine,
+          caseId: null,
+          caseCode: null,
+        };
+      });
+
+      const all = [...caseLogs, ...extraActivities, ...auditEntries].sort((a, b) =>
+        b.at.localeCompare(a.at),
+      );
+      const filtered =
+        filter === "mine"
+          ? all.filter((e) => e.isMine)
+          : filter === "employee"
+            ? all.filter((e) => e.actorRole === "employee")
+            : filter === "approver"
+              ? all.filter((e) => e.actorRole === "approver")
+              : all;
+      return filtered.slice(0, 200);
     },
 
     async getStats({ from, to, categoryId }): Promise<Stats> {

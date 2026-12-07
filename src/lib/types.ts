@@ -351,6 +351,19 @@ export interface AuditEntry {
   action: string;
 }
 
+export type ActivityFilter = "all" | "mine" | "employee" | "approver";
+
+export interface ActivityLogEntry {
+  id: string;
+  at: string;
+  action: string;
+  actorLabel: string;
+  actorRole: Role | "system";
+  isMine: boolean;
+  caseId: string | null;
+  caseCode: string | null;
+}
+
 export interface AssistReply {
   text: string;
   draft?: { kind: DocKind; fields: Record<string, string> };
@@ -439,6 +452,7 @@ export interface HearApi {
   markNotificationsRead(id?: string): Promise<void>;
   getDashboard(): Promise<DashboardCounts>;
   getRecentActivity(): Promise<LogEntry[]>;
+  listActivityLog(filter?: ActivityFilter): Promise<ActivityLogEntry[]>;
   getStats(f: { from?: string; to?: string; categoryId?: string }): Promise<Stats>;
   exportCsv(f: CaseFilters): Promise<string>;
 

@@ -139,6 +139,15 @@ export interface AuditRec {
   action: string;
 }
 
+export interface ActivityRec {
+  id: string;
+  at: string;
+  actorId: string | null;
+  action: string;
+  caseId?: string | null;
+  audience?: Audience;
+}
+
 export interface DB {
   schema: 1;
   rev: number;
@@ -151,6 +160,7 @@ export interface DB {
   notifications: NotifRec[];
   invitations: InviteRec[];
   audit: AuditRec[];
+  activities?: ActivityRec[];
   ref: {
     categories: Category[];
     departments: RefItem[];
@@ -541,6 +551,7 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
     audit: [
       { id: "a1", at: daysAgo(60), actorId: "u_admin", action: "Workspace created with demo data" },
     ],
+    activities: [],
     ref: R,
   };
 }
