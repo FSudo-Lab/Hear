@@ -1,5 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import {
   Check,
   ChevronLeft,
@@ -10,6 +12,7 @@ import {
   Search,
   UserPlus,
 } from "lucide-react";
+import { ConfirmButton } from "@/components/confirm";
 import { PageHeader, Panel } from "@/components/app-shell";
 import { useRun } from "@/components/case/use-run";
 import { Field, TextInput, inputClass } from "@/components/form-bits";
@@ -82,7 +85,11 @@ function AccountsPage() {
                 Add approver
               </Button>
             )}
-            <Button className="h-10 rounded-xl" onClick={() => setInviteOpen(true)}>
+            <Button
+              data-tour-feature="accounts"
+              className="h-10 rounded-xl"
+              onClick={() => setInviteOpen(true)}
+            >
               <MailPlus className="h-4 w-4" />
               {me.role === "admin" ? "Invite HR" : "Invite"}
             </Button>
@@ -107,7 +114,12 @@ function AccountsPage() {
       </div>
 
       {tab === "accounts" ? (
-        <AccountsList initialRole={search.role} me={me} />
+        <AccountsList
+          key={search.q ?? ""}
+          initialRole={search.role}
+          initialQuery={search.q}
+          me={me}
+        />
       ) : (
         <InvitationsList />
       )}
@@ -123,9 +135,17 @@ function AccountsPage() {
   );
 }
 
-function AccountsList({ initialRole, me }: { initialRole: AccountSearch["role"]; me: Profile }) {
-  const [q, setQ] = useState("");
-  const [term, setTerm] = useState("");
+function AccountsList({
+  initialRole,
+  initialQuery,
+  me,
+}: {
+  initialRole: AccountSearch["role"];
+  initialQuery?: string | undefined;
+  me: Profile;
+}) {
+  const [q, setQ] = useState(initialQuery ?? "");
+  const [term, setTerm] = useState(initialQuery ?? "");
   const [role, setRole] = useState<Role | "all">(initialRole ?? "all");
   const [status, setStatus] = useState<"all" | "active" | "inactive">("all");
   const [sort, setSort] = useState<NonNullable<AccountQuery["sort"]>>("name");
@@ -209,12 +229,12 @@ function AccountsList({ initialRole, me }: { initialRole: AccountSearch["role"];
         </div>
       </div>
 
-      <div className="mt-3 hidden grid-cols-[minmax(0,1.6fr)_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_88px] gap-3 border-b border-border px-2 pb-2 text-xs font-semibold text-muted-foreground md:grid">
+      <div className="mt-3 hidden grid-cols-[minmax(0,1.5fr)_minmax(0,1.5fr)_minmax(0,0.9fr)_minmax(0,1fr)_112px] gap-3 border-b border-border px-2 pb-2 text-xs font-semibold text-muted-foreground md:grid">
         <span>Name</span>
         <span>Email</span>
         <span>Role</span>
         <span>Department</span>
-        <span className="text-right">Status</span>
+        <span className="pr-10 text-right">Status</span>
       </div>
       {data.isLoading ? (
         <div className="mt-3 space-y-2">
@@ -229,7 +249,7 @@ function AccountsList({ initialRole, me }: { initialRole: AccountSearch["role"];
           {rows.map((p) => (
             <li
               key={p.id}
-              className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 px-2 py-3 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_88px]"
+              className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 px-2 py-3 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1.5fr)_minmax(0,0.9fr)_minmax(0,1fr)_112px]"
             >
               <div className="min-w-0">
                 <p className="truncate font-medium">
@@ -262,16 +282,19 @@ function AccountsList({ initialRole, me }: { initialRole: AccountSearch["role"];
                 >
                   {p.active ? "Active" : "Inactive"}
                 </span>
-                {canEdit(p) && (
+                {canEdit(p) ? (
                   <Button
                     size="icon"
                     variant="ghost"
-                    className="h-8 w-8"
+                    className="h-8 w-8 shrink-0"
                     aria-label={`Edit ${p.name}`}
                     onClick={() => setEditing(p)}
                   >
                     <Pencil className="h-4 w-4" />
                   </Button>
+                ) : (
+                  // Keeps the Status pills lined up whether or not a row can be edited.
+                  <span aria-hidden className="h-8 w-8 shrink-0" />
                 )}
               </div>
             </li>
@@ -325,6 +348,7 @@ function EditDialog({ p, me, onClose }: { p: Profile; me: Profile; onClose: () =
   const [position, setPosition] = useState(p.position);
   const [dep, setDep] = useState(p.departmentId ?? "");
   const { run, busy } = useRun();
+  const qc = useQueryClient();
   const self = p.id === me.id;
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -386,7 +410,15 @@ function EditDialog({ p, me, onClose }: { p: Profile; me: Profile; onClose: () =
               Save
             </Button>
             {!self && (
-              <Button
+              <ConfirmButton
+                title={p.active ? "Deactivate this account?" : "Reactivate this account?"}
+                summary={
+                  p.active
+                    ? `Deactivating this account stops ${p.name} from signing in.`
+                    : `${p.name} will be able to sign in again.`
+                }
+                confirmLabel={p.active ? "Deactivate account" : "Reactivate account"}
+                tone={p.active ? "danger" : "default"}
                 type="button"
                 variant="ghost"
                 className={cn(
@@ -394,20 +426,33 @@ function EditDialog({ p, me, onClose }: { p: Profile; me: Profile; onClose: () =
                   p.active && "text-destructive hover:bg-destructive/10 hover:text-destructive",
                 )}
                 disabled={busy}
-                onClick={async () => {
-                  if (
-                    await run(
-                      () => getApi().updateAccount(p.id, { active: !p.active }),
-                      p.active
-                        ? `${p.name} can no longer sign in.`
-                        : `${p.name} can sign in again.`,
-                    )
-                  )
+                onConfirm={async () => {
+                  const was = p.active;
+                  if (await run(() => getApi().updateAccount(p.id, { active: !was }))) {
                     onClose();
+                    toast.success(
+                      was ? `${p.name} can no longer sign in.` : `${p.name} can sign in again.`,
+                      {
+                        duration: 8000,
+                        action: {
+                          label: "Undo",
+                          onClick: async () => {
+                            await getApi().updateAccount(p.id, { active: was });
+                            await qc.invalidateQueries();
+                            toast(
+                              was
+                                ? `${p.name} is active again.`
+                                : `${p.name} is deactivated again.`,
+                            );
+                          },
+                        },
+                      },
+                    );
+                  }
                 }}
               >
                 {p.active ? "Deactivate account" : "Reactivate account"}
-              </Button>
+              </ConfirmButton>
             )}
           </div>
           {p.active && !self && (

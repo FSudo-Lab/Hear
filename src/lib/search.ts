@@ -49,11 +49,13 @@ export function validateCaseSearch(s: Record<string, unknown>): CaseSearch {
 export type AccountSearch = {
   role?: "admin" | "hr" | "employee" | "approver";
   tab?: "accounts" | "invitations";
+  q?: string;
 };
 export function validateAccountSearch(s: Record<string, unknown>): AccountSearch {
   const out: AccountSearch = {};
   if (typeof s["role"] === "string" && ["admin", "hr", "employee", "approver"].includes(s["role"]))
     out.role = s["role"] as AccountSearch["role"] & string;
   if (s["tab"] === "invitations" || s["tab"] === "accounts") out.tab = s["tab"];
+  if (typeof s["q"] === "string" && s["q"].trim()) out.q = s["q"].trim().slice(0, 100);
   return out;
 }

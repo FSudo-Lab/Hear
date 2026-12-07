@@ -11,8 +11,8 @@
 
 ## Application structure
 - UI phase: every screen reads and writes through `getApi()` in `src/lib/hear.tsx`, which wraps the local demo backend in `src/lib/mock/` (contract in `src/lib/types.ts`). Do not wire Supabase yet — `supabase/` belongs to the database phase. `src/test/server.test.ts` must keep passing.
-- Public pages: landing `/`, `/signin` (email + password with a demo-accounts helper), `/signup` (no role picker; the role comes only from an `?invite=` link), `/forgot-password`, `/reset-password`, and `/track` (case code + tracking key, status only).
-- Signed-in pages live under the `_app` layout and keep the original Hear look: soft blue gradient, glass header, narrow left nav, a middle column that alone scrolls, and a right rail (main action + Recent activity with no box). Phones get the nav as pills. Use `PageHeader` and `Panel` from `src/components/app-shell.tsx`.
+- Public pages: landing `/`, `/signin` (email + password with a demo-accounts helper), `/signup` (no role picker; the role comes only from an `?invite=` link), `/forgot-password`, `/reset-password`, and `/track` (case code + tracking key, status only; no longer linked from the landing page).
+- Signed-in pages live under the `_app` layout and keep the original Hear look: soft blue gradient, glass header spanning the full width (logo far left, controls far right), narrow left nav and a content column that alone scrolls. There is no right rail: Recent activity is its own page (`/activity`, audit entries for the System Admin) and "File a report" lives in the nav only. Phones get the nav as pills. Use `PageHeader` and `Panel` from `src/components/app-shell.tsx`.
 - Brand: one logo (`src/components/brand/logo.tsx`), light blue only — Hear Blue #3A9BDC, actions #1D6FB8, ink #0F2340, page #EEF5FB; no orange.
 - Reports are confidential, not anonymous: only HR and the reporter see the reporter's name. There is no "keep my identity hidden" option. The reporter picks a numbered approver.
 - System Admin invites HR (single organisation); HR invites employees/approvers and can create numbered approvers.

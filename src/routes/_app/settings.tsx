@@ -1,8 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { Eraser, PenLine, Save, ShieldCheck, Trash2 } from "lucide-react";
+import { Eraser, PenLine, Redo2, Save, ShieldCheck, Trash2, Undo2 } from "lucide-react";
 import { PageHeader, Panel, roleTitle } from "@/components/app-shell";
-import { SignaturePad, type SignaturePadHandle } from "@/components/signature-pad";
+import { useCardView } from "@/components/card-view";
+import { ConfirmButton } from "@/components/confirm";
+import { TakeTourButton } from "@/components/onboarding";
+import {
+  SignaturePad,
+  type SignaturePadHandle,
+  type SignaturePadState,
+} from "@/components/signature-pad";
 import { useRun } from "@/components/case/use-run";
 import { Field, PasswordInput, TextInput, inputClass } from "@/components/form-bits";
 import { Button } from "@/components/ui/button";
@@ -27,11 +34,13 @@ function SettingsPage() {
     <>
       <PageHeader
         title="Settings"
+        actions={<TakeTourButton />}
         description={`${me.email} · ${roleTitle(me)} · ${me.userCode}`}
       />
       <Profile />
       <Signature />
       <Notifications />
+      <Appearance />
       <Password />
     </>
   );
@@ -115,7 +124,11 @@ function Signature() {
   const { session } = useSession();
   const saved = session!.signature;
   const pad = useRef<SignaturePadHandle>(null);
-  const [empty, setEmpty] = useState(true);
+  const [{ empty, canUndo, canRedo }, setPadState] = useState<SignaturePadState>({
+    empty: true,
+    canUndo: false,
+    canRedo: false,
+  });
   const [agree, setAgree] = useState(false);
   const [editing, setEditing] = useState(!saved);
   const { run, busy } = useRun();
@@ -155,30 +168,51 @@ function Signature() {
                 <PenLine className="h-4 w-4" />
                 Replace
               </Button>
-              <Button
+              <ConfirmButton
+                title="Remove your saved eSignature?"
+                summary="To sign future documents, you will need to save a signature again."
+                confirmLabel="Remove signature"
+                tone="danger"
                 variant="ghost"
                 className="rounded-xl text-destructive hover:bg-destructive/10 hover:text-destructive"
                 disabled={busy}
-                onClick={() => void run(() => getApi().saveSignature(null), "eSignature removed.")}
+                onConfirm={() =>
+                  void run(() => getApi().saveSignature(null), "eSignature removed.")
+                }
               >
                 <Trash2 className="h-4 w-4" />
                 Remove
-              </Button>
+              </ConfirmButton>
             </div>
           </div>
         ) : (
           <div className="mt-4 space-y-3">
-            <SignaturePad ref={pad} onChange={setEmpty} />
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <SignaturePad ref={pad} onChange={setPadState} />
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-muted-foreground">
               <span>Draw inside the box with a mouse, finger or stylus.</span>
-              <button
-                type="button"
-                onClick={() => pad.current?.clear()}
-                className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
-              >
-                <Eraser className="h-3.5 w-3.5" />
-                Clear
-              </button>
+              <div className="flex items-center gap-3">
+                <PadAction
+                  icon={Undo2}
+                  label="Undo"
+                  title="Undo last stroke (Ctrl+Z)"
+                  disabled={!canUndo}
+                  onClick={() => pad.current?.undo()}
+                />
+                <PadAction
+                  icon={Redo2}
+                  label="Redo"
+                  title="Redo stroke (Ctrl+Y)"
+                  disabled={!canRedo}
+                  onClick={() => pad.current?.redo()}
+                />
+                <PadAction
+                  icon={Eraser}
+                  label="Clear"
+                  title="Clear the whole signature"
+                  disabled={empty}
+                  onClick={() => pad.current?.clear()}
+                />
+              </div>
             </div>
             <label className="flex items-start gap-2 rounded-xl bg-accent/50 p-3 text-sm">
               <input
@@ -215,6 +249,34 @@ function Signature() {
         )}
       </Panel>
     </section>
+  );
+}
+
+/** Small text button under the signature box (Undo / Redo / Clear). */
+function PadAction({
+  icon: Icon,
+  label,
+  title,
+  disabled,
+  onClick,
+}: {
+  icon: typeof Eraser;
+  label: string;
+  title: string;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      title={title}
+      disabled={disabled}
+      onClick={onClick}
+      className="inline-flex items-center gap-1 font-semibold text-primary hover:underline disabled:cursor-not-allowed disabled:text-muted-foreground/60 disabled:no-underline"
+    >
+      <Icon className="h-3.5 w-3.5" />
+      {label}
+    </button>
   );
 }
 
@@ -256,6 +318,26 @@ function Notifications() {
           </li>
         ))}
       </ul>
+    </Panel>
+  );
+}
+
+function Appearance() {
+  const { cardView, setCardView } = useCardView();
+  return (
+    <Panel title="Appearance">
+      <p className="-mt-2 mb-1 text-sm text-muted-foreground">
+        Choose how your workspace navigation appears.
+      </p>
+      <div className="flex items-center justify-between gap-4 border-t border-border py-3">
+        <label htmlFor="card-view" className="min-w-0">
+          <span className="block text-sm font-medium">Card view</span>
+          <span className="block text-xs text-muted-foreground">
+            Show dashboard actions as cards instead of the sidebar
+          </span>
+        </label>
+        <Switch id="card-view" checked={cardView} onCheckedChange={setCardView} />
+      </div>
     </Panel>
   );
 }

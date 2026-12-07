@@ -6,7 +6,7 @@ import { Combobox } from "@/components/combobox";
 import { useRun } from "@/components/case/use-run";
 import { cn } from "@/lib/utils";
 import { getApi, useHear } from "@/lib/hear";
-import { timeAgo } from "@/lib/format";
+import { fmtDateTime, timeAgo } from "@/lib/format";
 import type { CaseView, Channel } from "@/lib/types";
 
 /**
@@ -142,7 +142,10 @@ function Thread({
                 <p className="whitespace-pre-wrap break-words">{m.body}</p>
               </div>
               <span className="mt-1 px-1 text-[11px] text-muted-foreground">
-                {m.mine ? "You" : m.senderLabel} · {timeAgo(m.createdAt)}
+                {m.mine ? "You" : m.senderLabel} ·{" "}
+                <time dateTime={m.createdAt} title={fmtDateTime(m.createdAt)}>
+                  {timeAgo(m.createdAt)}
+                </time>
               </span>
             </div>
           ))

@@ -1,5 +1,7 @@
+import { ConfirmationContent } from "@/components/confirm";
+import { AlertDialog } from "@/components/ui/alert-dialog";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
@@ -18,9 +20,14 @@ import {
   Upload,
 } from "lucide-react";
 import { PageHeader, Panel } from "@/components/app-shell";
-import { Combobox, MultiCombobox, type ComboOption } from "@/components/combobox";
+import { Combobox, type ComboOption } from "@/components/combobox";
 import { Field, FormError, inputClass } from "@/components/form-bits";
+import { CasePeopleFields, type CasePersonDraft } from "@/components/case-people-fields";
+import { DatePicker } from "@/components/date-picker";
 import { Button } from "@/components/ui/button";
+import { DraftStatus, UnsavedGuard, useDraft } from "@/components/unsaved";
+import { PrivacyNote } from "@/components/privacy-note";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { errorText, getApi, useHear, useSession } from "@/lib/hear";
 import {
@@ -29,6 +36,7 @@ import {
   EVIDENCE_TYPES,
   MAX_EVIDENCE_BYTES,
   type PersonRef,
+  type CasePerson,
   type ReportInput,
   type Severity,
 } from "@/lib/types";
@@ -51,7 +59,7 @@ const SEVERITIES: { value: Severity; label: string; hint: string }[] = [
 
 type Form = {
   accusedId: string;
-  involvedIds: string[];
+  people: CasePersonDraft[];
   categoryId: string;
   categoryOther: string;
   subcategory: string;
@@ -69,7 +77,7 @@ type Form = {
 };
 const EMPTY: Form = {
   accusedId: "",
-  involvedIds: [],
+  people: [],
   categoryId: "",
   categoryOther: "",
   subcategory: "",
@@ -107,6 +115,10 @@ function validate(f: Form, files: File[]): Errors {
     e.subcategoryOther = "Describe the subcategory (at least 3 characters).";
   if (!f.severity) e.severity = "Choose how serious it is.";
   if (!f.sourceId) e.sourceId = "Tell us how you know about this.";
+  if (
+    f.people.some((p) => !p.name.trim() || !p.role || (p.role === "other" && !p.roleOther.trim()))
+  )
+    e.people = "Complete each person's name and role, or remove the entry.";
   if (!f.incidentDateFrom) e.incidentDateFrom = "Enter the date it happened.";
   else if (f.incidentDateFrom > today) e.incidentDateFrom = "The date cannot be in the future.";
   if (f.multiDay) {
@@ -179,6 +191,7 @@ function ReportPage() {
   const [files, setFiles] = useState<File[]>([]);
   const [errors, setErrors] = useState<Errors>({});
   const [serverError, setServerError] = useState<string | null>(null);
+  const [confirmSubmit, setConfirmSubmit] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ id: string; code: string; trackingToken: string } | null>(
     null,
@@ -186,6 +199,37 @@ function ReportPage() {
   const [drag, setDrag] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (done) return;
+    const main = document.getElementById("app-main");
+    const form = formRef.current;
+    if (!main || !form) return;
+    const origin = new WeakMap<HTMLSelectElement, number>();
+    const onFocus = (event: FocusEvent) => {
+      const el = event.target;
+      if (el instanceof HTMLSelectElement) origin.set(el, el.getBoundingClientRect().top);
+    };
+    const onScroll = () => {
+      const el = document.activeElement;
+      if (!(el instanceof HTMLSelectElement) || !form.contains(el)) return;
+      const start = origin.get(el);
+      const top = el.getBoundingClientRect().top;
+      if (start === undefined) {
+        origin.set(el, top);
+        return;
+      }
+      if (Math.abs(top - start) > 12) {
+        el.blur();
+        origin.delete(el);
+      }
+    };
+    form.addEventListener("focusin", onFocus);
+    main.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      form.removeEventListener("focusin", onFocus);
+      main.removeEventListener("scroll", onScroll);
+    };
+  }, [done]);
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => {
     setF((s) => ({ ...s, [k]: v }));
@@ -213,8 +257,34 @@ function ReportPage() {
     })),
     { value: "other", label: "Other", detail: "Not in the list — describe it" },
   ];
-  const conflicted = new Set([f.accusedId, ...f.involvedIds]);
+  const conflicted = new Set([
+    f.accusedId,
+    ...f.people.flatMap((p) => (p.employeeId ? [p.employeeId] : [])),
+  ]);
   const descLen = f.description.trim().length;
+
+  // Draft kept in this browser while the report is being written; cleared on submit.
+  const isBlank = (v: Form) => JSON.stringify(v) === JSON.stringify(EMPTY);
+  const draft = useDraft(`report:${me.id}`, f, {
+    isEmpty: isBlank,
+    onRestore: (v) => {
+      const legacyIds = (v as Form & { involvedIds?: string[] }).involvedIds ?? [];
+      const restoredPeople =
+        v.people ??
+        legacyIds.map((id) => ({
+          key: crypto.randomUUID(),
+          employeeId: id,
+          name: people.data?.find((p) => p.id === id)?.name ?? "",
+          role: "" as const,
+          roleOther: "",
+        }));
+      setF({ ...EMPTY, ...v, people: restoredPeople });
+      toast("Your draft was restored.", {
+        action: { label: "Start over", onClick: () => setF(EMPTY) },
+      });
+    },
+  });
+  const dirty = !done && (!isBlank(f) || files.length > 0);
 
   if (me.role === "admin")
     return (
@@ -253,7 +323,7 @@ function ReportPage() {
     });
   }
 
-  async function submit(e: React.FormEvent) {
+  function submit(e: React.FormEvent) {
     e.preventDefault();
     setServerError(null);
     const errs = validate(f, files);
@@ -266,9 +336,20 @@ function ReportPage() {
       );
       return;
     }
+    setConfirmSubmit(true);
+  }
+
+  async function sendReport() {
     const input: ReportInput = {
       accusedId: f.accusedId,
-      involvedIds: f.involvedIds,
+      involvedIds: f.people.flatMap((p) => (p.employeeId ? [p.employeeId] : [])),
+      people: f.people.map(({ employeeId, name, role, roleOther }) => ({
+        employeeId,
+        name: name.trim(),
+        role: role as CasePerson["role"],
+        roleOther: roleOther.trim(),
+      })),
+
       categoryId: f.categoryId,
       subcategory: f.categoryId === "other" ? "Other" : f.subcategory,
       severity: f.severity as Severity,
@@ -286,6 +367,7 @@ function ReportPage() {
     setBusy(true);
     try {
       const r = await getApi().submitReport(input, files);
+      draft.clear();
       await qc.invalidateQueries();
       setDone(r);
       window.scrollTo({ top: 0 });
@@ -319,9 +401,21 @@ function ReportPage() {
         title="File a report"
         description="Tell HR what happened. Fields marked * are required."
       />
+      <AlertDialog open={confirmSubmit} onOpenChange={setConfirmSubmit}>
+        <ConfirmationContent
+          title="Submit this report?"
+          summary="Your selected approver will receive the report for review."
+          confirmLabel="Submit report"
+          onConfirm={sendReport}
+        />
+      </AlertDialog>
+      <UnsavedGuard when={dirty && !busy} />
       <Panel>
         <form ref={formRef} onSubmit={submit} noValidate className="space-y-6">
-          <div className="flex items-start gap-3 rounded-xl bg-accent/50 p-4 text-sm">
+          <div
+            data-tour-feature="report"
+            className="flex items-start gap-3 rounded-xl bg-accent/50 p-4 text-sm"
+          >
             <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
             <p>
               <span className="font-semibold">Confidential, not anonymous.</span>{" "}
@@ -335,7 +429,7 @@ function ReportPage() {
 
           <Section n={1} title="Who is involved">
             <Field
-              label="Person you are reporting *"
+              label="Reported Person *"
               htmlFor="accused"
               error={errors.accusedId ?? null}
               hint="Search by name or employee ID. The ID tells apart people with the same name."
@@ -352,32 +446,30 @@ function ReportPage() {
                   setF((s) => ({
                     ...s,
                     accusedId: v,
-                    involvedIds: s.involvedIds.filter((x) => x !== v),
+                    people: s.people.filter((p) => p.employeeId !== v),
                     approverId: s.approverId === v ? "" : s.approverId,
                   }));
                 }}
               />
             </Field>
-            <Field
-              label="Other persons involved"
-              htmlFor="involved"
-              hint="Optional. Witnesses or others who took part. They may be asked for statements."
-            >
-              <MultiCombobox
-                id="involved"
-                values={f.involvedIds}
-                options={involvedOpts}
-                placeholder="Add people (optional)"
-                searchPlaceholder="Search name or ID…"
-                onChange={(v) =>
-                  setF((s) => ({
-                    ...s,
-                    involvedIds: v,
-                    approverId: v.includes(s.approverId) ? "" : s.approverId,
-                  }))
-                }
-              />
-            </Field>
+            <CasePeopleFields
+              value={f.people}
+              options={involvedOpts}
+              showErrors={!!errors.people}
+              onChange={(people) => {
+                set("people", people);
+                setF((s) => ({
+                  ...s,
+                  people,
+                  approverId: people.some((p) => p.employeeId === s.approverId) ? "" : s.approverId,
+                }));
+              }}
+            />
+            {errors.people && (
+              <p data-invalid className="text-xs text-destructive">
+                {errors.people}
+              </p>
+            )}
           </Section>
 
           <Section n={2} title="What happened">
@@ -514,27 +606,23 @@ function ReportPage() {
                 htmlFor="from"
                 error={errors.incidentDateFrom ?? null}
               >
-                <input
+                <DatePicker
                   id="from"
-                  type="date"
                   max={todayIso()}
-                  className={cn(inputClass, errors.incidentDateFrom && "border-destructive")}
-                  aria-invalid={!!errors.incidentDateFrom || undefined}
+                  invalid={!!errors.incidentDateFrom}
                   value={f.incidentDateFrom}
-                  onChange={(e) => set("incidentDateFrom", e.target.value)}
+                  onChange={(value) => set("incidentDateFrom", value)}
                 />
               </Field>
               {f.multiDay && (
                 <Field label="Last date *" htmlFor="to" error={errors.incidentDateTo ?? null}>
-                  <input
+                  <DatePicker
                     id="to"
-                    type="date"
                     min={f.incidentDateFrom || undefined}
                     max={todayIso()}
-                    className={cn(inputClass, errors.incidentDateTo && "border-destructive")}
-                    aria-invalid={!!errors.incidentDateTo || undefined}
+                    invalid={!!errors.incidentDateTo}
                     value={f.incidentDateTo}
-                    onChange={(e) => set("incidentDateTo", e.target.value)}
+                    onChange={(value) => set("incidentDateTo", value)}
                   />
                 </Field>
               )}
@@ -648,6 +736,10 @@ function ReportPage() {
                   {descLen < DESCRIPTION_MIN ? ` · min ${DESCRIPTION_MIN}` : ""}
                 </span>
               </div>
+              <PrivacyNote>
+                HR and your approver read this. The person you report does not see your words or
+                your name — they receive a formal Notice to Explain from HR.
+              </PrivacyNote>
             </div>
           </Section>
 
@@ -656,6 +748,9 @@ function ReportPage() {
             title="Evidence"
             hint={`Optional. Photos, videos, audio or PDF — up to ${MAX_FILES} files, 50 MB each.`}
           >
+            <PrivacyNote>
+              Only HR and the people assigned to the case can open your files. Each view is checked.
+            </PrivacyNote>
             <div
               onDragOver={(e) => {
                 e.preventDefault();
@@ -732,6 +827,7 @@ function ReportPage() {
             title="Choose an approver *"
             hint="The approver checks your report before the investigation starts. People named in the report cannot be the approver."
           >
+            <PrivacyNote>The approver sees the report, but not that you filed it.</PrivacyNote>
             <div
               role="radiogroup"
               aria-label="Approver"
@@ -789,9 +885,12 @@ function ReportPage() {
           </Section>
 
           <div className="flex flex-col-reverse gap-3 border-t border-border pt-6 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-xs text-muted-foreground">
-              You'll get a case code and a tracking key to follow your report.
-            </p>
+            <div className="space-y-1">
+              <p className="text-xs text-muted-foreground">
+                You'll get a case code and a tracking key to follow your report.
+              </p>
+              <DraftStatus savedAt={draft.savedAt} dirty={dirty} />
+            </div>
             <Button type="submit" disabled={busy} className="h-11 rounded-xl px-6">
               {busy ? "Submitting…" : "Submit report"}
               <Send />

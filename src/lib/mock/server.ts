@@ -10,48 +10,116 @@
  * whole product can be built, tested and demoed before the database is wired.
  */
 import type {
-  AccountQuery, AppNotification, AssistReply, AuditEntry, CaseDocument, CaseFilters, CasePermissions, CaseStatus, CaseSummary,
-  CaseView, Channel, DashboardCounts, DocKind, Evidence, HearApi, Invitation, LogEntry, Message, PersonRef, Profile,
-  PublicTrack, ReferenceData, RefKind, Relation, ReportInput, Role, Session, Stats,
-} from '../types';
-import { DESCRIPTION_MAX, DESCRIPTION_MIN, EVIDENCE_TYPES, MAX_EVIDENCE_BYTES, NTE_DEADLINE_DAYS, STATUS_LABEL, STATUS_STAGE, DOC_LABEL } from '../types';
-import { defaultPrefs, hashPassword, seedDb, type Audience, type CaseRec, type DB, type DocRec, type UserRec } from './db';
-import { getBlob, putBlob } from './blobs';
-import { assistReply } from './assist';
+  AccountQuery,
+  AppNotification,
+  AssistReply,
+  AuditEntry,
+  CaseDocument,
+  CasePerson,
+  CaseFilters,
+  CasePermissions,
+  CaseStatus,
+  CaseSummary,
+  CaseView,
+  Channel,
+  DashboardCounts,
+  DocKind,
+  Evidence,
+  HearApi,
+  Invitation,
+  LogEntry,
+  Message,
+  PersonRef,
+  Profile,
+  PublicTrack,
+  ReferenceData,
+  RefKind,
+  Relation,
+  ReportInput,
+  Role,
+  Session,
+  Stats,
+} from "../types";
+import {
+  CASE_PERSON_ROLE_LABEL,
+  DESCRIPTION_MAX,
+  DESCRIPTION_MIN,
+  EVIDENCE_TYPES,
+  MAX_EVIDENCE_BYTES,
+  NTE_DEADLINE_DAYS,
+  STATUS_LABEL,
+  STATUS_STAGE,
+  DOC_LABEL,
+} from "../types";
+import {
+  defaultPrefs,
+  hashPassword,
+  seedDb,
+  type Audience,
+  type CaseRec,
+  type DB,
+  type DocRec,
+  type UserRec,
+} from "./db";
+import { getBlob, putBlob } from "./blobs";
+import { assistReply } from "./assist";
 
-export interface KV { get(k: string): string | null; set(k: string, v: string): void; remove(k: string): void }
+export interface KV {
+  get(k: string): string | null;
+  set(k: string, v: string): void;
+  remove(k: string): void;
+}
 
 export class HearError extends Error {}
 
-const DB_KEY = 'hear.db.v1';
-const SESSION_KEY = 'hear.session';
-const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-const OPEN: CaseStatus[] = ['pending_approval', 'investigation', 'nte_review', 'nte_issued', 'explanation_received', 'nod_review'];
+const DB_KEY = "hear.db.v1";
+const SESSION_KEY = "hear.session";
+const ALPHA = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const OPEN: CaseStatus[] = [
+  "pending_approval",
+  "investigation",
+  "nte_review",
+  "nte_issued",
+  "explanation_received",
+  "nod_review",
+];
 const SEV_RANK = { critical: 0, high: 1, medium: 2, low: 3 } as const;
 const RATE_PER_HOUR = 3;
 const RATE_PER_DAY = 10;
 
 const memKV = (): KV => {
   const m = new Map<string, string>();
-  return { get: (k) => m.get(k) ?? null, set: (k, v) => void m.set(k, v), remove: (k) => void m.delete(k) };
+  return {
+    get: (k) => m.get(k) ?? null,
+    set: (k, v) => void m.set(k, v),
+    remove: (k) => void m.delete(k),
+  };
 };
 const webKV = (s: Storage | undefined): KV | null =>
-  s ? { get: (k) => s.getItem(k), set: (k, v) => s.setItem(k, v), remove: (k) => s.removeItem(k) } : null;
+  s
+    ? { get: (k) => s.getItem(k), set: (k, v) => s.setItem(k, v), remove: (k) => s.removeItem(k) }
+    : null;
 
-export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () => number } = {}): HearApi {
-  const store = opts.store ?? webKV(typeof localStorage !== 'undefined' ? localStorage : undefined) ?? memKV();
+export function createLocalApi(
+  opts: { store?: KV; sessionStore?: KV; now?: () => number } = {},
+): HearApi {
+  const store =
+    opts.store ?? webKV(typeof localStorage !== "undefined" ? localStorage : undefined) ?? memKV();
   // sessionStorage: each browser tab can be signed in as a different demo user, handy for testing chat.
-  const sess = opts.sessionStore ?? webKV(typeof sessionStorage !== 'undefined' ? sessionStorage : undefined) ?? memKV();
+  const sess =
+    opts.sessionStore ??
+    webKV(typeof sessionStorage !== "undefined" ? sessionStorage : undefined) ??
+    memKV();
   const now = opts.now ?? (() => Date.now());
   const iso = () => new Date(now()).toISOString();
   const listeners = new Set<() => void>();
-  const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('hear') : null;
-  channel?.addEventListener('message', () => listeners.forEach((l) => l()));
+  const channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("hear") : null;
+  channel?.addEventListener("message", () => listeners.forEach((l) => l()));
 
   const rand = (n: number) => {
     const bytes = new Uint8Array(n);
     crypto.getRandomValues(bytes);
-    return Array.from(bytes, (b) => ALPHA[b % ALPHA.length]).join('');
+    return Array.from(bytes, (b) => ALPHA[b % ALPHA.length]).join("");
   };
   const uid = (p: string) => `${p}_${rand(10).toLowerCase()}`;
 
@@ -59,7 +127,10 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
   async function load(): Promise<DB> {
     const raw = store.get(DB_KEY);
     if (raw) return JSON.parse(raw) as DB;
-    seeding ??= seedDb().then((d) => { store.set(DB_KEY, JSON.stringify(d)); return d; });
+    seeding ??= seedDb(now()).then((d) => {
+      store.set(DB_KEY, JSON.stringify(d));
+      return d;
+    });
     return JSON.parse(JSON.stringify(await seeding));
   }
   function commit(db: DB) {
@@ -76,149 +147,274 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
   }
   function me(db: DB): UserRec {
     const u = current(db);
-    if (!u) throw new HearError('Your session ended. Sign in again to continue.');
+    if (!u) throw new HearError("Your session ended. Sign in again to continue.");
     return u;
   }
-  const need = (cond: unknown, msg: string) => { if (!cond) throw new HearError(msg); };
+  const need = (cond: unknown, msg: string) => {
+    if (!cond) throw new HearError(msg);
+  };
 
   // ---------- mapping helpers ----------
-  const userById = (db: DB, id: string | null) => (id ? db.users.find((u) => u.id === id) ?? null : null);
-  const depName = (db: DB, id: string | null) => db.ref.departments.find((d) => d.id === id)?.name ?? null;
+  const userById = (db: DB, id: string | null) =>
+    id ? (db.users.find((u) => u.id === id) ?? null) : null;
+  const depName = (db: DB, id: string | null) =>
+    db.ref.departments.find((d) => d.id === id)?.name ?? null;
   const toProfile = (u: UserRec): Profile => ({
-    id: u.id, userCode: u.userCode, name: u.name, email: u.email, role: u.role, departmentId: u.departmentId,
-    position: u.position, approverNumber: u.approverNumber, active: u.active, createdAt: u.createdAt,
-    hasSignature: !!u.signature, notificationPrefs: u.notificationPrefs,
+    id: u.id,
+    userCode: u.userCode,
+    name: u.name,
+    email: u.email,
+    role: u.role,
+    departmentId: u.departmentId,
+    position: u.position,
+    approverNumber: u.approverNumber,
+    active: u.active,
+    createdAt: u.createdAt,
+    hasSignature: !!u.signature,
+    notificationPrefs: u.notificationPrefs,
   });
   const toRef = (db: DB, u: UserRec): PersonRef => ({
-    id: u.id, userCode: u.userCode, name: u.name, role: u.role, department: depName(db, u.departmentId), position: u.position, approverNumber: u.approverNumber,
+    id: u.id,
+    userCode: u.userCode,
+    name: u.name,
+    role: u.role,
+    department: depName(db, u.departmentId),
+    position: u.position,
+    approverNumber: u.approverNumber,
   });
-  const audit = (db: DB, actorId: string, action: string) => db.audit.unshift({ id: uid('a'), at: iso(), actorId, action });
-  const log = (db: DB, c: CaseRec, action: string, actorId: string | null, audience: Audience, publicLabel?: string) =>
-    db.logs.push({ id: uid('l'), caseId: c.id, at: iso(), action, actorId, audience, ...(publicLabel ? { publicLabel } : {}) });
+  const audit = (db: DB, actorId: string, action: string) =>
+    db.audit.unshift({ id: uid("a"), at: iso(), actorId, action });
+  const log = (
+    db: DB,
+    c: CaseRec,
+    action: string,
+    actorId: string | null,
+    audience: Audience,
+    publicLabel?: string,
+  ) =>
+    db.logs.push({
+      id: uid("l"),
+      caseId: c.id,
+      at: iso(),
+      action,
+      actorId,
+      audience,
+      ...(publicLabel ? { publicLabel } : {}),
+    });
 
-  type PrefKey = 'newReports' | 'statusChanges' | 'approvals' | 'messages';
-  function notify(db: DB, userId: string | null, caseId: string | null, title: string, body: string, pref: PrefKey) {
+  type PrefKey = "newReports" | "statusChanges" | "approvals" | "messages";
+  function notify(
+    db: DB,
+    userId: string | null,
+    caseId: string | null,
+    title: string,
+    body: string,
+    pref: PrefKey,
+  ) {
     const u = userById(db, userId);
     if (!u || !u.active || !u.notificationPrefs[pref]) return;
-    db.notifications.push({ id: uid('n'), userId: u.id, caseId, title, body, createdAt: iso(), read: false });
+    db.notifications.push({
+      id: uid("n"),
+      userId: u.id,
+      caseId,
+      title,
+      body,
+      createdAt: iso(),
+      read: false,
+    });
   }
 
-  const isInvolved = (c: CaseRec, userId: string) => c.reporterId === userId || c.accusedId === userId || c.involvedIds.includes(userId);
-  const caseCategory = (db: DB, c: CaseRec) => (c.categoryId === 'other' ? c.categoryOther || 'Other' : db.ref.categories.find((x) => x.id === c.categoryId)?.name ?? 'Unknown');
-  const caseSub = (c: CaseRec) => (c.subcategory === 'Other' ? c.subcategoryOther || 'Other' : c.subcategory);
-  const caseDept = (db: DB, c: CaseRec) => (c.departmentId === 'other' ? c.departmentOther || 'Other' : depName(db, c.departmentId) ?? 'Unknown');
-  const noticeIssued = (c: CaseRec) => STATUS_STAGE[c.status] >= 4 && c.status !== 'rejected';
+  const isInvolved = (c: CaseRec, userId: string) =>
+    c.reporterId === userId || c.accusedId === userId || c.involvedIds.includes(userId);
+  const caseCategory = (db: DB, c: CaseRec) =>
+    c.categoryId === "other"
+      ? c.categoryOther || "Other"
+      : (db.ref.categories.find((x) => x.id === c.categoryId)?.name ?? "Unknown");
+  const caseSub = (c: CaseRec) =>
+    c.subcategory === "Other" ? c.subcategoryOther || "Other" : c.subcategory;
+  const caseDept = (db: DB, c: CaseRec) =>
+    c.departmentId === "other"
+      ? c.departmentOther || "Other"
+      : (depName(db, c.departmentId) ?? "Unknown");
+  const noticeIssued = (c: CaseRec) => STATUS_STAGE[c.status] >= 4 && c.status !== "rejected";
 
   /** The single access rule. null = no access at all. Conflicted staff fall through to their personal relation only. */
   function relationOf(c: CaseRec, u: UserRec): Relation | null {
-    if (c.reporterId === u.id) return 'reporter';
-    if (c.accusedId === u.id) return noticeIssued(c) ? 'accused' : null; // the accused learns of a case only through an approved NTE
-    if (u.role === 'hr' && !isInvolved(c, u.id)) return 'hr';
-    if (u.role === 'approver' && !isInvolved(c, u.id)) return 'approver';
-    if (c.participantIds.includes(u.id)) return 'participant';
+    if (c.reporterId === u.id) return "reporter";
+    if (c.accusedId === u.id) return noticeIssued(c) ? "accused" : null; // the accused learns of a case only through an approved NTE
+    if (u.role === "hr" && !isInvolved(c, u.id)) return "hr";
+    if (u.role === "approver" && !isInvolved(c, u.id)) return "approver";
+    if (c.participantIds.includes(u.id)) return "participant";
     return null;
   }
 
   function hasSubmittedExplanation(db: DB, c: CaseRec) {
-    return db.docs.some((d) => d.caseId === c.id && d.kind === 'explanation' && d.status === 'submitted');
+    return db.docs.some(
+      (d) => d.caseId === c.id && d.kind === "explanation" && d.status === "submitted",
+    );
   }
 
   function permsFor(db: DB, c: CaseRec, u: UserRec, rel: Relation): CasePermissions {
-    const closed = c.status === 'closed' || c.status === 'rejected';
-    const mineToApprove = rel === 'approver' && c.approverId === u.id;
+    const closed = c.status === "closed" || c.status === "rejected";
+    const mineToApprove = rel === "approver" && c.approverId === u.id;
     const pastDue = !!c.nteDueAt && now() > Date.parse(c.nteDueAt);
     return {
-      viewReporter: rel === 'hr' || rel === 'reporter',
-      viewEvidence: rel === 'hr' || rel === 'approver' || rel === 'reporter',
-      uploadEvidence: (rel === 'reporter' || rel === 'hr') && !closed,
-      viewPrivateChat: rel === 'reporter' || rel === 'hr',
-      viewGroupChat: rel === 'hr' || rel === 'approver' || c.participantIds.includes(u.id),
-      postGroupChat: (rel === 'hr' || c.participantIds.includes(u.id)) && !closed,
-      manageParticipants: rel === 'hr' && !closed,
-      decideReport: mineToApprove && c.status === 'pending_approval',
-      draftNte: rel === 'hr' && c.status === 'investigation',
-      decideDocument: mineToApprove && (c.status === 'nte_review' || c.status === 'nod_review'),
-      submitExplanation: rel === 'accused' && c.status === 'nte_issued' && !hasSubmittedExplanation(db, c),
-      proceedWithoutExplanation: rel === 'hr' && c.status === 'nte_issued' && pastDue,
-      draftNod: rel === 'hr' && c.status === 'explanation_received',
-      useAssistant: rel === 'hr' || rel === 'approver' || rel === 'accused',
+      viewReporter: rel === "hr" || rel === "reporter",
+      viewEvidence: rel === "hr" || rel === "approver" || rel === "reporter",
+      uploadEvidence: (rel === "reporter" || rel === "hr") && !closed,
+      viewPrivateChat: rel === "reporter" || rel === "hr",
+      viewGroupChat: rel === "hr" || rel === "approver" || c.participantIds.includes(u.id),
+      postGroupChat: (rel === "hr" || c.participantIds.includes(u.id)) && !closed,
+      manageParticipants: rel === "hr" && !closed,
+      decideReport: mineToApprove && c.status === "pending_approval",
+      draftNte: rel === "hr" && c.status === "investigation",
+      decideDocument: mineToApprove && (c.status === "nte_review" || c.status === "nod_review"),
+      submitExplanation:
+        rel === "accused" && c.status === "nte_issued" && !hasSubmittedExplanation(db, c),
+      proceedWithoutExplanation: rel === "hr" && c.status === "nte_issued" && pastDue,
+      draftNod: rel === "hr" && c.status === "explanation_received",
+      useAssistant: rel === "hr" || rel === "approver" || rel === "accused",
     };
   }
 
   function needsAction(db: DB, c: CaseRec, u: UserRec, rel: Relation) {
     const p = permsFor(db, c, u, rel);
-    return p.decideReport || p.decideDocument || p.submitExplanation || p.proceedWithoutExplanation ||
-      ((p.draftNte || p.draftNod) && (c.assignedHrId === u.id || !c.assignedHrId));
+    return (
+      p.decideReport ||
+      p.decideDocument ||
+      p.submitExplanation ||
+      p.proceedWithoutExplanation ||
+      ((p.draftNte || p.draftNod) && (c.assignedHrId === u.id || !c.assignedHrId))
+    );
   }
 
   /** How a person is named to the viewer. The reporter's name is shown only to HR and to the reporter. */
-  function labelFor(db: DB, c: CaseRec, actorId: string | null, viewer: UserRec, rel: Relation): string {
-    if (!actorId) return 'Hear';
-    if (actorId === viewer.id) return 'You';
-    if (actorId === c.reporterId && rel !== 'hr') return 'Confidential reporter';
+  function labelFor(
+    db: DB,
+    c: CaseRec,
+    actorId: string | null,
+    viewer: UserRec,
+    rel: Relation,
+  ): string {
+    if (!actorId) return "Hear";
+    if (actorId === viewer.id) return "You";
+    if (actorId === c.reporterId && rel !== "hr") return "Confidential reporter";
     const a = userById(db, actorId);
-    return a ? a.name : 'Former user';
+    return a ? a.name : "Former user";
   }
 
   function audienceOk(a: Audience, rel: Relation) {
-    if (a === 'all') return true;
-    if (rel === 'hr' || rel === 'approver') return true;
-    if (a === 'reporter') return rel === 'reporter';
-    if (a === 'accused') return rel === 'accused';
+    if (a === "all") return true;
+    if (rel === "hr" || rel === "approver") return true;
+    if (a === "reporter") return rel === "reporter";
+    if (a === "accused") return rel === "accused";
     return false;
   }
 
   function summary(db: DB, c: CaseRec, u: UserRec, rel: Relation): CaseSummary {
     return {
-      id: c.id, code: c.code, status: c.status, category: caseCategory(db, c), subcategory: caseSub(c), severity: c.severity,
-      department: caseDept(db, c), accusedName: userById(db, c.accusedId)?.name ?? null, relation: rel,
-      incidentDate: c.incidentDateFrom, createdAt: c.createdAt, updatedAt: c.updatedAt, nteDueAt: c.nteDueAt,
+      id: c.id,
+      code: c.code,
+      status: c.status,
+      category: caseCategory(db, c),
+      subcategory: caseSub(c),
+      severity: c.severity,
+      department: caseDept(db, c),
+      accusedName: userById(db, c.accusedId)?.name ?? null,
+      relation: rel,
+      incidentDate: c.incidentDateFrom,
+      createdAt: c.createdAt,
+      updatedAt: c.updatedAt,
+      nteDueAt: c.nteDueAt,
       needsMyAction: needsAction(db, c, u, rel),
     };
   }
 
   function docVisible(d: DocRec, rel: Relation, u: UserRec) {
-    if (rel === 'hr') return true;
-    if (rel === 'approver') return d.status !== 'draft';
-    if (rel === 'accused') return (d.kind !== 'explanation' && d.status === 'approved') || (d.kind === 'explanation' && d.authorId === u.id);
+    if (rel === "hr") return true;
+    if (rel === "approver") return d.status !== "draft";
+    if (rel === "accused")
+      return (
+        (d.kind !== "explanation" && d.status === "approved") ||
+        (d.kind === "explanation" && d.authorId === u.id)
+      );
     return false;
   }
 
   function toDoc(db: DB, c: CaseRec, d: DocRec, u: UserRec, rel: Relation): CaseDocument {
     const fields = { ...d.fields };
-    if (rel === 'accused') delete fields['resolutionSummary'];
+    if (rel === "accused") delete fields["resolutionSummary"];
     return {
-      id: d.id, caseId: d.caseId, kind: d.kind, version: d.version, status: d.status, fields,
-      authorLabel: labelFor(db, c, d.authorId, u, rel), createdAt: d.createdAt, signature: d.signature, aiAssisted: d.aiAssisted,
-      approval: d.approval ? { byLabel: labelFor(db, c, d.approval.byId, u, rel), at: d.approval.at, decision: d.approval.decision, remarks: d.approval.remarks, signature: d.approval.signature } : null,
+      id: d.id,
+      caseId: d.caseId,
+      kind: d.kind,
+      version: d.version,
+      status: d.status,
+      fields,
+      authorLabel: labelFor(db, c, d.authorId, u, rel),
+      createdAt: d.createdAt,
+      signature: d.signature,
+      aiAssisted: d.aiAssisted,
+      approval: d.approval
+        ? {
+            byLabel: labelFor(db, c, d.approval.byId, u, rel),
+            at: d.approval.at,
+            decision: d.approval.decision,
+            remarks: d.approval.remarks,
+            signature: d.approval.signature,
+          }
+        : null,
     };
   }
 
   function view(db: DB, c: CaseRec, u: UserRec, rel: Relation): CaseView {
     const p = permsFor(db, c, u, rel);
-    const staffOrReporter = rel === 'hr' || rel === 'approver' || rel === 'reporter';
+    const staffOrReporter = rel === "hr" || rel === "approver" || rel === "reporter";
     const ref = (id: string) => toRef(db, userById(db, id)!);
     return {
       ...summary(db, c, u, rel),
       reporter: p.viewReporter ? ref(c.reporterId) : null,
       accused: ref(c.accusedId),
       involved: staffOrReporter ? c.involvedIds.map(ref) : [],
+      people: staffOrReporter
+        ? (c.people ??
+          c.involvedIds.map((id) => ({
+            employeeId: id,
+            name: ref(id).name,
+            role: "other" as const,
+            roleOther: "Person involved",
+          })))
+        : [],
       approver: ref(c.approverId),
       assignedHr: c.assignedHrId ? ref(c.assignedHrId) : null,
       description: staffOrReporter ? c.description : null,
-      source: db.ref.sources.find((s) => s.id === c.sourceId)?.name ?? '—',
-      location: db.ref.locations.find((s) => s.id === c.locationId)?.name ?? '—',
+      source: db.ref.sources.find((s) => s.id === c.sourceId)?.name ?? "—",
+      location: db.ref.locations.find((s) => s.id === c.locationId)?.name ?? "—",
       incidentDateTo: c.incidentDateTo,
       explanationLapsed: c.explanationLapsed,
-      resolutionSummary: rel === 'accused' || rel === 'participant' ? null : c.resolutionSummary,
+      resolutionSummary: rel === "accused" || rel === "participant" ? null : c.resolutionSummary,
       participants: c.participantIds.map((id) => {
         const r = ref(id);
-        return id === c.reporterId && rel !== 'hr' && id !== u.id ? { ...r, name: 'Confidential reporter', userCode: '—', department: null, position: '' } : r;
+        return id === c.reporterId && rel !== "hr" && id !== u.id
+          ? { ...r, name: "Confidential reporter", userCode: "—", department: null, position: "" }
+          : r;
       }),
       permissions: p,
-      documents: db.docs.filter((d) => d.caseId === c.id && docVisible(d, rel, u)).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((d) => toDoc(db, c, d, u, rel)),
-      log: db.logs.filter((l) => l.caseId === c.id && audienceOk(l.audience, rel)).sort((a, b) => b.at.localeCompare(a.at))
-        .map((l) => ({ id: l.id, caseId: c.id, caseCode: c.code, at: l.at, action: l.action, actorLabel: labelFor(db, c, l.actorId, u, rel) })),
+      documents: db.docs
+        .filter((d) => d.caseId === c.id && docVisible(d, rel, u))
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+        .map((d) => toDoc(db, c, d, u, rel)),
+      log: db.logs
+        .filter((l) => l.caseId === c.id && audienceOk(l.audience, rel))
+        .sort((a, b) => b.at.localeCompare(a.at))
+        .map((l) => ({
+          id: l.id,
+          caseId: c.id,
+          caseCode: c.code,
+          at: l.at,
+          action: l.action,
+          actorLabel: labelFor(db, c, l.actorId, u, rel),
+        })),
       version: c.version,
     };
   }
@@ -227,36 +423,59 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
     const c = db.cases.find((x) => x.id === id);
     const rel = c ? relationOf(c, u) : null;
     // Same message for "missing" and "forbidden" so a case code alone reveals nothing.
-    if (!c || !rel) throw new HearError('This case does not exist or you do not have access to it.');
+    if (!c || !rel)
+      throw new HearError("This case does not exist or you do not have access to it.");
     return { c, rel };
   }
 
-  function touch(c: CaseRec) { c.updatedAt = iso(); c.version += 1; }
+  function touch(c: CaseRec) {
+    c.updatedAt = iso();
+    c.version += 1;
+  }
 
-  function pickHr(db: DB, c: Pick<CaseRec, 'reporterId' | 'accusedId' | 'involvedIds'>): string | null {
-    const load = (id: string) => db.cases.filter((x) => x.assignedHrId === id && OPEN.includes(x.status)).length;
-    const pool = db.users.filter((u) => u.role === 'hr' && u.active && !isInvolved(c as CaseRec, u.id));
+  function pickHr(
+    db: DB,
+    c: Pick<CaseRec, "reporterId" | "accusedId" | "involvedIds">,
+  ): string | null {
+    const load = (id: string) =>
+      db.cases.filter((x) => x.assignedHrId === id && OPEN.includes(x.status)).length;
+    const pool = db.users.filter(
+      (u) => u.role === "hr" && u.active && !isInvolved(c as CaseRec, u.id),
+    );
     pool.sort((a, b) => load(a.id) - load(b.id) || a.userCode.localeCompare(b.userCode));
     return pool[0]?.id ?? null;
   }
 
   async function validateFiles(files: File[]) {
-    need(files.length <= 5, 'Attach up to 5 files at a time.');
+    need(files.length <= 5, "Attach up to 5 files at a time.");
     for (const f of files) {
-      need(EVIDENCE_TYPES.some((t) => f.type.startsWith(t)), `"${f.name}" is not supported. Attach images, videos, audio or PDF files.`);
+      need(
+        EVIDENCE_TYPES.some((t) => f.type.startsWith(t)),
+        `"${f.name}" is not supported. Attach images, videos, audio or PDF files.`,
+      );
       need(f.size <= MAX_EVIDENCE_BYTES, `"${f.name}" is larger than 50 MB.`);
     }
   }
   async function storeFiles(db: DB, c: CaseRec, files: File[], u: UserRec) {
     for (const f of files) {
-      const id = uid('ev');
+      const id = uid("ev");
       await putBlob(id, f);
-      db.evidence.push({ id, caseId: c.id, fileName: f.name, mime: f.type, size: f.size, uploaderId: u.id, uploadedAt: iso() });
+      db.evidence.push({
+        id,
+        caseId: c.id,
+        fileName: f.name,
+        mime: f.type,
+        size: f.size,
+        uploaderId: u.id,
+        uploadedAt: iso(),
+      });
     }
   }
 
   const visibleCases = (db: DB, u: UserRec) =>
-    db.cases.map((c) => ({ c, rel: relationOf(c, u) })).filter((x): x is { c: CaseRec; rel: Relation } => !!x.rel);
+    db.cases
+      .map((c) => ({ c, rel: relationOf(c, u) }))
+      .filter((x): x is { c: CaseRec; rel: Relation } => !!x.rel);
 
   // ---------- API ----------
   const api: HearApi = {
@@ -270,8 +489,8 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
       const db = await load();
       const u = db.users.find((x) => x.email.toLowerCase() === email.trim().toLowerCase());
       const ok = u && u.passwordHash === (await hashPassword(u.email, password));
-      need(ok, 'That email and password do not match an account.');
-      need(u!.active, 'This account is deactivated. Contact your HR or System Admin.');
+      need(ok, "That email and password do not match an account.");
+      need(u!.active, "This account is deactivated. Contact your HR or System Admin.");
       sess.set(SESSION_KEY, u!.id);
       return { user: toProfile(u!), signature: u!.signature } satisfies Session;
     },
@@ -279,23 +498,47 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
     async signUp({ name, email, password, inviteToken }) {
       const db = await load();
       const em = email.trim().toLowerCase();
-      need(name.trim().length >= 2, 'Enter your full name.');
-      need(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em), 'Enter a valid work email.');
-      need(password.length >= 8, 'Use at least 8 characters for your password.');
-      need(!db.users.some((u) => u.email.toLowerCase() === em), 'An account with this email already exists. Sign in instead.');
-      const inv = inviteToken ? db.invitations.find((i) => i.token === inviteToken && !i.acceptedAt) : null;
-      need(!inviteToken || inv, 'This invitation link is invalid or was already used.');
-      need(!inv || inv.email.toLowerCase() === em, 'Use the email address the invitation was sent to.');
-      const role: Role = inv?.role ?? 'employee'; // no role picker: the role comes only from an invitation
-      const u = await newUser(db, { name: name.trim(), email: em, role, departmentId: inv?.departmentId ?? null, position: role === 'hr' ? 'HR Officer' : 'Associate' }, password);
+      need(name.trim().length >= 2, "Enter your full name.");
+      need(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em), "Enter a valid work email.");
+      need(password.length >= 8, "Use at least 8 characters for your password.");
+      need(
+        !db.users.some((u) => u.email.toLowerCase() === em),
+        "An account with this email already exists. Sign in instead.",
+      );
+      const inv = inviteToken
+        ? db.invitations.find((i) => i.token === inviteToken && !i.acceptedAt)
+        : null;
+      need(!inviteToken || inv, "This invitation link is invalid or was already used.");
+      need(
+        !inv || inv.email.toLowerCase() === em,
+        "Use the email address the invitation was sent to.",
+      );
+      const role: Role = inv?.role ?? "employee"; // no role picker: the role comes only from an invitation
+      const u = await newUser(
+        db,
+        {
+          name: name.trim(),
+          email: em,
+          role,
+          departmentId: inv?.departmentId ?? null,
+          position: role === "hr" ? "HR Officer" : "Associate",
+        },
+        password,
+      );
       if (inv) inv.acceptedAt = iso();
-      audit(db, u.id, `${u.name} (${u.userCode}) created an account${inv ? ' from an invitation' : ''}`);
+      audit(
+        db,
+        u.id,
+        `${u.name} (${u.userCode}) created an account${inv ? " from an invitation" : ""}`,
+      );
       commit(db);
       sess.set(SESSION_KEY, u.id);
       return { user: toProfile(u), signature: null };
     },
 
-    async signOut() { sess.remove(SESSION_KEY); },
+    async signOut() {
+      sess.remove(SESSION_KEY);
+    },
 
     async getInvitation(token) {
       const db = await load();
@@ -315,8 +558,8 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
     async resetPassword(token, password) {
       const db = await load();
       const u = db.users.find((x) => x.resetToken === token);
-      need(u, 'This reset link has expired. Request a new one.');
-      need(password.length >= 8, 'Use at least 8 characters for your password.');
+      need(u, "This reset link has expired. Request a new one.");
+      need(password.length >= 8, "Use at least 8 characters for your password.");
       u!.passwordHash = await hashPassword(u!.email, password);
       u!.resetToken = null;
       commit(db);
@@ -325,8 +568,11 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
     async changePassword(cur, next) {
       const db = await load();
       const u = me(db);
-      need(u.passwordHash === (await hashPassword(u.email, cur)), 'Your current password is incorrect.');
-      need(next.length >= 8, 'Use at least 8 characters for your new password.');
+      need(
+        u.passwordHash === (await hashPassword(u.email, cur)),
+        "Your current password is incorrect.",
+      );
+      need(next.length >= 8, "Use at least 8 characters for your new password.");
       u.passwordHash = await hashPassword(u.email, next);
       commit(db);
     },
@@ -334,10 +580,14 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
     async updateProfile(patch) {
       const db = await load();
       const u = me(db);
-      if (patch.name !== undefined) { need(patch.name.trim().length >= 2, 'Enter your full name.'); u.name = patch.name.trim(); }
+      if (patch.name !== undefined) {
+        need(patch.name.trim().length >= 2, "Enter your full name.");
+        u.name = patch.name.trim();
+      }
       if (patch.position !== undefined) u.position = patch.position;
       if (patch.departmentId !== undefined) u.departmentId = patch.departmentId;
-      if (patch.notificationPrefs) u.notificationPrefs = { ...u.notificationPrefs, ...patch.notificationPrefs };
+      if (patch.notificationPrefs)
+        u.notificationPrefs = { ...u.notificationPrefs, ...patch.notificationPrefs };
       commit(db);
       return toProfile(u);
     },
@@ -345,7 +595,10 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
     async saveSignature(dataUrl) {
       const db = await load();
       const u = me(db);
-      need(!dataUrl || (dataUrl.startsWith('data:image/') && dataUrl.length < 600_000), 'Use a PNG or JPG signature under 400 KB.');
+      need(
+        !dataUrl || (dataUrl.startsWith("data:image/") && dataUrl.length < 600_000),
+        "Use a PNG or JPG signature under 400 KB.",
+      );
       u.signature = dataUrl;
       commit(db);
     },
@@ -354,42 +607,84 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
     async listPeople() {
       const db = await load();
       const u = me(db);
-      return db.users.filter((x) => x.active && x.id !== u.id).map((x) => toRef(db, x)).sort((a, b) => a.name.localeCompare(b.name));
+      return db.users
+        .filter((x) => x.active && x.id !== u.id)
+        .map((x) => toRef(db, x))
+        .sort((a, b) => a.name.localeCompare(b.name));
     },
 
     async listApprovers() {
       const db = await load();
       const u = me(db);
-      return db.users.filter((x) => x.role === 'approver' && x.active && x.id !== u.id)
-        .sort((a, b) => (a.approverNumber ?? 0) - (b.approverNumber ?? 0)).map((x) => toRef(db, x));
+      return db.users
+        .filter((x) => x.role === "approver" && x.active && x.id !== u.id)
+        .sort((a, b) => (a.approverNumber ?? 0) - (b.approverNumber ?? 0))
+        .map((x) => toRef(db, x));
     },
 
     async listAccounts(q: AccountQuery) {
       const db = await load();
       const u = me(db);
-      need(u.role === 'admin' || u.role === 'hr', 'Only System Admin and HR can view accounts.');
-      const term = (q.q ?? '').toLowerCase();
-      let rows = db.users.filter((x) =>
-        (!term || [x.name, x.email, x.userCode].some((s) => s.toLowerCase().includes(term))) &&
-        (!q.role || q.role === 'all' || x.role === q.role) &&
-        (!q.status || q.status === 'all' || (q.status === 'active') === x.active));
+      need(u.role === "admin" || u.role === "hr", "Only System Admin and HR can view accounts.");
+      const term = (q.q ?? "").toLowerCase();
+      const rows = db.users.filter(
+        (x) =>
+          (!term || [x.name, x.email, x.userCode].some((s) => s.toLowerCase().includes(term))) &&
+          (!q.role || q.role === "all" || x.role === q.role) &&
+          (!q.status || q.status === "all" || (q.status === "active") === x.active),
+      );
       const order: Record<Role, number> = { admin: 0, hr: 1, approver: 2, employee: 3 };
-      rows.sort((a, b) => q.sort === 'newest' ? b.createdAt.localeCompare(a.createdAt) : q.sort === 'role' ? order[a.role] - order[b.role] || a.name.localeCompare(b.name) : a.name.localeCompare(b.name));
+      rows.sort((a, b) =>
+        q.sort === "newest"
+          ? b.createdAt.localeCompare(a.createdAt)
+          : q.sort === "role"
+            ? order[a.role] - order[b.role] || a.name.localeCompare(b.name)
+            : a.name.localeCompare(b.name),
+      );
       const size = q.pageSize ?? 8;
       const page = Math.max(1, q.page ?? 1);
-      return { rows: rows.slice((page - 1) * size, page * size).map(toProfile), total: rows.length };
+      return {
+        rows: rows.slice((page - 1) * size, page * size).map(toProfile),
+        total: rows.length,
+      };
     },
 
     async inviteUser({ name, email, role, departmentId }) {
       const db = await load();
       const u = me(db);
-      const allowed: Role[] = u.role === 'admin' ? ['hr', 'approver', 'employee'] : u.role === 'hr' ? ['employee', 'approver'] : [];
-      need(allowed.includes(role), u.role === 'hr' ? 'HR can invite employees and approvers only.' : 'You cannot send invitations.');
+      const allowed: Role[] =
+        u.role === "admin"
+          ? ["hr", "approver", "employee"]
+          : u.role === "hr"
+            ? ["employee", "approver"]
+            : [];
+      need(
+        allowed.includes(role),
+        u.role === "hr"
+          ? "HR can invite employees and approvers only."
+          : "You cannot send invitations.",
+      );
       const em = email.trim().toLowerCase();
-      need(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em), 'Enter a valid email address.');
-      need(!db.users.some((x) => x.email.toLowerCase() === em), 'Someone already has an account with this email.');
-      need(!db.invitations.some((x) => x.email === em && !x.acceptedAt), 'An invitation to this email is still pending.');
-      const inv = { id: uid('inv'), email: em, name: name.trim(), role, departmentId, token: rand(20), invitedById: u.id, createdAt: iso(), acceptedAt: null };
+      need(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em), "Enter a valid email address.");
+      need(
+        !db.users.some((x) => x.email.toLowerCase() === em),
+        "Someone already has an account with this email.",
+      );
+      need(
+        !db.invitations.some((x) => x.email === em && !x.acceptedAt),
+        "An invitation to this email is still pending.",
+      );
+      const inv = {
+        id: uid("inv"),
+        email: em,
+        name: name.trim(),
+        role,
+        departmentId,
+        token: rand(20),
+        invitedById: u.id,
+        createdAt: iso(),
+        acceptedAt: null,
+      };
       db.invitations.unshift(inv);
       audit(db, u.id, `Invited ${em} as ${role}`);
       commit(db);
@@ -399,19 +694,32 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
     async listInvitations() {
       const db = await load();
       const u = me(db);
-      need(u.role === 'admin' || u.role === 'hr', 'Only System Admin and HR can view invitations.');
+      need(u.role === "admin" || u.role === "hr", "Only System Admin and HR can view invitations.");
       return db.invitations.map((i) => toInvitation(db, i));
     },
 
     async createApprover({ name, email, departmentId, position }) {
       const db = await load();
       const u = me(db);
-      need(u.role === 'hr' || u.role === 'admin', 'Only HR can create approver accounts.');
+      need(u.role === "hr" || u.role === "admin", "Only HR can create approver accounts.");
       const em = email.trim().toLowerCase();
-      need(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em), 'Enter a valid email address.');
-      need(!db.users.some((x) => x.email.toLowerCase() === em), 'Someone already has an account with this email.');
+      need(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em), "Enter a valid email address.");
+      need(
+        !db.users.some((x) => x.email.toLowerCase() === em),
+        "Someone already has an account with this email.",
+      );
       const tempPassword = `Hear-${rand(6)}`;
-      const a = await newUser(db, { name: name.trim(), email: em, role: 'approver', departmentId, position: position || 'Approver' }, tempPassword);
+      const a = await newUser(
+        db,
+        {
+          name: name.trim(),
+          email: em,
+          role: "approver",
+          departmentId,
+          position: position || "Approver",
+        },
+        tempPassword,
+      );
       audit(db, u.id, `Created approver ${a.name} (${a.userCode}) as Approver ${a.approverNumber}`);
       commit(db);
       return { profile: toProfile(a), tempPassword };
@@ -421,12 +729,18 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
       const db = await load();
       const u = me(db);
       const t = db.users.find((x) => x.id === id);
-      need(t, 'Account not found.');
-      const canEdit = u.role === 'admin' || (u.role === 'hr' && (t!.role === 'employee' || t!.role === 'approver'));
-      need(canEdit, 'You cannot edit this account.');
-      need(!(patch.active === false && t!.id === u.id), 'You cannot deactivate your own account.');
+      need(t, "Account not found.");
+      const canEdit =
+        u.role === "admin" ||
+        (u.role === "hr" && (t!.role === "employee" || t!.role === "approver"));
+      need(canEdit, "You cannot edit this account.");
+      need(!(patch.active === false && t!.id === u.id), "You cannot deactivate your own account.");
       Object.assign(t!, patch);
-      audit(db, u.id, `${patch.active === false ? 'Deactivated' : patch.active === true ? 'Reactivated' : 'Edited'} ${t!.name} (${t!.userCode})`);
+      audit(
+        db,
+        u.id,
+        `${patch.active === false ? "Deactivated" : patch.active === true ? "Reactivated" : "Edited"} ${t!.name} (${t!.userCode})`,
+      );
       commit(db);
       return toProfile(t!);
     },
@@ -434,29 +748,43 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
     // ----- reference data -----
     async getReferenceData(includeInactive = false): Promise<ReferenceData> {
       const db = await load();
-      const f = <T extends { active: boolean }>(xs: T[]) => (includeInactive ? xs : xs.filter((x) => x.active));
-      return { categories: f(db.ref.categories), departments: f(db.ref.departments), locations: f(db.ref.locations), sources: f(db.ref.sources), positions: f(db.ref.positions) };
+      const f = <T extends { active: boolean }>(xs: T[]) =>
+        includeInactive ? xs : xs.filter((x) => x.active);
+      return {
+        categories: f(db.ref.categories),
+        departments: f(db.ref.departments),
+        locations: f(db.ref.locations),
+        sources: f(db.ref.sources),
+        positions: f(db.ref.positions),
+      };
     },
 
     async saveRefItem(kind, item) {
       const db = await load();
       const u = me(db);
-      need(u.role === 'admin' || (u.role === 'hr' && kind === 'positions'), 'Only the System Admin can change report options.');
-      const list = db.ref[kind] as any[];
+      need(
+        u.role === "admin" || (u.role === "hr" && kind === "positions"),
+        "Only the System Admin can change report options.",
+      );
+      const list = db.ref[kind];
       const name = item.name.trim();
-      need(name.length >= 2, 'Enter a name.');
-      need(!list.some((x) => x.name.toLowerCase() === name.toLowerCase() && x.id !== item.id), `"${name}" already exists.`);
+      need(name.length >= 2, "Enter a name.");
+      need(
+        !list.some((x) => x.name.toLowerCase() === name.toLowerCase() && x.id !== item.id),
+        `"${name}" already exists.`,
+      );
       if (item.id) {
         const x = list.find((y) => y.id === item.id);
-        need(x, 'Item not found.');
+        if (!x) throw new HearError("Item not found.");
         const old = x.name;
         x.name = name;
-        if (kind === 'categories' && item.subcategories) x.subcategories = clean(item.subcategories);
+        if ("subcategories" in x && item.subcategories) x.subcategories = clean(item.subcategories);
         audit(db, u.id, `Renamed ${kindLabel(kind)} "${old}" to "${name}"`);
       } else {
-        const it: any = { id: uid(kind.slice(0, 3)), name, active: true };
-        if (kind === 'categories') it.subcategories = clean(item.subcategories ?? []);
-        list.push(it);
+        const it = { id: uid(kind.slice(0, 3)), name, active: true };
+        if (kind === "categories")
+          db.ref.categories.push({ ...it, subcategories: clean(item.subcategories ?? []) });
+        else db.ref[kind].push(it);
         audit(db, u.id, `Added ${kindLabel(kind)} "${name}"`);
       }
       commit(db);
@@ -465,91 +793,233 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
     async setRefActive(kind, id, active) {
       const db = await load();
       const u = me(db);
-      need(u.role === 'admin' || (u.role === 'hr' && kind === 'positions'), 'Only the System Admin can change report options.');
-      const x = (db.ref[kind] as any[]).find((y) => y.id === id);
-      need(x, 'Item not found.');
+      need(
+        u.role === "admin" || (u.role === "hr" && kind === "positions"),
+        "Only the System Admin can change report options.",
+      );
+      const x = db.ref[kind].find((y) => y.id === id);
+      if (!x) throw new HearError("Item not found.");
       x.active = active; // deactivate, never delete: old cases keep their labels
-      audit(db, u.id, `${active ? 'Reactivated' : 'Deactivated'} ${kindLabel(kind)} "${x.name}"`);
+      audit(db, u.id, `${active ? "Reactivated" : "Deactivated"} ${kindLabel(kind)} "${x.name}"`);
       commit(db);
     },
 
     async listAudit(): Promise<AuditEntry[]> {
       const db = await load();
       const u = me(db);
-      need(u.role === 'admin', 'Only the System Admin can view the audit log.');
-      return db.audit.slice(0, 200).map((a) => ({ id: a.id, at: a.at, action: a.action, actorLabel: userById(db, a.actorId)?.name ?? 'System' }));
+      need(u.role === "admin", "Only the System Admin can view the audit log.");
+      return db.audit.slice(0, 200).map((a) => ({
+        id: a.id,
+        at: a.at,
+        action: a.action,
+        actorLabel: userById(db, a.actorId)?.name ?? "System",
+      }));
     },
 
     // ----- cases -----
     async submitReport(input: ReportInput, files: File[]) {
       const db = await load();
       const u = me(db);
-      need(u.role !== 'admin', 'System Admin accounts cannot file reports. Use a personal account.');
+      need(
+        u.role !== "admin",
+        "System Admin accounts cannot file reports. Use a personal account.",
+      );
       // rate limit (anti-spam)
-      const mine = db.cases.filter((c) => c.reporterId === u.id).map((c) => Date.parse(c.createdAt));
+      const mine = db.cases
+        .filter((c) => c.reporterId === u.id)
+        .map((c) => Date.parse(c.createdAt));
       const lastHour = mine.filter((t) => now() - t < 3600_000);
       if (lastHour.length >= RATE_PER_HOUR) {
-        const at = new Date(Math.min(...lastHour) + 3600_000).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
-        throw new HearError(`You've filed ${RATE_PER_HOUR} reports in the last hour. You can file again after ${at}.`);
+        const at = new Date(Math.min(...lastHour) + 3600_000).toLocaleTimeString("en-PH", {
+          hour: "numeric",
+          minute: "2-digit",
+        });
+        throw new HearError(
+          `You've filed ${RATE_PER_HOUR} reports in the last hour. You can file again after ${at}.`,
+        );
       }
-      need(mine.filter((t) => now() - t < 86400_000).length < RATE_PER_DAY, `You've reached the limit of ${RATE_PER_DAY} reports in 24 hours.`);
+      need(
+        mine.filter((t) => now() - t < 86400_000).length < RATE_PER_DAY,
+        `You've reached the limit of ${RATE_PER_DAY} reports in 24 hours.`,
+      );
 
       // validation (same rules as the database constraints)
       const accused = db.users.find((x) => x.id === input.accusedId && x.active);
-      need(accused, 'Choose the person you are reporting from the list.');
-      need(accused!.id !== u.id, 'You cannot report yourself.');
-      const involved = [...new Set(input.involvedIds)].filter((id) => id !== accused!.id && id !== u.id);
-      need(involved.every((id) => db.users.some((x) => x.id === id && x.active)), 'One of the persons involved is not a valid account.');
-      if (input.categoryId === 'other') need((input.categoryOther ?? '').trim().length >= 3, 'Describe the category in the "Other" field.');
+      need(accused, "Choose the person you are reporting from the list.");
+      need(accused!.id !== u.id, "You cannot report yourself.");
+      const people: CasePerson[] | undefined = input.people?.map((person) => {
+        need(
+          Object.prototype.hasOwnProperty.call(CASE_PERSON_ROLE_LABEL, person.role),
+          "Choose a role for each person.",
+        );
+        const employee = person.employeeId
+          ? db.users.find((x) => x.id === person.employeeId && x.active && x.role !== "admin")
+          : null;
+        need(!person.employeeId || employee, "Choose a valid employee.");
+        need(
+          !employee || (employee.id !== u.id && employee.id !== accused!.id),
+          "The reporter and reported person are already listed separately.",
+        );
+        const name = employee?.name ?? person.name.trim();
+        need(name.length > 0, "Enter a name for each person.");
+        const roleOther = person.role === "other" ? person.roleOther.trim() : "";
+        need(
+          person.role !== "other" || roleOther.length > 0,
+          "Describe the person's role when choosing Other.",
+        );
+        return { employeeId: employee?.id ?? null, name, role: person.role, roleOther };
+      });
+      const involved = [
+        ...new Set(
+          people ? people.flatMap((p) => (p.employeeId ? [p.employeeId] : [])) : input.involvedIds,
+        ),
+      ].filter((id) => id !== accused!.id && id !== u.id);
+      need(
+        involved.every((id) => db.users.some((x) => x.id === id && x.active)),
+        "One of the persons involved is not a valid account.",
+      );
+      if (input.categoryId === "other")
+        need(
+          (input.categoryOther ?? "").trim().length >= 3,
+          'Describe the category in the "Other" field.',
+        );
       else {
         const cat = db.ref.categories.find((c) => c.id === input.categoryId && c.active);
-        need(cat, 'Choose a category from the list.');
-        need(input.subcategory === 'Other' || cat!.subcategories.includes(input.subcategory), 'That subcategory does not belong to the chosen category.');
+        need(cat, "Choose a category from the list.");
+        need(
+          input.subcategory === "Other" || cat!.subcategories.includes(input.subcategory),
+          "That subcategory does not belong to the chosen category.",
+        );
       }
-      if (input.subcategory === 'Other' || input.categoryId === 'other') need((input.subcategoryOther ?? '').trim().length >= 3 || input.categoryId === 'other', 'Describe the subcategory in the "Other" field.');
-      need(db.ref.sources.some((s) => s.id === input.sourceId && s.active), 'Tell us how you know about this.');
-      need(db.ref.locations.some((s) => s.id === input.locationId && s.active), 'Choose where it happened.');
-      if (input.departmentId === 'other') need((input.departmentOther ?? '').trim().length >= 2, 'Enter the department name.');
-      else need(db.ref.departments.some((s) => s.id === input.departmentId && s.active), 'Choose a department.');
+      if (input.subcategory === "Other" || input.categoryId === "other")
+        need(
+          (input.subcategoryOther ?? "").trim().length >= 3 || input.categoryId === "other",
+          'Describe the subcategory in the "Other" field.',
+        );
+      need(
+        db.ref.sources.some((s) => s.id === input.sourceId && s.active),
+        "Tell us how you know about this.",
+      );
+      need(
+        db.ref.locations.some((s) => s.id === input.locationId && s.active),
+        "Choose where it happened.",
+      );
+      if (input.departmentId === "other")
+        need((input.departmentOther ?? "").trim().length >= 2, "Enter the department name.");
+      else
+        need(
+          db.ref.departments.some((s) => s.id === input.departmentId && s.active),
+          "Choose a department.",
+        );
       const today = new Date(now()).toISOString().slice(0, 10);
-      need(/^\d{4}-\d{2}-\d{2}$/.test(input.incidentDateFrom), 'Enter the incident date.');
-      need(input.incidentDateFrom <= today, 'The incident date cannot be in the future.');
+      need(/^\d{4}-\d{2}-\d{2}$/.test(input.incidentDateFrom), "Enter the incident date.");
+      need(input.incidentDateFrom <= today, "The incident date cannot be in the future.");
       if (input.incidentDateTo) {
-        need(input.incidentDateTo <= today, 'The end date cannot be in the future.');
-        need(input.incidentDateTo >= input.incidentDateFrom, 'The end date must be on or after the start date.');
+        need(input.incidentDateTo <= today, "The end date cannot be in the future.");
+        need(
+          input.incidentDateTo >= input.incidentDateFrom,
+          "The end date must be on or after the start date.",
+        );
       }
       const desc = input.description.trim();
-      need(desc.length >= DESCRIPTION_MIN, `Describe what happened in at least ${DESCRIPTION_MIN} characters.`);
-      need(desc.length <= DESCRIPTION_MAX, `Keep the description under ${DESCRIPTION_MAX} characters.`);
-      const approver = db.users.find((x) => x.id === input.approverId && x.role === 'approver' && x.active);
-      need(approver, 'Choose an approver from the list.');
-      need(approver!.id !== u.id && approver!.id !== accused!.id && !involved.includes(approver!.id), 'That approver is part of this report. Choose a different approver.');
+      need(
+        desc.length >= DESCRIPTION_MIN,
+        `Describe what happened in at least ${DESCRIPTION_MIN} characters.`,
+      );
+      need(
+        desc.length <= DESCRIPTION_MAX,
+        `Keep the description under ${DESCRIPTION_MAX} characters.`,
+      );
+      const approver = db.users.find(
+        (x) => x.id === input.approverId && x.role === "approver" && x.active,
+      );
+      need(approver, "Choose an approver from the list.");
+      need(
+        approver!.id !== u.id && approver!.id !== accused!.id && !involved.includes(approver!.id),
+        "That approver is part of this report. Choose a different approver.",
+      );
       await validateFiles(files);
 
       let code: string;
-      do code = `HEAR-${new Date(now()).getFullYear().toString().slice(2)}-${rand(4)}`; while (db.cases.some((c) => c.code === code));
+      do code = `HEAR-${new Date(now()).getFullYear().toString().slice(2)}-${rand(4)}`;
+      while (db.cases.some((c) => c.code === code));
       const base = { reporterId: u.id, accusedId: accused!.id, involvedIds: involved };
       const c: CaseRec = {
-        id: uid('c'), code, trackingToken: rand(6), ...base,
-        categoryId: input.categoryId, categoryOther: input.categoryOther?.trim() ?? '', subcategory: input.categoryId === 'other' ? 'Other' : input.subcategory,
-        subcategoryOther: input.subcategoryOther?.trim() ?? '', severity: input.severity, sourceId: input.sourceId,
-        incidentDateFrom: input.incidentDateFrom, incidentDateTo: input.incidentDateTo || null, locationId: input.locationId,
-        departmentId: input.departmentId, departmentOther: input.departmentOther?.trim() ?? '', description: desc,
-        approverId: approver!.id, assignedHrId: pickHr(db, base), status: 'pending_approval', participantIds: [],
-        nteDueAt: null, explanationLapsed: false, resolutionSummary: null, createdAt: iso(), updatedAt: iso(), closedAt: null, version: 1,
+        id: uid("c"),
+        code,
+        trackingToken: rand(6),
+        ...base,
+        ...(people ? { people } : {}),
+        categoryId: input.categoryId,
+        categoryOther: input.categoryOther?.trim() ?? "",
+        subcategory: input.categoryId === "other" ? "Other" : input.subcategory,
+        subcategoryOther: input.subcategoryOther?.trim() ?? "",
+        severity: input.severity,
+        sourceId: input.sourceId,
+        incidentDateFrom: input.incidentDateFrom,
+        incidentDateTo: input.incidentDateTo || null,
+        locationId: input.locationId,
+        departmentId: input.departmentId,
+        departmentOther: input.departmentOther?.trim() ?? "",
+        description: desc,
+        approverId: approver!.id,
+        assignedHrId: pickHr(db, base),
+        status: "pending_approval",
+        participantIds: [],
+        nteDueAt: null,
+        explanationLapsed: false,
+        resolutionSummary: null,
+        createdAt: iso(),
+        updatedAt: iso(),
+        closedAt: null,
+        version: 1,
       };
       db.cases.push(c);
       await storeFiles(db, c, files, u);
-      log(db, c, files.length ? `Report filed with ${files.length} attachment${files.length > 1 ? 's' : ''}` : 'Report filed', u.id, 'reporter', 'Report received');
+      log(
+        db,
+        c,
+        files.length
+          ? `Report filed with ${files.length} attachment${files.length > 1 ? "s" : ""}`
+          : "Report filed",
+        u.id,
+        "reporter",
+        "Report received",
+      );
       const cat = caseCategory(db, c);
       if (c.assignedHrId) {
-        log(db, c, `Assigned to ${userById(db, c.assignedHrId)!.name}`, null, 'staff');
-        notify(db, c.assignedHrId, c.id, 'New report filed', `${c.code} (${cat}) was assigned to you and is awaiting approver review.`, 'newReports');
+        log(db, c, `Assigned to ${userById(db, c.assignedHrId)!.name}`, null, "staff");
+        notify(
+          db,
+          c.assignedHrId,
+          c.id,
+          "New report filed",
+          `${c.code} (${cat}) was assigned to you and is awaiting approver review.`,
+          "newReports",
+        );
       } else {
-        log(db, c, 'No HR officer without a conflict is available', null, 'staff');
-        db.users.filter((x) => x.role === 'admin').forEach((a) => notify(db, a.id, null, 'A case needs an HR officer', `${c.code} could not be assigned: every HR account is part of the report. Invite another HR officer.`, 'newReports'));
+        log(db, c, "No HR officer without a conflict is available", null, "staff");
+        db.users
+          .filter((x) => x.role === "admin")
+          .forEach((a) =>
+            notify(
+              db,
+              a.id,
+              null,
+              "A case needs an HR officer",
+              `${c.code} could not be assigned: every HR account is part of the report. Invite another HR officer.`,
+              "newReports",
+            ),
+          );
       }
-      notify(db, approver!.id, c.id, 'New report to review', `${c.code} (${cat}) is waiting for your decision.`, 'approvals');
+      notify(
+        db,
+        approver!.id,
+        c.id,
+        "New report to review",
+        `${c.code} (${cat}) is waiting for your decision.`,
+        "approvals",
+      );
       commit(db);
       return { id: c.id, code: c.code, trackingToken: c.trackingToken };
     },
@@ -557,18 +1027,38 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
     async listCases(f: CaseFilters) {
       const db = await load();
       const u = me(db);
-      const q = (f.q ?? '').trim().toLowerCase();
-      let rows = visibleCases(db, u).map(({ c, rel }) => summary(db, c, u, rel)).filter((s) =>
-        (!q || [s.code, s.category, s.subcategory, s.department, s.accusedName ?? ''].some((x) => x.toLowerCase().includes(q))) &&
-        (!f.status || f.status === 'all' || (f.status === 'open' ? OPEN.includes(s.status) : s.status === f.status)) &&
-        (!f.relation || f.relation === 'all' || s.relation === f.relation));
-      if (f.categoryId) rows = rows.filter((s) => db.cases.find((c) => c.id === s.id)!.categoryId === f.categoryId);
-      if (f.departmentId) rows = rows.filter((s) => db.cases.find((c) => c.id === s.id)!.departmentId === f.departmentId);
+      const q = (f.q ?? "").trim().toLowerCase();
+      let rows = visibleCases(db, u)
+        .map(({ c, rel }) => summary(db, c, u, rel))
+        .filter(
+          (s) =>
+            (!q ||
+              [s.code, s.category, s.subcategory, s.department, s.accusedName ?? ""].some((x) =>
+                x.toLowerCase().includes(q),
+              )) &&
+            (!f.status ||
+              f.status === "all" ||
+              (f.status === "open" ? OPEN.includes(s.status) : s.status === f.status)) &&
+            (!f.relation || f.relation === "all" || s.relation === f.relation),
+        );
+      if (f.categoryId)
+        rows = rows.filter((s) => db.cases.find((c) => c.id === s.id)!.categoryId === f.categoryId);
+      if (f.departmentId)
+        rows = rows.filter(
+          (s) => db.cases.find((c) => c.id === s.id)!.departmentId === f.departmentId,
+        );
       // the accused sees a case only as a notice; hide the accused name from their own list for clarity
-      rows = rows.map((s) => (s.relation === 'accused' ? { ...s, accusedName: null } : s));
-      const sort = f.sort ?? 'updated';
-      rows.sort((a, b) => sort === 'newest' ? b.createdAt.localeCompare(a.createdAt) : sort === 'oldest' ? a.createdAt.localeCompare(b.createdAt)
-        : sort === 'severity' ? SEV_RANK[a.severity] - SEV_RANK[b.severity] : b.updatedAt.localeCompare(a.updatedAt));
+      rows = rows.map((s) => (s.relation === "accused" ? { ...s, accusedName: null } : s));
+      const sort = f.sort ?? "updated";
+      rows.sort((a, b) =>
+        sort === "newest"
+          ? b.createdAt.localeCompare(a.createdAt)
+          : sort === "oldest"
+            ? a.createdAt.localeCompare(b.createdAt)
+            : sort === "severity"
+              ? SEV_RANK[a.severity] - SEV_RANK[b.severity]
+              : b.updatedAt.localeCompare(a.updatedAt),
+      );
       return rows;
     },
 
@@ -581,12 +1071,22 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
 
     async trackPublic(code, token): Promise<PublicTrack> {
       const db = await load();
-      const c = db.cases.find((x) => x.code === code.trim().toUpperCase() && x.trackingToken === token.trim().toUpperCase());
-      need(c, 'No case matches that code and tracking key. Check both and try again.');
+      const c = db.cases.find(
+        (x) =>
+          x.code === code.trim().toUpperCase() && x.trackingToken === token.trim().toUpperCase(),
+      );
+      need(c, "No case matches that code and tracking key. Check both and try again.");
       // Safe summary only: no names, allegations, documents or messages.
       return {
-        code: c!.code, status: c!.status, stage: STATUS_STAGE[c!.status], filedAt: c!.createdAt, updatedAt: c!.updatedAt,
-        timeline: db.logs.filter((l) => l.caseId === c!.id && l.publicLabel).sort((a, b) => a.at.localeCompare(b.at)).map((l) => ({ label: l.publicLabel!, at: l.at })),
+        code: c!.code,
+        status: c!.status,
+        stage: STATUS_STAGE[c!.status],
+        filedAt: c!.createdAt,
+        updatedAt: c!.updatedAt,
+        timeline: db.logs
+          .filter((l) => l.caseId === c!.id && l.publicLabel)
+          .sort((a, b) => a.at.localeCompare(b.at))
+          .map((l) => ({ label: l.publicLabel!, at: l.at })),
       };
     },
 
@@ -594,16 +1094,48 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
       const db = await load();
       const u = me(db);
       const { c, rel } = getCaseFor(db, caseId, u);
-      if (c.status !== 'pending_approval') throw new HearError(`This report was already ${c.status === 'rejected' ? 'rejected' : 'approved'}. Refresh to see the latest status.`);
-      need(permsFor(db, c, u, rel).decideReport, 'Only the approver chosen for this report can decide on it.');
-      need(approve || remarks.trim().length >= 10, 'Give a reason for rejecting (at least 10 characters) so the reporter knows what to do next.');
-      c.status = approve ? 'investigation' : 'rejected';
+      if (c.status !== "pending_approval")
+        throw new HearError(
+          `This report was already ${c.status === "rejected" ? "rejected" : "approved"}. Refresh to see the latest status.`,
+        );
+      need(
+        permsFor(db, c, u, rel).decideReport,
+        "Only the approver chosen for this report can decide on it.",
+      );
+      need(
+        approve || remarks.trim().length >= 10,
+        "Give a reason for rejecting (at least 10 characters) so the reporter knows what to do next.",
+      );
+      c.status = approve ? "investigation" : "rejected";
       if (!approve) c.closedAt = iso();
       touch(c);
-      log(db, c, approve ? 'Report approved for investigation' : `Report rejected: ${remarks.trim()}`, u.id, 'reporter', approve ? 'Reviewed and accepted' : 'Reviewed and not accepted');
-      if (remarks.trim() && approve) log(db, c, `Approver remarks: ${remarks.trim()}`, u.id, 'staff');
-      notify(db, c.reporterId, c.id, approve ? 'Your report was accepted' : 'Your report was not accepted', approve ? `${c.code} is now under investigation.` : `${c.code}: ${remarks.trim()}`, 'statusChanges');
-      if (approve) notify(db, c.assignedHrId, c.id, 'Report approved', `${c.code} is ready for investigation.`, 'approvals');
+      log(
+        db,
+        c,
+        approve ? "Report approved for investigation" : `Report rejected: ${remarks.trim()}`,
+        u.id,
+        "reporter",
+        approve ? "Reviewed and accepted" : "Reviewed and not accepted",
+      );
+      if (remarks.trim() && approve)
+        log(db, c, `Approver remarks: ${remarks.trim()}`, u.id, "staff");
+      notify(
+        db,
+        c.reporterId,
+        c.id,
+        approve ? "Your report was accepted" : "Your report was not accepted",
+        approve ? `${c.code} is now under investigation.` : `${c.code}: ${remarks.trim()}`,
+        "statusChanges",
+      );
+      if (approve)
+        notify(
+          db,
+          c.assignedHrId,
+          c.id,
+          "Report approved",
+          `${c.code} is ready for investigation.`,
+          "approvals",
+        );
       commit(db);
     },
 
@@ -612,34 +1144,91 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
       const u = me(db);
       const { c, rel } = getCaseFor(db, caseId, u);
       const p = permsFor(db, c, u, rel);
-      if (kind === 'nte') need(p.draftNte, c.status === 'nte_review' ? 'The NTE is already waiting for approval.' : 'An NTE can be drafted only after the report is approved and while the case is under investigation.');
-      if (kind === 'nod') need(p.draftNod, 'A NOD can be drafted only after the explanation is received or the deadline has passed.');
-      if (kind === 'explanation') need(p.submitExplanation, 'You can reply only to an issued Notice to Explain.');
-      const required: Record<DocKind, string[]> = { nte: ['to', 'subject', 'allegations', 'policy', 'instructions'], explanation: ['body'], nod: ['to', 'subject', 'findings', 'penalty', 'resolutionSummary'] };
-      if (submit) for (const k of required[kind]) need((fields[k] ?? '').trim().length > 0, `Fill in "${k === 'resolutionSummary' ? 'Resolution summary' : k[0]!.toUpperCase() + k.slice(1)}" before submitting.`);
-      if (signature) need(u.signature, 'Save your eSignature in Settings first.');
-      const sig = signature && u.signature ? { name: u.name, image: u.signature, signedAt: iso() } : null;
+      if (kind === "nte")
+        need(
+          p.draftNte,
+          c.status === "nte_review"
+            ? "The NTE is already waiting for approval."
+            : "An NTE can be drafted only after the report is approved and while the case is under investigation.",
+        );
+      if (kind === "nod")
+        need(
+          p.draftNod,
+          "A NOD can be drafted only after the explanation is received or the deadline has passed.",
+        );
+      if (kind === "explanation")
+        need(p.submitExplanation, "You can reply only to an issued Notice to Explain.");
+      const required: Record<DocKind, string[]> = {
+        nte: ["to", "subject", "allegations", "policy", "instructions"],
+        explanation: ["body"],
+        nod: ["to", "subject", "findings", "penalty", "resolutionSummary"],
+      };
+      if (submit)
+        for (const k of required[kind])
+          need(
+            (fields[k] ?? "").trim().length > 0,
+            `Fill in "${k === "resolutionSummary" ? "Resolution summary" : k[0]!.toUpperCase() + k.slice(1)}" before submitting.`,
+          );
+      if (signature) need(u.signature, "Save your eSignature in Settings first.");
+      const sig =
+        signature && u.signature ? { name: u.name, image: u.signature, signedAt: iso() } : null;
       const clean = { ...fields, caseCode: c.code };
 
-      const existingDraft = db.docs.find((d) => d.caseId === c.id && d.kind === kind && d.status === 'draft' && d.authorId === u.id);
-      const versions = db.docs.filter((d) => d.caseId === c.id && d.kind === kind).map((d) => d.version);
-      const doc: DocRec = existingDraft ?? { id: uid('d'), caseId: c.id, kind, version: (versions.length ? Math.max(...versions) : 0) + 1, status: 'draft', fields: {}, authorId: u.id, createdAt: iso(), signature: null, approval: null, aiAssisted: false };
+      const existingDraft = db.docs.find(
+        (d) => d.caseId === c.id && d.kind === kind && d.status === "draft" && d.authorId === u.id,
+      );
+      const versions = db.docs
+        .filter((d) => d.caseId === c.id && d.kind === kind)
+        .map((d) => d.version);
+      const doc: DocRec = existingDraft ?? {
+        id: uid("d"),
+        caseId: c.id,
+        kind,
+        version: (versions.length ? Math.max(...versions) : 0) + 1,
+        status: "draft",
+        fields: {},
+        authorId: u.id,
+        createdAt: iso(),
+        signature: null,
+        approval: null,
+        aiAssisted: false,
+      };
       doc.fields = clean;
       doc.signature = sig;
       doc.aiAssisted = doc.aiAssisted || !!aiAssisted;
       if (!existingDraft) db.docs.push(doc);
 
       if (submit) {
-        if (kind === 'explanation') {
-          doc.status = 'submitted';
-          c.status = 'explanation_received';
-          log(db, c, 'Written explanation submitted', u.id, 'accused', 'Explanation received');
-          notify(db, c.assignedHrId, c.id, 'Explanation received', `${c.code}: the employee replied to the NTE.`, 'statusChanges');
+        if (kind === "explanation") {
+          doc.status = "submitted";
+          c.status = "explanation_received";
+          log(db, c, "Written explanation submitted", u.id, "accused", "Explanation received");
+          notify(
+            db,
+            c.assignedHrId,
+            c.id,
+            "Explanation received",
+            `${c.code}: the employee replied to the NTE.`,
+            "statusChanges",
+          );
         } else {
-          doc.status = 'pending_approval';
-          c.status = kind === 'nte' ? 'nte_review' : 'nod_review';
-          log(db, c, `${DOC_LABEL[kind]} v${doc.version} sent for approval${doc.aiAssisted ? ' (AI-assisted, reviewed by HR)' : ''}`, u.id, 'staff');
-          notify(db, c.approverId, c.id, `${kind.toUpperCase()} to approve`, `${c.code}: ${DOC_LABEL[kind]} v${doc.version} is waiting for your approval.`, 'approvals');
+          doc.status = "pending_approval";
+          c.status = kind === "nte" ? "nte_review" : "nod_review";
+          log(
+            db,
+            c,
+            `${DOC_LABEL[kind]} v${doc.version} sent for approval${doc.aiAssisted ? " (AI-assisted, reviewed by HR)" : ""}`,
+            u.id,
+            "staff",
+          );
+          notify(
+            db,
+            c.approverId,
+            c.id,
+            `${kind.toUpperCase()} to approve`,
+            `${c.code}: ${DOC_LABEL[kind]} v${doc.version} is waiting for your approval.`,
+            "approvals",
+          );
         }
         doc.createdAt = iso();
         touch(c);
@@ -652,34 +1241,112 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
       const db = await load();
       const u = me(db);
       const d = db.docs.find((x) => x.id === docId);
-      need(d, 'Document not found.');
+      need(d, "Document not found.");
       const { c, rel } = getCaseFor(db, d!.caseId, u);
-      if (d!.status !== 'pending_approval') throw new HearError(`This ${DOC_LABEL[d!.kind]} was already ${d!.status === 'approved' ? 'approved' : 'decided'}. Refresh to see the latest version.`);
-      need(permsFor(db, c, u, rel).decideDocument, 'Only the approver chosen for this case can approve its notices.');
-      need(approve || remarks.trim().length >= 10, 'Explain what HR should revise (at least 10 characters).');
-      if (sign) need(u.signature, 'Save your eSignature in Settings first.');
-      d!.status = approve ? 'approved' : 'rejected';
-      d!.approval = { byId: u.id, at: iso(), decision: approve ? 'approved' : 'rejected', remarks: remarks.trim(), signature: sign && u.signature ? { name: u.name, image: u.signature, signedAt: iso() } : null };
+      if (d!.status !== "pending_approval")
+        throw new HearError(
+          `This ${DOC_LABEL[d!.kind]} was already ${d!.status === "approved" ? "approved" : "decided"}. Refresh to see the latest version.`,
+        );
+      need(
+        permsFor(db, c, u, rel).decideDocument,
+        "Only the approver chosen for this case can approve its notices.",
+      );
+      need(
+        approve || remarks.trim().length >= 10,
+        "Explain what HR should revise (at least 10 characters).",
+      );
+      if (sign) need(u.signature, "Save your eSignature in Settings first.");
+      d!.status = approve ? "approved" : "rejected";
+      d!.approval = {
+        byId: u.id,
+        at: iso(),
+        decision: approve ? "approved" : "rejected",
+        remarks: remarks.trim(),
+        signature:
+          sign && u.signature ? { name: u.name, image: u.signature, signedAt: iso() } : null,
+      };
       const label = DOC_LABEL[d!.kind];
       if (!approve) {
-        c.status = d!.kind === 'nte' ? 'investigation' : 'explanation_received';
-        log(db, c, `${label} v${d!.version} returned for revision: ${remarks.trim()}`, u.id, 'staff');
-        notify(db, c.assignedHrId, c.id, `${d!.kind.toUpperCase()} returned for revision`, `${c.code}: ${remarks.trim()}`, 'approvals');
-      } else if (d!.kind === 'nte') {
-        c.status = 'nte_issued';
+        c.status = d!.kind === "nte" ? "investigation" : "explanation_received";
+        log(
+          db,
+          c,
+          `${label} v${d!.version} returned for revision: ${remarks.trim()}`,
+          u.id,
+          "staff",
+        );
+        notify(
+          db,
+          c.assignedHrId,
+          c.id,
+          `${d!.kind.toUpperCase()} returned for revision`,
+          `${c.code}: ${remarks.trim()}`,
+          "approvals",
+        );
+      } else if (d!.kind === "nte") {
+        c.status = "nte_issued";
         c.nteDueAt = new Date(now() + NTE_DEADLINE_DAYS * 86400_000).toISOString();
-        log(db, c, 'NTE approved and issued', u.id, 'all', 'Notice issued to the concerned employee');
-        notify(db, c.accusedId, c.id, 'You received a Notice to Explain', `Read the notice for ${c.code} and submit your explanation within ${NTE_DEADLINE_DAYS} days.`, 'statusChanges');
-        notify(db, c.reporterId, c.id, 'Your report moved forward', `${c.code}: a notice was issued.`, 'statusChanges');
-        notify(db, c.assignedHrId, c.id, 'NTE approved', `${c.code}: the NTE was issued. The explanation is due in ${NTE_DEADLINE_DAYS} days.`, 'approvals');
+        log(
+          db,
+          c,
+          "NTE approved and issued",
+          u.id,
+          "all",
+          "Notice issued to the concerned employee",
+        );
+        notify(
+          db,
+          c.accusedId,
+          c.id,
+          "You received a Notice to Explain",
+          `Read the notice for ${c.code} and submit your explanation within ${NTE_DEADLINE_DAYS} days.`,
+          "statusChanges",
+        );
+        notify(
+          db,
+          c.reporterId,
+          c.id,
+          "Your report moved forward",
+          `${c.code}: a notice was issued.`,
+          "statusChanges",
+        );
+        notify(
+          db,
+          c.assignedHrId,
+          c.id,
+          "NTE approved",
+          `${c.code}: the NTE was issued. The explanation is due in ${NTE_DEADLINE_DAYS} days.`,
+          "approvals",
+        );
       } else {
-        c.status = 'closed';
+        c.status = "closed";
         c.closedAt = iso();
-        c.resolutionSummary = d!.fields['resolutionSummary'] ?? null;
-        log(db, c, 'NOD approved and issued; case closed', u.id, 'all', 'Decision issued and case closed');
-        notify(db, c.accusedId, c.id, 'You received a Notice of Decision', `${c.code}: read the decision.`, 'statusChanges');
-        notify(db, c.reporterId, c.id, 'Your report is closed', `${c.code} was resolved. Thank you for speaking up.`, 'statusChanges');
-        notify(db, c.assignedHrId, c.id, 'NOD approved', `${c.code} is now closed.`, 'approvals');
+        c.resolutionSummary = d!.fields["resolutionSummary"] ?? null;
+        log(
+          db,
+          c,
+          "NOD approved and issued; case closed",
+          u.id,
+          "all",
+          "Decision issued and case closed",
+        );
+        notify(
+          db,
+          c.accusedId,
+          c.id,
+          "You received a Notice of Decision",
+          `${c.code}: read the decision.`,
+          "statusChanges",
+        );
+        notify(
+          db,
+          c.reporterId,
+          c.id,
+          "Your report is closed",
+          `${c.code} was resolved. Thank you for speaking up.`,
+          "statusChanges",
+        );
+        notify(db, c.assignedHrId, c.id, "NOD approved", `${c.code} is now closed.`, "approvals");
       }
       touch(c);
       commit(db);
@@ -689,12 +1356,29 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
       const db = await load();
       const u = me(db);
       const { c, rel } = getCaseFor(db, caseId, u);
-      need(permsFor(db, c, u, rel).proceedWithoutExplanation, 'HR can proceed only after the explanation deadline has passed.');
-      c.status = 'explanation_received';
+      need(
+        permsFor(db, c, u, rel).proceedWithoutExplanation,
+        "HR can proceed only after the explanation deadline has passed.",
+      );
+      c.status = "explanation_received";
       c.explanationLapsed = true;
       touch(c);
-      log(db, c, 'Explanation deadline lapsed; HR proceeded to decision', u.id, 'all', 'Explanation period ended');
-      notify(db, c.accusedId, c.id, 'Explanation period ended', `${c.code}: the case will be decided on the available records.`, 'statusChanges');
+      log(
+        db,
+        c,
+        "Explanation deadline lapsed; HR proceeded to decision",
+        u.id,
+        "all",
+        "Explanation period ended",
+      );
+      notify(
+        db,
+        c.accusedId,
+        c.id,
+        "Explanation period ended",
+        `${c.code}: the case will be decided on the available records.`,
+        "statusChanges",
+      );
       commit(db);
     },
 
@@ -702,14 +1386,27 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
       const db = await load();
       const u = me(db);
       const { c, rel } = getCaseFor(db, caseId, u);
-      need(permsFor(db, c, u, rel).manageParticipants, 'Only HR can add people to the case chat.');
+      need(permsFor(db, c, u, rel).manageParticipants, "Only HR can add people to the case chat.");
       const t = db.users.find((x) => x.id === userId && x.active);
-      need(t, 'Choose an active account.');
+      need(t, "Choose an active account.");
       need(!c.participantIds.includes(userId), `${t!.name} is already in the chat.`);
       c.participantIds.push(userId);
       touch(c);
-      log(db, c, `${userId === c.reporterId ? 'Reporter' : t!.name} added to the case chat`, u.id, 'staff');
-      notify(db, userId, c.id, 'Added to a case chat', `HR added you to the chat for ${c.code}.`, 'messages');
+      log(
+        db,
+        c,
+        `${userId === c.reporterId ? "Reporter" : t!.name} added to the case chat`,
+        u.id,
+        "staff",
+      );
+      notify(
+        db,
+        userId,
+        c.id,
+        "Added to a case chat",
+        `HR added you to the chat for ${c.code}.`,
+        "messages",
+      );
       commit(db);
     },
 
@@ -717,10 +1414,19 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
       const db = await load();
       const u = me(db);
       const { c, rel } = getCaseFor(db, caseId, u);
-      need(permsFor(db, c, u, rel).manageParticipants, 'Only HR can remove people from the case chat.');
+      need(
+        permsFor(db, c, u, rel).manageParticipants,
+        "Only HR can remove people from the case chat.",
+      );
       c.participantIds = c.participantIds.filter((x) => x !== userId);
       touch(c);
-      log(db, c, `${userId === c.reporterId ? 'Reporter' : userById(db, userId)?.name} removed from the case chat`, u.id, 'staff');
+      log(
+        db,
+        c,
+        `${userId === c.reporterId ? "Reporter" : userById(db, userId)?.name} removed from the case chat`,
+        u.id,
+        "staff",
+      );
       commit(db);
     },
 
@@ -730,21 +1436,47 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
       const u = me(db);
       const { c, rel } = getCaseFor(db, caseId, u);
       if (!permsFor(db, c, u, rel).viewEvidence) return [];
-      return db.evidence.filter((e) => e.caseId === c.id && (rel !== 'reporter' || e.uploaderId === u.id))
-        .map((e) => ({ id: e.id, caseId: e.caseId, fileName: e.fileName, mime: e.mime, size: e.size, uploaderLabel: labelFor(db, c, e.uploaderId, u, rel), uploadedAt: e.uploadedAt }));
+      return db.evidence
+        .filter((e) => e.caseId === c.id && (rel !== "reporter" || e.uploaderId === u.id))
+        .map((e) => ({
+          id: e.id,
+          caseId: e.caseId,
+          fileName: e.fileName,
+          mime: e.mime,
+          size: e.size,
+          uploaderLabel: labelFor(db, c, e.uploaderId, u, rel),
+          uploadedAt: e.uploadedAt,
+        }));
     },
 
     async uploadEvidence(caseId, files) {
       const db = await load();
       const u = me(db);
       const { c, rel } = getCaseFor(db, caseId, u);
-      need(permsFor(db, c, u, rel).uploadEvidence, 'Only the reporter and HR can attach evidence to an open case.');
-      need(files.length > 0, 'Choose at least one file.');
+      need(
+        permsFor(db, c, u, rel).uploadEvidence,
+        "Only the reporter and HR can attach evidence to an open case.",
+      );
+      need(files.length > 0, "Choose at least one file.");
       await validateFiles(files);
       await storeFiles(db, c, files, u);
       touch(c);
-      log(db, c, `${files.length} evidence file${files.length > 1 ? 's' : ''} attached`, u.id, 'reporter');
-      if (rel === 'reporter') notify(db, c.assignedHrId, c.id, 'New evidence', `${c.code}: the reporter attached ${files.length} file(s).`, 'statusChanges');
+      log(
+        db,
+        c,
+        `${files.length} evidence file${files.length > 1 ? "s" : ""} attached`,
+        u.id,
+        "reporter",
+      );
+      if (rel === "reporter")
+        notify(
+          db,
+          c.assignedHrId,
+          c.id,
+          "New evidence",
+          `${c.code}: the reporter attached ${files.length} file(s).`,
+          "statusChanges",
+        );
       commit(db);
     },
 
@@ -752,11 +1484,14 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
       const db = await load();
       const u = me(db); // signed-out users never get a link
       const e = db.evidence.find((x) => x.id === evidenceId);
-      need(e, 'File not found.');
+      need(e, "File not found.");
       const { c, rel } = getCaseFor(db, e!.caseId, u);
-      need(permsFor(db, c, u, rel).viewEvidence && (rel !== 'reporter' || e!.uploaderId === u.id), 'You do not have access to this file.');
+      need(
+        permsFor(db, c, u, rel).viewEvidence && (rel !== "reporter" || e!.uploaderId === u.id),
+        "You do not have access to this file.",
+      );
       const blob = await getBlob(e!.id);
-      need(blob, 'This file is no longer available on this device.');
+      need(blob, "This file is no longer available on this device.");
       return URL.createObjectURL(blob!);
     },
 
@@ -766,9 +1501,22 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
       const u = me(db);
       const { c, rel } = getCaseFor(db, caseId, u);
       const p = permsFor(db, c, u, rel);
-      need(ch === 'group' ? p.viewGroupChat : p.viewPrivateChat, 'You are not part of this conversation.');
-      return db.messages.filter((m) => m.caseId === c.id && m.channel === ch).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-        .map((m) => ({ id: m.id, caseId: m.caseId, channel: m.channel, body: m.body, createdAt: m.createdAt, mine: m.senderId === u.id, senderLabel: labelFor(db, c, m.senderId, u, rel) }));
+      need(
+        ch === "group" ? p.viewGroupChat : p.viewPrivateChat,
+        "You are not part of this conversation.",
+      );
+      return db.messages
+        .filter((m) => m.caseId === c.id && m.channel === ch)
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+        .map((m) => ({
+          id: m.id,
+          caseId: m.caseId,
+          channel: m.channel,
+          body: m.body,
+          createdAt: m.createdAt,
+          mine: m.senderId === u.id,
+          senderLabel: labelFor(db, c, m.senderId, u, rel),
+        }));
     },
 
     async sendMessage(caseId, ch, body) {
@@ -776,16 +1524,45 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
       const u = me(db);
       const { c, rel } = getCaseFor(db, caseId, u);
       const p = permsFor(db, c, u, rel);
-      need(c.status !== 'closed' && c.status !== 'rejected', 'This case is closed. The conversation is kept for the record.');
-      need(ch === 'group' ? p.postGroupChat : p.viewPrivateChat, 'You cannot post in this conversation.');
+      need(
+        c.status !== "closed" && c.status !== "rejected",
+        "This case is closed. The conversation is kept for the record.",
+      );
+      need(
+        ch === "group" ? p.postGroupChat : p.viewPrivateChat,
+        "You cannot post in this conversation.",
+      );
       const text = body.trim();
-      need(text.length > 0 && text.length <= 2000, 'Messages must be between 1 and 2,000 characters.');
-      db.messages.push({ id: uid('m'), caseId: c.id, channel: ch, senderId: u.id, body: text, createdAt: iso() });
-      const recipients = ch === 'private'
-        ? (rel === 'reporter' ? [c.assignedHrId] : [c.reporterId])
-        : [c.assignedHrId, ...c.participantIds];
-      [...new Set(recipients)].filter((r) => r && r !== u.id).forEach((r) =>
-        notify(db, r!, c.id, ch === 'private' ? 'New private message' : 'New message in case chat', `${c.code}: ${ch === 'private' && rel === 'reporter' ? 'the reporter' : rel === 'reporter' ? 'Confidential reporter' : u.name} sent a message.`, 'messages'));
+      need(
+        text.length > 0 && text.length <= 2000,
+        "Messages must be between 1 and 2,000 characters.",
+      );
+      db.messages.push({
+        id: uid("m"),
+        caseId: c.id,
+        channel: ch,
+        senderId: u.id,
+        body: text,
+        createdAt: iso(),
+      });
+      const recipients =
+        ch === "private"
+          ? rel === "reporter"
+            ? [c.assignedHrId]
+            : [c.reporterId]
+          : [c.assignedHrId, ...c.participantIds];
+      [...new Set(recipients)]
+        .filter((r) => r && r !== u.id)
+        .forEach((r) =>
+          notify(
+            db,
+            r!,
+            c.id,
+            ch === "private" ? "New private message" : "New message in case chat",
+            `${c.code}: ${ch === "private" && rel === "reporter" ? "the reporter" : rel === "reporter" ? "Confidential reporter" : u.name} sent a message.`,
+            "messages",
+          ),
+        );
       commit(db);
     },
 
@@ -793,105 +1570,230 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
     async listNotifications(): Promise<AppNotification[]> {
       const db = await load();
       const u = me(db);
-      return db.notifications.filter((n) => n.userId === u.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 100)
-        .map(({ id, caseId, title, body, createdAt, read }) => ({ id, caseId, title, body, createdAt, read }));
+      return db.notifications
+        .filter((n) => n.userId === u.id)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 100)
+        .map(({ id, caseId, title, body, createdAt, read }) => ({
+          id,
+          caseId,
+          title,
+          body,
+          createdAt,
+          read,
+        }));
     },
 
     async markNotificationsRead(id) {
       const db = await load();
       const u = me(db);
-      db.notifications.filter((n) => n.userId === u.id && (!id || n.id === id)).forEach((n) => (n.read = true));
+      db.notifications
+        .filter((n) => n.userId === u.id && (!id || n.id === id))
+        .forEach((n) => (n.read = true));
       commit(db);
     },
 
     async getDashboard(): Promise<DashboardCounts> {
       const db = await load();
       const u = me(db);
-      if (u.role === 'admin') {
+      if (u.role === "admin") {
         return {
           open: db.cases.filter((c) => OPEN.includes(c.status)).length,
-          awaitingExplanation: db.cases.filter((c) => c.status === 'nte_issued').length,
-          closed: db.cases.filter((c) => c.status === 'closed' || c.status === 'rejected').length,
+          awaitingExplanation: db.cases.filter((c) => c.status === "nte_issued").length,
+          closed: db.cases.filter((c) => c.status === "closed" || c.status === "rejected").length,
           needsAction: db.cases.filter((c) => !c.assignedHrId && OPEN.includes(c.status)).length,
           extra: [
-            { label: 'Active users', value: db.users.filter((x) => x.active).length },
-            { label: 'HR accounts', value: db.users.filter((x) => x.role === 'hr' && x.active).length },
-            { label: 'Pending invitations', value: db.invitations.filter((i) => !i.acceptedAt).length },
+            { label: "Active users", value: db.users.filter((x) => x.active).length },
+            {
+              label: "HR accounts",
+              value: db.users.filter((x) => x.role === "hr" && x.active).length,
+            },
+            {
+              label: "Pending invitations",
+              value: db.invitations.filter((i) => !i.acceptedAt).length,
+            },
           ],
         };
       }
       const vis = visibleCases(db, u);
       const mineAs = (r: Relation) => vis.filter((x) => x.rel === r);
-      const scope = u.role === 'employee' ? vis : vis.filter((x) => x.rel === 'hr' || x.rel === 'approver');
+      const scope =
+        u.role === "employee" ? vis : vis.filter((x) => x.rel === "hr" || x.rel === "approver");
       const base = {
         open: scope.filter((x) => OPEN.includes(x.c.status)).length,
-        awaitingExplanation: scope.filter((x) => x.c.status === 'nte_issued').length,
-        closed: scope.filter((x) => x.c.status === 'closed' || x.c.status === 'rejected').length,
+        awaitingExplanation: scope.filter((x) => x.c.status === "nte_issued").length,
+        closed: scope.filter((x) => x.c.status === "closed" || x.c.status === "rejected").length,
         needsAction: vis.filter((x) => needsAction(db, x.c, u, x.rel)).length,
       };
-      if (u.role === 'employee') return { ...base, extra: [{ label: 'My reports', value: mineAs('reporter').length }, { label: 'Notices to me', value: mineAs('accused').length }] };
-      if (u.role === 'hr') return { ...base, extra: [
-        { label: 'Assigned to me', value: vis.filter((x) => x.c.assignedHrId === u.id && OPEN.includes(x.c.status)).length },
-        { label: 'Overdue explanations', value: vis.filter((x) => x.c.status === 'nte_issued' && x.c.nteDueAt && now() > Date.parse(x.c.nteDueAt)).length },
-      ] };
-      return { ...base, extra: [
-        { label: 'Reports to approve', value: vis.filter((x) => x.c.approverId === u.id && x.c.status === 'pending_approval').length },
-        { label: 'NTE / NOD to approve', value: vis.filter((x) => x.c.approverId === u.id && (x.c.status === 'nte_review' || x.c.status === 'nod_review')).length },
-      ] };
+      if (u.role === "employee")
+        return {
+          ...base,
+          extra: [
+            { label: "My reports", value: mineAs("reporter").length },
+            { label: "Notices to me", value: mineAs("accused").length },
+          ],
+        };
+      if (u.role === "hr")
+        return {
+          ...base,
+          extra: [
+            {
+              label: "Assigned to me",
+              value: vis.filter((x) => x.c.assignedHrId === u.id && OPEN.includes(x.c.status))
+                .length,
+            },
+            {
+              label: "Overdue explanations",
+              value: vis.filter(
+                (x) =>
+                  x.c.status === "nte_issued" && x.c.nteDueAt && now() > Date.parse(x.c.nteDueAt),
+              ).length,
+            },
+          ],
+        };
+      return {
+        ...base,
+        extra: [
+          {
+            label: "Reports to approve",
+            value: vis.filter((x) => x.c.approverId === u.id && x.c.status === "pending_approval")
+              .length,
+          },
+          {
+            label: "NTE / NOD to approve",
+            value: vis.filter(
+              (x) =>
+                x.c.approverId === u.id &&
+                (x.c.status === "nte_review" || x.c.status === "nod_review"),
+            ).length,
+          },
+        ],
+      };
     },
 
     async getRecentActivity(): Promise<LogEntry[]> {
       const db = await load();
       const u = me(db);
       const vis = new Map(visibleCases(db, u).map((x) => [x.c.id, x]));
-      return db.logs.filter((l) => vis.has(l.caseId) && audienceOk(l.audience, vis.get(l.caseId)!.rel))
-        .sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8)
-        .map((l) => { const { c, rel } = vis.get(l.caseId)!; return { id: l.id, caseId: c.id, caseCode: c.code, at: l.at, action: l.action, actorLabel: labelFor(db, c, l.actorId, u, rel) }; });
+      return db.logs
+        .filter((l) => vis.has(l.caseId) && audienceOk(l.audience, vis.get(l.caseId)!.rel))
+        .sort((a, b) => b.at.localeCompare(a.at))
+        .slice(0, 200)
+        .map((l) => {
+          const { c, rel } = vis.get(l.caseId)!;
+          return {
+            id: l.id,
+            caseId: c.id,
+            caseCode: c.code,
+            at: l.at,
+            action: l.action,
+            actorLabel: labelFor(db, c, l.actorId, u, rel),
+          };
+        });
     },
 
     async getStats({ from, to, categoryId }): Promise<Stats> {
       const db = await load();
       const u = me(db);
-      need(u.role !== 'employee', 'Statistics are available to HR, approvers and the System Admin.');
-      const cs = db.cases.filter((c) => (!from || c.createdAt.slice(0, 10) >= from) && (!to || c.createdAt.slice(0, 10) <= to) && (!categoryId || c.categoryId === categoryId));
+      need(
+        u.role !== "employee",
+        "Statistics are available to HR, approvers and the System Admin.",
+      );
+      const cs = db.cases.filter(
+        (c) =>
+          (!from || c.createdAt.slice(0, 10) >= from) &&
+          (!to || c.createdAt.slice(0, 10) <= to) &&
+          (!categoryId || c.categoryId === categoryId),
+      );
       const count = (keyFn: (c: CaseRec) => string) => {
         const m = new Map<string, number>();
         cs.forEach((c) => m.set(keyFn(c), (m.get(keyFn(c)) ?? 0) + 1));
         return [...m].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
       };
       const months = new Map<string, number>();
-      for (let i = 5; i >= 0; i--) { const d = new Date(now()); d.setDate(1); d.setMonth(d.getMonth() - i); months.set(d.toISOString().slice(0, 7), 0); }
-      cs.forEach((c) => { const k = c.createdAt.slice(0, 7); if (months.has(k)) months.set(k, months.get(k)! + 1); });
-      const closed = cs.filter((c) => c.status === 'closed' && c.closedAt);
+      for (let i = 5; i >= 0; i--) {
+        const d = new Date(now());
+        d.setDate(1);
+        d.setMonth(d.getMonth() - i);
+        months.set(d.toISOString().slice(0, 7), 0);
+      }
+      cs.forEach((c) => {
+        const k = c.createdAt.slice(0, 7);
+        if (months.has(k)) months.set(k, months.get(k)! + 1);
+      });
+      const closed = cs.filter((c) => c.status === "closed" && c.closedAt);
       return {
         total: cs.length,
         byStatus: count((c) => STATUS_LABEL[c.status]),
         byCategory: count((c) => caseCategory(db, c)),
         byDepartment: count((c) => caseDept(db, c)),
-        byMonth: [...months].map(([k, value]) => ({ label: new Date(k + '-01T00:00:00').toLocaleDateString('en-PH', { month: 'short' }), value })),
-        avgDaysToClose: closed.length ? Math.round(closed.reduce((s, c) => s + (Date.parse(c.closedAt!) - Date.parse(c.createdAt)) / 86400_000, 0) / closed.length) : null,
+        byMonth: [...months].map(([k, value]) => ({
+          label: new Date(k + "-01T00:00:00").toLocaleDateString("en-PH", { month: "short" }),
+          value,
+        })),
+        avgDaysToClose: closed.length
+          ? Math.round(
+              closed.reduce(
+                (s, c) => s + (Date.parse(c.closedAt!) - Date.parse(c.createdAt)) / 86400_000,
+                0,
+              ) / closed.length,
+            )
+          : null,
       };
     },
 
     async exportCsv(f) {
       const db = await load();
       const u = me(db);
-      need(u.role === 'hr' || u.role === 'admin', 'Only HR and the System Admin can export case data.');
-      const source = u.role === 'admin' ? db.cases.map((c) => ({ c, rel: 'approver' as Relation })) : visibleCases(db, u).filter((x) => x.rel === 'hr');
+      need(
+        u.role === "hr" || u.role === "admin",
+        "Only HR and the System Admin can export case data.",
+      );
+      const source =
+        u.role === "admin"
+          ? db.cases.map((c) => ({ c, rel: "approver" as Relation }))
+          : visibleCases(db, u).filter((x) => x.rel === "hr");
       const ids = new Set((await api.listCases(f)).map((s) => s.id));
-      const rows = source.filter((x) => u.role === 'admin' || ids.has(x.c.id));
-      const head = ['Case code', 'Status', 'Category', 'Subcategory', 'Severity', 'Department', 'Location', 'Incident date', 'Filed', 'Last update', 'Approver no.', ...(u.role === 'hr' ? ['Reported person', 'Assigned HR'] : [])];
-      const esc = (v: string) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-      const lines = rows.map(({ c }) => [
-        c.code, STATUS_LABEL[c.status], caseCategory(db, c), caseSub(c), c.severity, caseDept(db, c),
-        db.ref.locations.find((l) => l.id === c.locationId)?.name ?? '', c.incidentDateFrom, c.createdAt.slice(0, 10), c.updatedAt.slice(0, 10),
-        String(userById(db, c.approverId)?.approverNumber ?? ''),
-        ...(u.role === 'hr' ? [userById(db, c.accusedId)?.name ?? '', userById(db, c.assignedHrId)?.name ?? ''] : []),
-      ].map(esc).join(','));
+      const rows = source.filter((x) => u.role === "admin" || ids.has(x.c.id));
+      const head = [
+        "Case code",
+        "Status",
+        "Category",
+        "Subcategory",
+        "Severity",
+        "Department",
+        "Location",
+        "Incident date",
+        "Filed",
+        "Last update",
+        "Approver no.",
+        ...(u.role === "hr" ? ["Reported person", "Assigned HR"] : []),
+      ];
+      const esc = (v: string) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const lines = rows.map(({ c }) =>
+        [
+          c.code,
+          STATUS_LABEL[c.status],
+          caseCategory(db, c),
+          caseSub(c),
+          c.severity,
+          caseDept(db, c),
+          db.ref.locations.find((l) => l.id === c.locationId)?.name ?? "",
+          c.incidentDateFrom,
+          c.createdAt.slice(0, 10),
+          c.updatedAt.slice(0, 10),
+          String(userById(db, c.approverId)?.approverNumber ?? ""),
+          ...(u.role === "hr"
+            ? [userById(db, c.accusedId)?.name ?? "", userById(db, c.assignedHrId)?.name ?? ""]
+            : []),
+        ]
+          .map(esc)
+          .join(","),
+      );
       audit(db, u.id, `Exported ${rows.length} case(s) to CSV`);
       commit(db);
       // Reporter identity is never exported, for any role.
-      return [head.map(esc).join(','), ...lines].join('\n');
+      return [head.map(esc).join(","), ...lines].join("\n");
     },
 
     async assist(caseId, prompt): Promise<AssistReply> {
@@ -899,11 +1801,20 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
       const u = me(db);
       const { c, rel } = getCaseFor(db, caseId, u);
       const p = permsFor(db, c, u, rel);
-      need(p.useAssistant, 'Hear Assist is available to HR, approvers and employees replying to a notice.');
+      need(
+        p.useAssistant,
+        "Hear Assist is available to HR, approvers and employees replying to a notice.",
+      );
       const v = view(db, c, u, rel); // the assistant only sees what this user may see
-      const msgs = p.viewPrivateChat ? (await api.listMessages(caseId, 'private')) : [];
-      const group = p.viewGroupChat ? (await api.listMessages(caseId, 'group')) : [];
-      return assistReply(v, [...msgs, ...group], prompt, { name: u.name, position: u.position }, now());
+      const msgs = p.viewPrivateChat ? await api.listMessages(caseId, "private") : [];
+      const group = p.viewGroupChat ? await api.listMessages(caseId, "group") : [];
+      return assistReply(
+        v,
+        [...msgs, ...group],
+        prompt,
+        { name: u.name, position: u.position },
+        now(),
+      );
     },
 
     subscribe(cb) {
@@ -916,30 +1827,68 @@ export function createLocalApi(opts: { store?: KV; sessionStore?: KV; now?: () =
         if (lastRev !== -1 && rev !== lastRev) cb();
         lastRev = rev;
       }, 2500);
-      return () => { listeners.delete(cb); clearInterval(poll); };
+      return () => {
+        listeners.delete(cb);
+        clearInterval(poll);
+      };
     },
   };
 
-  async function newUser(db: DB, p: { name: string; email: string; role: Role; departmentId: string | null; position: string }, password: string) {
-    const prefix = { admin: 'ADM', hr: 'HR', employee: 'EMP', approver: 'APR' }[p.role];
+  async function newUser(
+    db: DB,
+    p: { name: string; email: string; role: Role; departmentId: string | null; position: string },
+    password: string,
+  ) {
+    const prefix = { admin: "ADM", hr: "HR", employee: "EMP", approver: "APR" }[p.role];
     const n = db.users.filter((u) => u.role === p.role).length + 1;
-    let code = `${prefix}-${String(n).padStart(4, '0')}`;
-    while (db.users.some((u) => u.userCode === code)) code = `${prefix}-${String(Number(code.split('-')[1]) + 1).padStart(4, '0')}`;
-    const approverNumber = p.role === 'approver' ? Math.max(0, ...db.users.map((u) => u.approverNumber ?? 0)) + 1 : null;
-    const u: UserRec = { id: uid('u'), userCode: code, ...p, approverNumber, active: true, createdAt: iso(), passwordHash: await hashPassword(p.email, password), signature: null, notificationPrefs: defaultPrefs(), resetToken: null };
+    let code = `${prefix}-${String(n).padStart(4, "0")}`;
+    while (db.users.some((u) => u.userCode === code))
+      code = `${prefix}-${String(Number(code.split("-")[1]) + 1).padStart(4, "0")}`;
+    const approverNumber =
+      p.role === "approver" ? Math.max(0, ...db.users.map((u) => u.approverNumber ?? 0)) + 1 : null;
+    const u: UserRec = {
+      id: uid("u"),
+      userCode: code,
+      ...p,
+      approverNumber,
+      active: true,
+      createdAt: iso(),
+      passwordHash: await hashPassword(p.email, password),
+      signature: null,
+      notificationPrefs: defaultPrefs(),
+      resetToken: null,
+    };
     db.users.push(u);
     return u;
   }
 
-  function toInvitation(db: DB, i: DB['invitations'][number]): Invitation {
-    return { id: i.id, email: i.email, name: i.name, role: i.role, token: i.token, invitedByLabel: userById(db, i.invitedById)?.name ?? '—', createdAt: i.createdAt, acceptedAt: i.acceptedAt };
+  function toInvitation(db: DB, i: DB["invitations"][number]): Invitation {
+    return {
+      id: i.id,
+      email: i.email,
+      name: i.name,
+      role: i.role,
+      token: i.token,
+      invitedByLabel: userById(db, i.invitedById)?.name ?? "—",
+      createdAt: i.createdAt,
+      acceptedAt: i.acceptedAt,
+    };
   }
 
   return api;
 }
 
-const clean = (xs: string[]) => [...new Set(xs.map((s) => s.trim()).filter((s) => s && s.toLowerCase() !== 'other'))];
-const kindLabel = (k: RefKind) => ({ categories: 'category', departments: 'department', locations: 'location', sources: 'source of knowledge', positions: 'position' })[k];
+const clean = (xs: string[]) => [
+  ...new Set(xs.map((s) => s.trim()).filter((s) => s && s.toLowerCase() !== "other")),
+];
+const kindLabel = (k: RefKind) =>
+  ({
+    categories: "category",
+    departments: "department",
+    locations: "location",
+    sources: "source of knowledge",
+    positions: "position",
+  })[k];
 
 export function resetLocalData() {
   localStorage.removeItem(DB_KEY);

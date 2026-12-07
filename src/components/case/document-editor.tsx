@@ -1,7 +1,17 @@
 import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { CircleAlert, Eye, PenLine, Printer, Save, Send } from "lucide-react";
+import { CheckCircle2, CircleAlert, Eye, PenLine, Printer, Save, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { DocumentSheet } from "@/components/case/document-sheet";
 import { useRun } from "@/components/case/use-run";
@@ -56,6 +66,15 @@ export function DocumentEditor({
     [c, kind, me, initialFields],
   );
   const [fields, setFields] = useState<Record<string, string>>(initial);
+  // What was last saved, to tell whether closing would lose changes.
+  const [baseline, setBaseline] = useState(() => JSON.stringify(initial));
+  const dirty = JSON.stringify(fields) !== baseline;
+  const [askClose, setAskClose] = useState(false);
+  const [savedAt, setSavedAt] = useState<Date | null>(null);
+  const requestOpenChange = (o: boolean) => {
+    if (!o && dirty) setAskClose(true);
+    else onOpenChange(o);
+  };
   const [sign, setSign] = useState(me.hasSignature);
   const [pane, setPane] = useState<"edit" | "preview">("edit");
   const [tried, setTried] = useState(false);
@@ -91,12 +110,17 @@ export function DocumentEditor({
           : `${label} sent to the approver.`
         : "Draft saved.",
     );
+    if (ok) {
+      setBaseline(JSON.stringify(fields));
+      setSavedAt(new Date());
+    }
     if (ok && submit) onOpenChange(false);
+    return ok;
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="app-ui flex h-dvh max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:h-[96dvh] sm:max-w-[min(97vw,1400px)] sm:rounded-2xl">
+    <Dialog open={open} onOpenChange={requestOpenChange}>
+      <DialogContent className="app-ui flex h-dvh max-h-none w-full max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:h-[96dvh] sm:w-[calc(100%-2rem)] sm:max-w-[min(97vw,1400px)] sm:rounded-2xl">
         <div className="no-print flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-card px-4 py-3 pr-12">
           <div className="mr-auto min-w-0">
             <DialogTitle className="truncate text-base font-semibold">
@@ -270,10 +294,28 @@ export function DocumentEditor({
         </div>
 
         <div className="no-print flex shrink-0 flex-wrap items-center gap-2 border-t border-border bg-card px-4 py-3">
-          {tried && missing.length > 0 && (
+          {tried && missing.length > 0 ? (
             <p className="mr-auto flex items-center gap-1.5 text-xs font-medium text-destructive">
               <CircleAlert className="h-3.5 w-3.5" />
               {missing.length} required field{missing.length > 1 ? "s" : ""} left
+            </p>
+          ) : (
+            <p
+              className="mr-auto flex items-center gap-1.5 text-xs text-muted-foreground"
+              aria-live="polite"
+            >
+              {dirty ? (
+                <>
+                  <span className="size-2 rounded-full bg-warn" aria-hidden />
+                  Unsaved changes
+                </>
+              ) : savedAt ? (
+                <>
+                  <CheckCircle2 className="h-3.5 w-3.5 text-success" />
+                  Draft saved{" "}
+                  {savedAt.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
+                </>
+              ) : null}
             </p>
           )}
           <div className="ml-auto flex flex-wrap gap-2">
@@ -304,6 +346,38 @@ export function DocumentEditor({
           </div>
         </div>
       </DialogContent>
+      <AlertDialog open={askClose} onOpenChange={setAskClose}>
+        <AlertDialogContent className="app-ui max-w-md rounded-2xl">
+          <AlertDialogHeader className="text-left">
+            <AlertDialogTitle className="text-base">Close without saving?</AlertDialogTitle>
+            <AlertDialogDescription>
+              You have changes to this {isExplanation ? "explanation" : label} that are not saved
+              yet.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="gap-2 sm:gap-0">
+            <AlertDialogCancel className="rounded-xl">Keep editing</AlertDialogCancel>
+            <Button
+              variant="secondary"
+              className="rounded-xl text-destructive hover:text-destructive"
+              onClick={() => {
+                setAskClose(false);
+                onOpenChange(false);
+              }}
+            >
+              Discard changes
+            </Button>
+            <AlertDialogAction
+              className="rounded-xl"
+              onClick={async () => {
+                if (await save(false)) onOpenChange(false);
+              }}
+            >
+              Save draft and close
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Dialog>
   );
 }

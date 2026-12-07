@@ -5,13 +5,13 @@
  * so screens never talk to storage directly.
  */
 
-export type Role = 'admin' | 'hr' | 'employee' | 'approver';
+export type Role = "admin" | "hr" | "employee" | "approver";
 
 export const ROLE_LABEL: Record<Role, string> = {
-  admin: 'System Admin',
-  hr: 'HR',
-  employee: 'Employee',
-  approver: 'Approver',
+  admin: "System Admin",
+  hr: "HR",
+  employee: "Employee",
+  approver: "Approver",
 };
 
 export interface Profile {
@@ -56,7 +56,7 @@ export interface Session {
 }
 
 // ---------- Reference data ----------
-export type RefKind = 'categories' | 'departments' | 'locations' | 'sources' | 'positions';
+export type RefKind = "categories" | "departments" | "locations" | "sources" | "positions";
 
 export interface RefItem {
   id: string;
@@ -76,24 +76,24 @@ export interface ReferenceData {
 
 // ---------- Cases ----------
 export type CaseStatus =
-  | 'pending_approval'
-  | 'rejected'
-  | 'investigation'
-  | 'nte_review'
-  | 'nte_issued'
-  | 'explanation_received'
-  | 'nod_review'
-  | 'closed';
+  | "pending_approval"
+  | "rejected"
+  | "investigation"
+  | "nte_review"
+  | "nte_issued"
+  | "explanation_received"
+  | "nod_review"
+  | "closed";
 
 export const STATUS_LABEL: Record<CaseStatus, string> = {
-  pending_approval: 'Awaiting approver',
-  rejected: 'Report rejected',
-  investigation: 'Under investigation',
-  nte_review: 'NTE awaiting approval',
-  nte_issued: 'Awaiting explanation',
-  explanation_received: 'Explanation under review',
-  nod_review: 'NOD awaiting approval',
-  closed: 'Closed',
+  pending_approval: "Awaiting approver",
+  rejected: "Report rejected",
+  investigation: "Under investigation",
+  nte_review: "NTE awaiting approval",
+  nte_issued: "Awaiting explanation",
+  explanation_received: "Explanation under review",
+  nod_review: "NOD awaiting approval",
+  closed: "Closed",
 };
 
 /** Index into the due-process track: Report → Review → Investigation → NTE → Explanation → NOD → Closed */
@@ -108,13 +108,36 @@ export const STATUS_STAGE: Record<CaseStatus, number> = {
   closed: 6,
 };
 
-export const TRACK_STEPS = ['Report filed', 'Approver review', 'Investigation', 'NTE', 'Explanation', 'NOD', 'Closed'];
+export const TRACK_STEPS = [
+  "Report filed",
+  "Approver review",
+  "Investigation",
+  "NTE",
+  "Explanation",
+  "NOD",
+  "Closed",
+];
 
-export type Severity = 'low' | 'medium' | 'high' | 'critical';
+export type Severity = "low" | "medium" | "high" | "critical";
+
+export const CASE_PERSON_ROLE_LABEL = {
+  witness: "Witness",
+  affected: "Affected Person",
+  co_respondent: "Co-respondent (also took part)",
+  other: "Other",
+} as const;
+
+export interface CasePerson {
+  employeeId: string | null;
+  name: string;
+  role: keyof typeof CASE_PERSON_ROLE_LABEL;
+  roleOther: string;
+}
 
 export interface ReportInput {
   accusedId: string;
   involvedIds: string[];
+  people?: CasePerson[];
   categoryId: string; // 'other' allowed
   categoryOther?: string;
   subcategory: string; // 'Other' allowed
@@ -134,9 +157,9 @@ export const DESCRIPTION_MIN = 50;
 export const DESCRIPTION_MAX = 3000;
 export const NTE_DEADLINE_DAYS = 5;
 export const MAX_EVIDENCE_BYTES = 50 * 1024 * 1024;
-export const EVIDENCE_TYPES = ['image/', 'video/', 'application/pdf', 'audio/'];
+export const EVIDENCE_TYPES = ["image/", "video/", "application/pdf", "audio/"];
 
-export type Relation = 'reporter' | 'accused' | 'hr' | 'approver' | 'participant';
+export type Relation = "reporter" | "accused" | "hr" | "approver" | "participant";
 
 export interface CasePermissions {
   viewReporter: boolean;
@@ -177,6 +200,7 @@ export interface CaseView extends CaseSummary {
   reporter: PersonRef | null;
   accused: PersonRef;
   involved: PersonRef[];
+  people: CasePerson[];
   approver: PersonRef;
   assignedHr: PersonRef | null;
   description: string | null; // the accused sees the allegations through the NTE, not the raw report
@@ -192,13 +216,13 @@ export interface CaseView extends CaseSummary {
   version: number;
 }
 
-export type DocKind = 'nte' | 'explanation' | 'nod';
+export type DocKind = "nte" | "explanation" | "nod";
 export const DOC_LABEL: Record<DocKind, string> = {
-  nte: 'Notice to Explain',
-  explanation: 'Written Explanation',
-  nod: 'Notice of Decision',
+  nte: "Notice to Explain",
+  explanation: "Written Explanation",
+  nod: "Notice of Decision",
 };
-export type DocStatus = 'draft' | 'pending_approval' | 'approved' | 'rejected' | 'submitted';
+export type DocStatus = "draft" | "pending_approval" | "approved" | "rejected" | "submitted";
 
 export interface DocSignature {
   name: string;
@@ -216,7 +240,13 @@ export interface CaseDocument {
   authorLabel: string;
   createdAt: string;
   signature: DocSignature | null;
-  approval: { byLabel: string; at: string; decision: 'approved' | 'rejected'; remarks: string; signature: DocSignature | null } | null;
+  approval: {
+    byLabel: string;
+    at: string;
+    decision: "approved" | "rejected";
+    remarks: string;
+    signature: DocSignature | null;
+  } | null;
   aiAssisted: boolean;
 }
 
@@ -230,7 +260,7 @@ export interface Evidence {
   uploadedAt: string;
 }
 
-export type Channel = 'group' | 'private';
+export type Channel = "group" | "private";
 export interface Message {
   id: string;
   caseId: string;
@@ -287,18 +317,18 @@ export interface Stats {
 
 export interface CaseFilters {
   q?: string;
-  status?: CaseStatus | 'open' | 'all';
+  status?: CaseStatus | "open" | "all";
   categoryId?: string;
   departmentId?: string;
-  relation?: Relation | 'all';
-  sort?: 'newest' | 'oldest' | 'updated' | 'severity';
+  relation?: Relation | "all";
+  sort?: "newest" | "oldest" | "updated" | "severity";
 }
 
 export interface AccountQuery {
   q?: string;
-  role?: Role | 'all';
-  status?: 'active' | 'inactive' | 'all';
-  sort?: 'name' | 'newest' | 'role';
+  role?: Role | "all";
+  status?: "active" | "inactive" | "all";
+  sort?: "name" | "newest" | "role";
   page?: number;
   pageSize?: number;
 }
@@ -331,23 +361,43 @@ export interface HearApi {
   // auth
   getSession(): Promise<Session | null>;
   signIn(email: string, password: string): Promise<Session>;
-  signUp(input: { name: string; email: string; password: string; inviteToken?: string }): Promise<Session>;
+  signUp(input: {
+    name: string;
+    email: string;
+    password: string;
+    inviteToken?: string;
+  }): Promise<Session>;
   signOut(): Promise<void>;
   getInvitation(token: string): Promise<Invitation | null>;
   requestPasswordReset(email: string): Promise<{ resetToken: string | null }>;
   resetPassword(token: string, password: string): Promise<void>;
   changePassword(current: string, next: string): Promise<void>;
-  updateProfile(patch: Partial<Pick<Profile, 'name' | 'position' | 'departmentId' | 'notificationPrefs'>>): Promise<Profile>;
+  updateProfile(
+    patch: Partial<Pick<Profile, "name" | "position" | "departmentId" | "notificationPrefs">>,
+  ): Promise<Profile>;
   saveSignature(dataUrl: string | null): Promise<void>;
 
   // people & accounts
   listPeople(): Promise<PersonRef[]>;
   listApprovers(): Promise<PersonRef[]>;
   listAccounts(q: AccountQuery): Promise<{ rows: Profile[]; total: number }>;
-  inviteUser(input: { name: string; email: string; role: Role; departmentId: string | null }): Promise<Invitation>;
+  inviteUser(input: {
+    name: string;
+    email: string;
+    role: Role;
+    departmentId: string | null;
+  }): Promise<Invitation>;
   listInvitations(): Promise<Invitation[]>;
-  createApprover(input: { name: string; email: string; departmentId: string | null; position: string }): Promise<{ profile: Profile; tempPassword: string }>;
-  updateAccount(id: string, patch: Partial<Pick<Profile, 'name' | 'position' | 'departmentId' | 'active'>>): Promise<Profile>;
+  createApprover(input: {
+    name: string;
+    email: string;
+    departmentId: string | null;
+    position: string;
+  }): Promise<{ profile: Profile; tempPassword: string }>;
+  updateAccount(
+    id: string,
+    patch: Partial<Pick<Profile, "name" | "position" | "departmentId" | "active">>,
+  ): Promise<Profile>;
 
   // reference data
   getReferenceData(includeInactive?: boolean): Promise<ReferenceData>;
@@ -356,12 +406,20 @@ export interface HearApi {
   listAudit(): Promise<AuditEntry[]>;
 
   // cases
-  submitReport(input: ReportInput, files: File[]): Promise<{ id: string; code: string; trackingToken: string }>;
+  submitReport(
+    input: ReportInput,
+    files: File[],
+  ): Promise<{ id: string; code: string; trackingToken: string }>;
   listCases(f: CaseFilters): Promise<CaseSummary[]>;
   getCase(id: string): Promise<CaseView>;
   trackPublic(code: string, token: string): Promise<PublicTrack>;
   decideReport(caseId: string, approve: boolean, remarks: string): Promise<void>;
-  saveDocument(caseId: string, kind: DocKind, fields: Record<string, string>, opts: { submit: boolean; signature?: boolean; aiAssisted?: boolean }): Promise<CaseDocument>;
+  saveDocument(
+    caseId: string,
+    kind: DocKind,
+    fields: Record<string, string>,
+    opts: { submit: boolean; signature?: boolean; aiAssisted?: boolean },
+  ): Promise<CaseDocument>;
   decideDocument(docId: string, approve: boolean, remarks: string, sign: boolean): Promise<void>;
   proceedWithoutExplanation(caseId: string): Promise<void>;
   addParticipant(caseId: string, userId: string): Promise<void>;
