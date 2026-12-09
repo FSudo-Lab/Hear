@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { Eraser, PenLine, Redo2, Save, ShieldCheck, Trash2, Undo2 } from "lucide-react";
+import { Eraser, PenLine, Redo2, Save, ShieldCheck, Trash2, Undo2, Upload } from "lucide-react";
 import { PageHeader, Panel, roleTitle } from "@/components/app-shell";
 import { useCardView } from "@/components/card-view";
 import { ConfirmButton } from "@/components/confirm";
@@ -14,6 +14,7 @@ import { useRun } from "@/components/case/use-run";
 import { Field, PasswordInput, TextInput, inputClass } from "@/components/form-bits";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { getApi, useHear, useSession } from "@/lib/hear";
 import type { NotificationPrefs } from "@/lib/types";
@@ -120,15 +121,31 @@ function Profile() {
   );
 }
 
+const MAX_SIGNATURE_BYTES = 2 * 1024 * 1024;
+const SIGNATURE_UPLOAD_ERROR = "Please upload a PNG or JPG image under 2 MB.";
+
+function isAllowedSignatureFile(file: File): boolean {
+  const validType =
+    file.type === "image/png" ||
+    file.type === "image/jpeg" ||
+    (!file.type && /\.(png|jpe?g)$/i.test(file.name));
+  return validType && file.size > 0 && file.size <= MAX_SIGNATURE_BYTES;
+}
+
 function Signature() {
   const { session } = useSession();
   const saved = session!.signature;
   const pad = useRef<SignaturePadHandle>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [{ empty, canUndo, canRedo }, setPadState] = useState<SignaturePadState>({
     empty: true,
     canUndo: false,
     canRedo: false,
   });
+  const [mode, setMode] = useState<"draw" | "upload">("draw");
+  const [uploadedUrl, setUploadedUrl] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
   const [agree, setAgree] = useState(false);
   const [editing, setEditing] = useState(!saved);
   const { run, busy } = useRun();
@@ -136,13 +153,47 @@ function Signature() {
     setEditing(!saved);
   }, [saved]);
 
+  const hasPending = mode === "draw" ? !empty : Boolean(uploadedUrl);
+
+  function clearUpload() {
+    setUploadedUrl(null);
+    setUploadError(null);
+    if (fileInput.current) fileInput.current.value = "";
+  }
+
+  function handleFile(file: File | undefined | null) {
+    if (!file) return;
+    if (!isAllowedSignatureFile(file)) {
+      setUploadError(SIGNATURE_UPLOAD_ERROR);
+      if (fileInput.current) fileInput.current.value = "";
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === "string" ? reader.result : null;
+      if (
+        !result ||
+        (!result.startsWith("data:image/png;base64,") &&
+          !result.startsWith("data:image/jpeg;base64,"))
+      ) {
+        setUploadError(SIGNATURE_UPLOAD_ERROR);
+        return;
+      }
+      setUploadError(null);
+      setUploadedUrl(result);
+    };
+    reader.onerror = () => setUploadError(SIGNATURE_UPLOAD_ERROR);
+    reader.readAsDataURL(file);
+  }
+
   async function save() {
-    const url = pad.current?.toDataUrl();
+    const url = mode === "draw" ? pad.current?.toDataUrl() : uploadedUrl;
     if (!url || !agree) return;
     if (
       await run(() => getApi().saveSignature(url), "eSignature saved. You can now sign notices.")
     ) {
       setAgree(false);
+      clearUpload();
       setEditing(false);
     }
   }
@@ -187,33 +238,143 @@ function Signature() {
           </div>
         ) : (
           <div className="mt-4 space-y-3">
-            <SignaturePad ref={pad} onChange={setPadState} />
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-muted-foreground">
-              <span>Draw inside the box with a mouse, finger or stylus.</span>
-              <div className="flex items-center gap-3">
-                <PadAction
-                  icon={Undo2}
-                  label="Undo"
-                  title="Undo last stroke (Ctrl+Z)"
-                  disabled={!canUndo}
-                  onClick={() => pad.current?.undo()}
+            <Tabs
+              value={mode}
+              onValueChange={(v) => {
+                setMode(v as "draw" | "upload");
+                setUploadError(null);
+              }}
+            >
+              <TabsList>
+                <TabsTrigger value="draw">
+                  <PenLine className="mr-1.5 h-3.5 w-3.5" />
+                  Draw
+                </TabsTrigger>
+                <TabsTrigger value="upload">
+                  <Upload className="mr-1.5 h-3.5 w-3.5" />
+                  Upload
+                </TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="draw" className="mt-3 space-y-3">
+                <SignaturePad ref={pad} onChange={setPadState} />
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-muted-foreground">
+                  <span>Draw inside the box with a mouse, finger or stylus.</span>
+                  <div className="flex items-center gap-3">
+                    <PadAction
+                      icon={Undo2}
+                      label="Undo"
+                      title="Undo last stroke (Ctrl+Z)"
+                      disabled={!canUndo}
+                      onClick={() => pad.current?.undo()}
+                    />
+                    <PadAction
+                      icon={Redo2}
+                      label="Redo"
+                      title="Redo stroke (Ctrl+Y)"
+                      disabled={!canRedo}
+                      onClick={() => pad.current?.redo()}
+                    />
+                    <PadAction
+                      icon={Eraser}
+                      label="Clear"
+                      title="Clear the whole signature"
+                      disabled={empty}
+                      onClick={() => pad.current?.clear()}
+                    />
+                  </div>
+                </div>
+              </TabsContent>
+
+              <TabsContent value="upload" className="mt-3 space-y-3">
+                <input
+                  ref={fileInput}
+                  type="file"
+                  accept="image/png,image/jpeg,.png,.jpg,.jpeg"
+                  hidden
+                  onChange={(e) => {
+                    handleFile(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
                 />
-                <PadAction
-                  icon={Redo2}
-                  label="Redo"
-                  title="Redo stroke (Ctrl+Y)"
-                  disabled={!canRedo}
-                  onClick={() => pad.current?.redo()}
-                />
-                <PadAction
-                  icon={Eraser}
-                  label="Clear"
-                  title="Clear the whole signature"
-                  disabled={empty}
-                  onClick={() => pad.current?.clear()}
-                />
-              </div>
-            </div>
+                {!uploadedUrl ? (
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragging(true);
+                    }}
+                    onDragLeave={() => setDragging(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setDragging(false);
+                      handleFile(e.dataTransfer.files?.[0]);
+                    }}
+                    className={cn(
+                      "flex h-40 w-full flex-col items-center justify-center rounded-xl border-2 border-dashed bg-white px-4 text-center transition-colors",
+                      dragging ? "border-primary bg-accent/40" : "border-input",
+                    )}
+                  >
+                    <Upload className="h-5 w-5 text-primary" />
+                    <p className="mt-1.5 text-sm font-medium">Drag a PNG or JPG image here, or</p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="mt-2 rounded-xl"
+                      onClick={() => fileInput.current?.click()}
+                    >
+                      Choose image
+                    </Button>
+                    <p className="mt-1.5 text-xs text-muted-foreground">
+                      Max 2 MB · Transparent or white background recommended
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex h-40 items-center justify-center rounded-xl border border-border bg-white p-3">
+                      <img
+                        src={uploadedUrl}
+                        alt="Uploaded signature preview"
+                        className="max-h-32 max-w-full object-contain"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-muted-foreground">
+                      <span>
+                        A transparent or white background is recommended so your signature looks
+                        clean on documents.
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          className="rounded-xl"
+                          onClick={() => fileInput.current?.click()}
+                        >
+                          <Upload className="h-3.5 w-3.5" />
+                          Replace
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="rounded-xl text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          onClick={clearUpload}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Remove
+                        </Button>
+                      </div>
+                    </div>
+                  </>
+                )}
+                {uploadError && (
+                  <p role="alert" className="text-xs font-medium text-destructive">
+                    {uploadError}
+                  </p>
+                )}
+              </TabsContent>
+            </Tabs>
             <label className="flex items-start gap-2 rounded-xl bg-accent/50 p-3 text-sm">
               <input
                 type="checkbox"
@@ -230,19 +391,27 @@ function Signature() {
             <div className="flex flex-wrap gap-2">
               <Button
                 className="rounded-xl"
-                disabled={busy || empty || !agree}
+                disabled={busy || !hasPending || !agree}
                 onClick={() => void save()}
               >
                 <ShieldCheck className="h-4 w-4" />
                 Save eSignature
               </Button>
               {saved && (
-                <Button variant="ghost" className="rounded-xl" onClick={() => setEditing(false)}>
+                <Button
+                  variant="ghost"
+                  className="rounded-xl"
+                  onClick={() => {
+                    setAgree(false);
+                    clearUpload();
+                    setEditing(false);
+                  }}
+                >
                   Cancel
                 </Button>
               )}
             </div>
-            {!agree && !empty && (
+            {!agree && hasPending && (
               <p className="text-xs text-muted-foreground">Tick “I agree” to save.</p>
             )}
           </div>
