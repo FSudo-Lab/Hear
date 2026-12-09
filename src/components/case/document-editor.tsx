@@ -289,7 +289,13 @@ export function DocumentEditor({
               "lg:block",
             )}
           >
-            <DocumentSheet kind={kind} fields={fields} signature={signature} approval={null} />
+            <DocumentSheet
+              kind={kind}
+              fields={fields}
+              signature={signature}
+              approval={null}
+              caseView={c}
+            />
           </div>
         </div>
 

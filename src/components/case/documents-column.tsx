@@ -208,6 +208,7 @@ export function DocumentsColumn({ c }: { c: CaseView }) {
                   fields={doc.fields}
                   signature={doc.signature}
                   approval={doc.approval}
+                  caseView={c}
                 />
               </PrintFrame>
             </button>
@@ -240,6 +241,7 @@ export function DocumentsColumn({ c }: { c: CaseView }) {
                   fields={doc.fields}
                   signature={doc.signature}
                   approval={doc.approval}
+                  caseView={c}
                 />
               </PrintFrame>
             )}
