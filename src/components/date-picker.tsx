@@ -24,30 +24,25 @@ export function DatePicker({
 }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const closedByScroll = useRef(false);
   useEffect(() => {
     if (!open || !triggerRef.current) return;
 
     const trigger = triggerRef.current;
     const scrollContainer = trigger.closest("#app-main");
-    const origin = trigger.getBoundingClientRect().top;
-    const onScroll = (event: Event) => {
-      const target = event.target;
-      if (target instanceof Element && target.closest("[data-radix-popper-content-wrapper]"))
-        return;
-      if (Math.abs(trigger.getBoundingClientRect().top - origin) > 12) setOpen(false);
-    };
+    const label = trigger.labels?.[0] ?? trigger;
     const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry && !entry.isIntersecting) setOpen(false);
+      (entries) => {
+        if (entries.some((entry) => !entry.isIntersecting)) {
+          closedByScroll.current = true;
+          setOpen(false);
+        }
       },
       { root: scrollContainer },
     );
+    observer.observe(label);
     observer.observe(trigger);
-    document.addEventListener("scroll", onScroll, true);
-    return () => {
-      observer.disconnect();
-      document.removeEventListener("scroll", onScroll, true);
-    };
+    return () => observer.disconnect();
   }, [open]);
   const selected = value ? parseISO(value) : undefined;
   const today = format(new Date(), "yyyy-MM-dd");
@@ -78,6 +73,15 @@ export function DatePicker({
       </PopoverTrigger>
       <PopoverContent
         align="start"
+        collisionBoundary={triggerRef.current?.closest("#app-main") ?? null}
+        hideWhenDetached
+        onCloseAutoFocus={(event) => {
+          if (closedByScroll.current) {
+            event.preventDefault();
+            triggerRef.current?.focus({ preventScroll: true });
+            closedByScroll.current = false;
+          }
+        }}
         className="w-auto overflow-auto p-0 max-h-[var(--radix-popover-content-available-height)]"
       >
         <Calendar
