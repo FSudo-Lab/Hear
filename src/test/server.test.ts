@@ -193,11 +193,13 @@ describe("confidentiality", () => {
     expect(list.find((c) => c.id === "c2")).toBeUndefined();
     await expect(ethan.getCase("c2")).rejects.toThrow(/do not have access/);
   });
-  it("the accused sees the reporter identity but not the raw report or evidence", async () => {
+  it("by default (Hidden), the accused sees Confidential reporter and not the reporter identity, raw report or evidence", async () => {
     const leo = await as("leo@demo.com"); // accused in c1 (NTE issued)
     const c = await leo.getCase("c1");
-    expect(c.reporter).toEqual({ id: "u_ethan", name: "Ethan Cruz" });
+    expect(c.reporter).toBeNull();
+    expect(c.reporterNameVisibility).toBe("hidden");
     expect(c.description).toBeNull();
+    expect(JSON.stringify(c)).not.toContain("Ethan");
     expect(await leo.listEvidence("c1")).toEqual([]);
     await expect(leo.listMessages("c1", "private")).rejects.toThrow();
   });
@@ -277,11 +279,12 @@ describe("full workflow", () => {
     const v2 = (await paula.getCase("c2")).documents.find((d) => d.status === "pending_approval")!;
     expect(v2.version).toBe(2);
     await paula.decideDocument(v2.id, true, "", false);
-    // accused now sees the approved NTE only
+    // accused now sees the approved NTE only; c2 was filed while Hidden
     const asAccused = await ethan.getCase("c2");
     expect(asAccused.relation).toBe("accused");
     expect(asAccused.documents.map((d) => d.version)).toEqual([2]);
-    expect(asAccused.reporter).toEqual({ id: "u_mia", name: "Mia Santos" });
+    expect(asAccused.reporter).toBeNull();
+    expect(asAccused.reporterNameVisibility).toBe("hidden");
     await ethan.saveDocument(
       "c2",
       "explanation",
@@ -318,16 +321,132 @@ describe("full workflow", () => {
 });
 
 describe("chat privacy", () => {
-  it("group chat shows the reporter's name to all chat viewers", async () => {
+  it("group chat shows Confidential reporter to the accused on Hidden cases and full name to HR", async () => {
     const hr = await as("hr@demo.com");
     await hr.addParticipant("c1", "u_ethan");
     const ethan = await as("ethan@demo.com");
     await ethan.sendMessage("c1", "group", "Hello from the reporter");
     const leo = await as("leo@demo.com");
+    const leoCase = await leo.getCase("c1");
+    expect(leoCase.participants.map((p) => p.name)).toContain("Confidential reporter");
+    expect(leoCase.participants.map((p) => p.name)).not.toContain("Ethan Cruz");
     const msgs = await leo.listMessages("c1", "group");
     const last = msgs[msgs.length - 1];
-    expect(last!.senderLabel).toBe("Ethan Cruz");
+    expect(last!.senderLabel).toBe("Confidential reporter");
     expect((await hr.listMessages("c1", "group")).at(-1)!.senderLabel).toBe("Ethan Cruz");
+  });
+});
+
+describe("reporter visibility setting (H-018)", () => {
+  it("defaults new companies to Hidden", async () => {
+    const emp = await as("ethan@demo.com");
+    expect(await emp.getCompanySettings()).toEqual({ reporterNameVisibility: "hidden" });
+  });
+
+  it("allows only HR and System Admin (Owner) to change the setting and records activity history", async () => {
+    const emp = await as("ethan@demo.com");
+    await expect(
+      emp.updateCompanySettings({ reporterNameVisibility: "shown" }),
+    ).rejects.toThrow(/Only HR or the System Admin/);
+
+    const approver = await as("approver@demo.com");
+    await expect(
+      approver.updateCompanySettings({ reporterNameVisibility: "shown" }),
+    ).rejects.toThrow(/Only HR or the System Admin/);
+
+    const hr = await as("hr@demo.com");
+    expect(await hr.updateCompanySettings({ reporterNameVisibility: "shown" })).toEqual({
+      reporterNameVisibility: "shown",
+    });
+
+    clock += 60_000;
+    const admin = await as("admin@demo.com");
+    expect(await admin.updateCompanySettings({ reporterNameVisibility: "hidden" })).toEqual({
+      reporterNameVisibility: "hidden",
+    });
+
+    const hrLog = await hr.listActivityLog("all");
+    const hrChange = hrLog.find((e) =>
+      e.action.includes('Changed "Reporter name visible to reported employee" from Hidden to Shown'),
+    );
+    const adminChange = hrLog.find((e) =>
+      e.action.includes('Changed "Reporter name visible to reported employee" from Shown to Hidden'),
+    );
+    expect(hrChange).toBeDefined();
+    expect(hrChange!.actorLabel).toBe("You");
+    expect(hrChange!.at).toBeTruthy();
+    expect(adminChange).toBeDefined();
+    expect(adminChange!.actorLabel).toBe("Alex Admin");
+    expect(adminChange!.at).toBeTruthy();
+
+    const auditLog = await admin.listAudit();
+    expect(
+      auditLog.some((a) =>
+        a.action.includes('Changed "Reporter name visible to reported employee" from Hidden to Shown'),
+      ),
+    ).toBe(true);
+    expect(
+      auditLog.some((a) =>
+        a.action.includes('Changed "Reporter name visible to reported employee" from Shown to Hidden'),
+      ),
+    ).toBe(true);
+  });
+
+  it("snapshots visibility onto new cases and does not change existing cases", async () => {
+    const hr = await as("hr@demo.com");
+    const paula = await as("approver@demo.com");
+    const mia = await as("mia@demo.com");
+    const leo = await as("leo@demo.com");
+
+    // Case filed while Hidden
+    const hiddenCase = await mia.submitReport(report({ accusedId: "u_leo" }), []);
+
+    // Switch setting to Shown
+    await hr.updateCompanySettings({ reporterNameVisibility: "shown" });
+
+    // Existing cases (c1 and hiddenCase) stay Hidden
+    expect((await leo.getCase("c1")).reporter).toBeNull();
+    expect((await leo.getCase("c1")).reporterNameVisibility).toBe("hidden");
+
+    // New case filed while Shown
+    const shownCase = await mia.submitReport(report({ accusedId: "u_leo" }), []);
+
+    // Switch back to Hidden; shownCase must keep Shown
+    await hr.updateCompanySettings({ reporterNameVisibility: "hidden" });
+
+    for (const id of [hiddenCase.id, shownCase.id]) {
+      await paula.decideReport(id, true, "Proceed.");
+      await hr.saveDocument(
+        id,
+        "nte",
+        {
+          to: "Leo Garcia",
+          subject: "NTE",
+          allegations: "Allegations.",
+          policy: "Section 1",
+          instructions: "Reply in 5 days.",
+        },
+        { submit: true },
+      );
+      const doc = (await paula.getCase(id)).documents.find((d) => d.status === "pending_approval")!;
+      await paula.decideDocument(doc.id, true, "", false);
+    }
+
+    const accusedHidden = await leo.getCase(hiddenCase.id);
+    expect(accusedHidden.reporter).toBeNull();
+    expect(accusedHidden.reporterNameVisibility).toBe("hidden");
+
+    const accusedShown = await leo.getCase(shownCase.id);
+    expect(accusedShown.reporter).toEqual({ id: "u_mia", name: "Mia Santos" });
+    expect(accusedShown.reporterNameVisibility).toBe("shown");
+
+    // Other roles are unaffected and always see the reporter's name
+    expect((await hr.getCase(hiddenCase.id)).reporter).toEqual({ id: "u_mia", name: "Mia Santos" });
+    expect((await paula.getCase(hiddenCase.id)).reporter).toEqual({ id: "u_mia", name: "Mia Santos" });
+    expect((await mia.getCase(hiddenCase.id)).reporter).toEqual({ id: "u_mia", name: "Mia Santos" });
+    await hr.addParticipant(hiddenCase.id, "u_ramon");
+    const ramon = await as("hr2@demo.com");
+    expect((await ramon.getCase(hiddenCase.id)).reporter).toEqual({ id: "u_mia", name: "Mia Santos" });
   });
 });
 

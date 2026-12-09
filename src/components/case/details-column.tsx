@@ -101,10 +101,10 @@ function Details({ c }: { c: CaseView }) {
           ) : (
             <span
               className="inline-flex items-center gap-1"
-              title="The reporter is visible to everyone who can access this case."
+              title="The reporter's identity is kept confidential from the reported employee."
             >
               <ShieldCheck className="h-3.5 w-3.5 text-primary" />
-              Confidential
+              Confidential reporter
             </span>
           )}
         </Info>

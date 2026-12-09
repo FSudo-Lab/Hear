@@ -24,6 +24,7 @@ import type {
   CaseSummary,
   CaseView,
   Channel,
+  CompanySettings,
   DashboardCounts,
   DocKind,
   Evidence,
@@ -38,6 +39,7 @@ import type {
   RefKind,
   Relation,
   ReportInput,
+  ReporterNameVisibility,
   Role,
   Session,
   Stats,
@@ -254,6 +256,11 @@ export function createLocalApi(
       ? c.departmentOther || "Other"
       : (depName(db, c.departmentId) ?? "Unknown");
   const noticeIssued = (c: CaseRec) => STATUS_STAGE[c.status] >= 4 && c.status !== "rejected";
+  const companyReporterVisibility = (db: DB): ReporterNameVisibility =>
+    db.settings?.reporterNameVisibility ?? "hidden";
+  const caseReporterVisibility = (c: CaseRec): ReporterNameVisibility =>
+    c.reporterNameVisibility ?? "hidden";
+  const visibilityLabel = (v: ReporterNameVisibility) => (v === "shown" ? "Shown" : "Hidden");
 
   /** The single access rule. null = no access at all. Conflicted staff fall through to their personal relation only. */
   function relationOf(c: CaseRec, u: UserRec): Relation | null {
@@ -276,7 +283,7 @@ export function createLocalApi(
     const mineToApprove = rel === "approver" && c.approverId === u.id;
     const pastDue = !!c.nteDueAt && now() > Date.parse(c.nteDueAt);
     return {
-      viewReporter: true,
+      viewReporter: rel !== "accused" || caseReporterVisibility(c) === "shown",
       viewEvidence: rel === "hr" || rel === "approver" || rel === "reporter",
       uploadEvidence: (rel === "reporter" || rel === "hr") && !closed,
       viewPrivateChat: rel === "reporter" || rel === "hr",
@@ -311,9 +318,13 @@ export function createLocalApi(
     c: CaseRec,
     actorId: string | null,
     viewer: UserRec,
+    rel?: Relation,
   ): string {
     if (!actorId) return "Hear";
     if (actorId === viewer.id) return "You";
+    if (rel === "accused" && actorId === c.reporterId && caseReporterVisibility(c) === "hidden") {
+      return "Confidential reporter";
+    }
     const a = userById(db, actorId);
     return a ? a.name : "Former user";
   }
@@ -366,13 +377,13 @@ export function createLocalApi(
       version: d.version,
       status: d.status,
       fields,
-      authorLabel: labelFor(db, c, d.authorId, u),
+      authorLabel: labelFor(db, c, d.authorId, u, rel),
       createdAt: d.createdAt,
       signature: d.signature,
       aiAssisted: d.aiAssisted,
       approval: d.approval
         ? {
-            byLabel: labelFor(db, c, d.approval.byId, u),
+            byLabel: labelFor(db, c, d.approval.byId, u, rel),
             at: d.approval.at,
             decision: d.approval.decision,
             remarks: d.approval.remarks,
@@ -387,9 +398,11 @@ export function createLocalApi(
     const staffOrReporter = rel === "hr" || rel === "approver" || rel === "reporter";
     const ref = (id: string) => toRef(db, userById(db, id)!);
     const reporter = ref(c.reporterId);
+    const visibility = caseReporterVisibility(c);
     return {
       ...summary(db, c, u, rel),
       reporter: p.viewReporter ? { id: reporter.id, name: reporter.name } : null,
+      reporterNameVisibility: visibility,
       accused: ref(c.accusedId),
       involved: staffOrReporter ? c.involvedIds.map(ref) : [],
       people: staffOrReporter
@@ -411,6 +424,15 @@ export function createLocalApi(
       resolutionSummary: rel === "accused" || rel === "participant" ? null : c.resolutionSummary,
       participants: c.participantIds.map((id) => {
         const participant = ref(id);
+        if (id === c.reporterId && rel === "accused" && visibility === "hidden") {
+          return {
+            ...participant,
+            name: "Confidential reporter",
+            userCode: "—",
+            department: null,
+            position: "",
+          };
+        }
         return id === c.reporterId && rel !== "hr" && id !== u.id
           ? { ...participant, userCode: "—", department: null, position: "" }
           : participant;
@@ -429,7 +451,7 @@ export function createLocalApi(
           caseCode: c.code,
           at: l.at,
           action: l.action,
-          actorLabel: labelFor(db, c, l.actorId, u),
+          actorLabel: labelFor(db, c, l.actorId, u, rel),
         })),
       version: c.version,
     };
@@ -774,6 +796,38 @@ export function createLocalApi(
       return toProfile(t!);
     },
 
+    // ----- company settings -----
+    async getCompanySettings(): Promise<CompanySettings> {
+      const db = await load();
+      me(db);
+      return { reporterNameVisibility: companyReporterVisibility(db) };
+    },
+
+    async updateCompanySettings(patch): Promise<CompanySettings> {
+      const db = await load();
+      const u = me(db);
+      need(
+        u.role === "hr" || u.role === "admin",
+        "Only HR or the System Admin can change company settings.",
+      );
+      const prev = companyReporterVisibility(db);
+      const next = patch.reporterNameVisibility ?? prev;
+      need(next === "hidden" || next === "shown", "Choose Hidden or Shown.");
+      db.settings = {
+        ...(db.settings ?? { reporterNameVisibility: prev }),
+        reporterNameVisibility: next,
+      };
+      if (next !== prev) {
+        audit(
+          db,
+          u.id,
+          `Changed "Reporter name visible to reported employee" from ${visibilityLabel(prev)} to ${visibilityLabel(next)}`,
+        );
+        commit(db);
+      }
+      return { reporterNameVisibility: next };
+    },
+
     // ----- reference data -----
     async getReferenceData(includeInactive = false): Promise<ReferenceData> {
       const db = await load();
@@ -1001,6 +1055,7 @@ export function createLocalApi(
         createdAt: iso(),
         updatedAt: iso(),
         closedAt: null,
+        reporterNameVisibility: companyReporterVisibility(db),
         version: 1,
       };
       db.cases.push(c);
@@ -1478,7 +1533,7 @@ export function createLocalApi(
           fileName: e.fileName,
           mime: e.mime,
           size: e.size,
-          uploaderLabel: labelFor(db, c, e.uploaderId, u),
+          uploaderLabel: labelFor(db, c, e.uploaderId, u, rel),
           uploadedAt: e.uploadedAt,
         }));
     },
@@ -1549,7 +1604,7 @@ export function createLocalApi(
           body: m.body,
           createdAt: m.createdAt,
           mine: m.senderId === u.id,
-          senderLabel: labelFor(db, c, m.senderId, u),
+          senderLabel: labelFor(db, c, m.senderId, u, rel),
         }));
     },
 
@@ -1587,16 +1642,20 @@ export function createLocalApi(
           : [c.assignedHrId, ...c.participantIds];
       [...new Set(recipients)]
         .filter((r) => r && r !== u.id)
-        .forEach((r) =>
+        .forEach((r) => {
+          const senderName =
+            u.id === c.reporterId && r === c.accusedId && caseReporterVisibility(c) === "hidden"
+              ? "Confidential reporter"
+              : u.name;
           notify(
             db,
             r!,
             c.id,
             ch === "private" ? "New private message" : "New message in case chat",
-            `${c.code}: ${u.name} sent a message.`,
+            `${c.code}: ${senderName} sent a message.`,
             "messages",
-          ),
-        );
+          );
+        });
       recordActivity(
         db,
         u.id,
@@ -1730,7 +1789,7 @@ export function createLocalApi(
             caseCode: c.code,
             at: l.at,
             action: l.action,
-            actorLabel: labelFor(db, c, l.actorId, u),
+            actorLabel: labelFor(db, c, l.actorId, u, rel),
           };
         });
     },

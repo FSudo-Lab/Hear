@@ -52,6 +52,12 @@ export interface PersonRef {
 
 export type ReporterRef = Pick<PersonRef, "id" | "name">;
 
+export type ReporterNameVisibility = "hidden" | "shown";
+
+export interface CompanySettings {
+  reporterNameVisibility: ReporterNameVisibility;
+}
+
 export interface Session {
   user: Profile;
   signature: string | null; // data URL of the saved eSignature, only for the owner
@@ -200,6 +206,8 @@ export interface CaseSummary {
 export interface CaseView extends CaseSummary {
   /** Null when the reporter identity is unavailable to this case viewer. */
   reporter: ReporterRef | null;
+  /** Visibility of the reporter's name to the reported employee, snapshotted at filing. */
+  reporterNameVisibility: ReporterNameVisibility;
   accused: PersonRef;
   involved: PersonRef[];
   people: CasePerson[];
@@ -413,6 +421,10 @@ export interface HearApi {
     id: string,
     patch: Partial<Pick<Profile, "name" | "position" | "departmentId" | "active">>,
   ): Promise<Profile>;
+
+  // company settings
+  getCompanySettings(): Promise<CompanySettings>;
+  updateCompanySettings(patch: Partial<CompanySettings>): Promise<CompanySettings>;
 
   // reference data
   getReferenceData(includeInactive?: boolean): Promise<ReferenceData>;
