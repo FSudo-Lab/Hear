@@ -59,7 +59,11 @@ function OptionsPage() {
         title="Report options"
         description="Turned-off items disappear from forms but stay on old cases, so nothing is ever deleted."
       />
-      <div role="tablist" className="no-scrollbar -mx-4 flex gap-1 overflow-x-auto px-4">
+      <div
+        data-tour-feature="options"
+        role="tablist"
+        className="no-scrollbar -mx-4 flex gap-1 overflow-x-auto px-4"
+      >
         {KINDS.map((k) => (
           <Button
             key={k.kind}

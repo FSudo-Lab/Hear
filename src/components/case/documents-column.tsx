@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   CheckCircle2,
   FileText,
@@ -9,6 +9,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ConfirmButton } from "@/components/confirm";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { DocumentSheet } from "@/components/case/document-sheet";
 import { DocumentEditor } from "@/components/case/document-editor";
@@ -24,6 +25,56 @@ import {
   type DocKind,
   type DocStatus,
 } from "@/lib/types";
+
+/** The notice is laid out at paper width, then scaled so a phone still shows the print page. */
+const PAPER_WIDTH = 820;
+
+function PrintFrame({ children }: { children: ReactNode }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const page = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState({ scale: 1, height: 0 });
+
+  useLayoutEffect(() => {
+    const frameEl = frame.current;
+    const pageEl = page.current;
+    if (!frameEl || !pageEl) return;
+    const measure = () => {
+      const width = frameEl.clientWidth;
+      const scale = width > 0 ? Math.min(1, width / PAPER_WIDTH) : 1;
+      const height = pageEl.offsetHeight * scale;
+      setBox((prev) =>
+        prev.scale === scale && prev.height === height ? prev : { scale, height },
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(frameEl);
+    observer.observe(pageEl);
+    return () => observer.disconnect();
+  }, []);
+
+  const fitted = Math.min(PAPER_WIDTH, PAPER_WIDTH * box.scale);
+  return (
+    <div ref={frame} className="print-frame w-full">
+      <div
+        className="print-frame-clip relative mx-auto overflow-hidden"
+        style={{ width: fitted || undefined, height: box.height || undefined }}
+      >
+        <div
+          ref={page}
+          className="print-page absolute left-0 top-0"
+          style={{
+            width: PAPER_WIDTH,
+            transform: `scale(${box.scale})`,
+            transformOrigin: "top left",
+          }}
+        >
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 const DOC_STATUS: Record<DocStatus, { label: string; tone: string }> = {
   draft: { label: "Draft", tone: "bg-muted text-muted-foreground" },
@@ -78,7 +129,7 @@ export function DocumentsColumn({ c }: { c: CaseView }) {
               onChange={(e) => setSelectedId(e.target.value)}
               className={cn(
                 inputClass,
-                "hear-select h-9 w-auto max-w-[240px] py-0 text-xs font-medium",
+                "hear-select h-11 w-full min-w-0 max-w-full py-0 text-xs font-medium sm:h-9 sm:w-auto sm:max-w-[240px]",
               )}
             >
               {docs.map((d) => (
@@ -151,12 +202,14 @@ export function DocumentsColumn({ c }: { c: CaseView }) {
               className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               aria-label="Open the document full size"
             >
-              <DocumentSheet
-                kind={doc.kind}
-                fields={doc.fields}
-                signature={doc.signature}
-                approval={doc.approval}
-              />
+              <PrintFrame>
+                <DocumentSheet
+                  kind={doc.kind}
+                  fields={doc.fields}
+                  signature={doc.signature}
+                  approval={doc.approval}
+                />
+              </PrintFrame>
             </button>
           </div>
           {p.decideDocument && doc.status === "pending_approval" && <DecidePanel doc={doc} />}
@@ -164,7 +217,7 @@ export function DocumentsColumn({ c }: { c: CaseView }) {
       )}
 
       <Dialog open={expanded && !!doc} onOpenChange={setExpanded}>
-        <DialogContent className="flex h-[96dvh] max-w-[min(96vw,960px)] flex-col gap-0 overflow-hidden p-0">
+        <DialogContent className="flex h-[96dvh] w-[min(96vw,960px)] max-w-[min(96vw,960px)] flex-col gap-0 overflow-hidden p-0">
           <div className="no-print flex shrink-0 items-center gap-2 border-b border-border px-4 py-3 pr-12">
             <DialogTitle className="mr-auto text-base font-semibold">
               {doc ? `${DOC_LABEL[doc.kind]} v${doc.version}` : "Document"}
@@ -181,12 +234,14 @@ export function DocumentsColumn({ c }: { c: CaseView }) {
           </div>
           <div className="print-area flex-1 overflow-y-auto bg-muted p-3 sm:p-8">
             {doc && (
-              <DocumentSheet
-                kind={doc.kind}
-                fields={doc.fields}
-                signature={doc.signature}
-                approval={doc.approval}
-              />
+              <PrintFrame>
+                <DocumentSheet
+                  kind={doc.kind}
+                  fields={doc.fields}
+                  signature={doc.signature}
+                  approval={doc.approval}
+                />
+              </PrintFrame>
             )}
           </div>
         </DialogContent>
@@ -250,11 +305,26 @@ function DecidePanel({ doc }: { doc: CaseDocument }) {
         {hasSig ? "Sign with my saved eSignature" : "Save an eSignature in Settings to sign"}
       </label>
       <div className="flex flex-wrap gap-2">
-        <Button
+        <ConfirmButton
           disabled={busy}
           className="rounded-xl"
-          onClick={() =>
-            void run(
+          title={`Approve and issue this ${label}?`}
+          summary={
+            doc.kind === "nod"
+              ? "The decision is issued to the employee and the case is closed."
+              : "The notice is issued to the employee and their explanation period starts."
+          }
+          details={[
+            { label: "Document", value: `${label} v${doc.version}` },
+            {
+              label: "Signature",
+              value: sign && hasSig ? "Signed with your eSignature" : "Not signed",
+            },
+            ...(remarks.trim() ? [{ label: "Remarks", value: remarks.trim() }] : []),
+          ]}
+          confirmLabel="Yes, approve and issue"
+          onConfirm={() =>
+            run(
               () => getApi().decideDocument(doc.id, true, remarks, sign && hasSig),
               `${label} approved and issued.`,
             )
@@ -262,13 +332,18 @@ function DecidePanel({ doc }: { doc: CaseDocument }) {
         >
           <CheckCircle2 className="h-4 w-4" />
           Approve and issue
-        </Button>
-        <Button
+        </ConfirmButton>
+        <ConfirmButton
           disabled={busy}
           variant="secondary"
           className="rounded-xl"
-          onClick={() =>
-            void run(
+          tone="danger"
+          title={`Return this ${label} to HR?`}
+          summary="HR will revise it and send it back for your approval."
+          details={[{ label: "Remarks", value: remarks.trim() || "None written yet" }]}
+          confirmLabel="Yes, return it"
+          onConfirm={() =>
+            run(
               () => getApi().decideDocument(doc.id, false, remarks, false),
               `${label} returned to HR.`,
             )
@@ -276,7 +351,7 @@ function DecidePanel({ doc }: { doc: CaseDocument }) {
         >
           <XCircle className="h-4 w-4" />
           Return for revision
-        </Button>
+        </ConfirmButton>
       </div>
     </div>
   );

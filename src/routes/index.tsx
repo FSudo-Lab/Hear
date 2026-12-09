@@ -34,7 +34,7 @@ const steps = [
   {
     icon: Search,
     title: "Follow it",
-    copy: "Get a case code and a tracking key. Check the status any time, no sign-in needed.",
+    copy: "Get a case code and follow every step of your case from your account.",
   },
   {
     icon: Scale,
@@ -57,18 +57,18 @@ function Landing() {
             className="absolute inset-0 -z-20 h-full w-full object-cover object-right"
           />
           <div className="hero-wash absolute inset-0 -z-10" />
-          <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 md:px-10 md:py-24">
-            <div className="max-w-xl">
+          <div className="w-full px-4 py-14 sm:px-6 md:py-24 lg:px-8 xl:py-28">
+            <div className="hero-in max-w-xl 2xl:max-w-2xl">
               <p className="inline-flex items-center gap-2 rounded-full bg-card/80 px-3 py-1 text-xs font-semibold text-primary ring-1 ring-border">
                 <ShieldCheck className="size-3.5" />
                 Confidential, not anonymous
               </p>
-              <h1 className="mt-6 text-5xl font-extrabold leading-[1.02] text-foreground sm:text-6xl md:text-7xl">
+              <h1 className="mt-6 text-5xl font-extrabold leading-[1.02] text-foreground sm:text-6xl md:text-7xl 2xl:text-8xl">
                 Your voice matters.
                 <br />
                 <span className="text-primary">Let it be heard.</span>
               </h1>
-              <p className="mt-6 max-w-md text-base leading-7 text-muted-foreground md:text-lg">
+              <p className="mt-6 max-w-md text-base leading-7 text-muted-foreground md:text-lg 2xl:max-w-lg 2xl:text-xl 2xl:leading-8">
                 Raise a workplace concern safely. Only HR sees who filed it, and every case follows
                 a clear, fair process to the end.
               </p>
@@ -83,9 +83,9 @@ function Landing() {
                   asChild
                   size="lg"
                   variant="outline"
-                  className="h-12 bg-card/90 px-6 text-base"
+                  className="h-12 bg-card/90 px-6 text-base sm:hidden"
                 >
-                  <Link to="/track">Track a case</Link>
+                  <Link to="/signup">Create account</Link>
                 </Button>
               </div>
             </div>
@@ -93,9 +93,9 @@ function Landing() {
         </section>
 
         <section className="border-y border-border bg-card">
-          <div className="mx-auto grid max-w-7xl gap-8 px-4 py-12 sm:px-6 md:grid-cols-3 md:px-10">
+          <div className="grid w-full gap-8 px-4 py-12 sm:px-6 md:grid-cols-3 lg:px-8 xl:gap-16">
             {steps.map(({ icon: Icon, title, copy }, i) => (
-              <div key={title} className="flex gap-4">
+              <div key={title} className="step-card flex gap-4">
                 <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary">
                   <Icon className="size-5" />
                 </span>
@@ -109,7 +109,7 @@ function Landing() {
           </div>
         </section>
 
-        <section className="mx-auto max-w-7xl px-4 py-12 sm:px-6 md:px-10">
+        <section className="w-full px-4 py-12 sm:px-6 lg:px-8">
           <h2 className="text-2xl font-extrabold">The due process every case follows</h2>
           <ol className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
             {[
@@ -121,7 +121,7 @@ function Landing() {
               "NOD",
               "Closed",
             ].map((s, i) => (
-              <li key={s} className="rounded-xl border border-border bg-card p-3">
+              <li key={s} className="process-step rounded-xl border border-border bg-card p-3">
                 <span className="flex size-7 items-center justify-center rounded-full bg-secondary text-xs font-bold text-primary">
                   {i + 1}
                 </span>
@@ -132,7 +132,7 @@ function Landing() {
         </section>
       </main>
       <footer className="border-t border-border bg-card">
-        <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6 md:px-10">
+        <div className="flex w-full flex-col gap-3 px-4 py-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
           <HearLogo className="h-6" />
           <span>Demo workspace: data stays in this browser. Not for real reports.</span>
         </div>

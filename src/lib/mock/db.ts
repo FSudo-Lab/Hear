@@ -1,4 +1,15 @@
-import type { Category, DocKind, DocStatus, NotificationPrefs, RefItem, Role, Severity, CaseStatus, Channel } from '../types';
+import type {
+  Category,
+  CasePerson,
+  DocKind,
+  DocStatus,
+  NotificationPrefs,
+  RefItem,
+  Role,
+  Severity,
+  CaseStatus,
+  Channel,
+} from "../types";
 
 export interface UserRec {
   id: string;
@@ -24,6 +35,7 @@ export interface CaseRec {
   reporterId: string;
   accusedId: string;
   involvedIds: string[];
+  people?: CasePerson[];
   categoryId: string;
   categoryOther: string;
   subcategory: string;
@@ -59,12 +71,18 @@ export interface DocRec {
   authorId: string;
   createdAt: string;
   signature: { name: string; image: string; signedAt: string } | null;
-  approval: { byId: string; at: string; decision: 'approved' | 'rejected'; remarks: string; signature: { name: string; image: string; signedAt: string } | null } | null;
+  approval: {
+    byId: string;
+    at: string;
+    decision: "approved" | "rejected";
+    remarks: string;
+    signature: { name: string; image: string; signedAt: string } | null;
+  } | null;
   aiAssisted: boolean;
 }
 
 /** Who may read a log line, on top of being able to open the case at all. */
-export type Audience = 'all' | 'staff' | 'reporter' | 'accused';
+export type Audience = "all" | "staff" | "reporter" | "accused";
 
 export interface LogRec {
   id: string;
@@ -77,11 +95,58 @@ export interface LogRec {
   publicLabel?: string;
 }
 
-export interface MsgRec { id: string; caseId: string; channel: Channel; senderId: string; body: string; createdAt: string }
-export interface EvidenceRec { id: string; caseId: string; fileName: string; mime: string; size: number; uploaderId: string; uploadedAt: string }
-export interface NotifRec { id: string; userId: string; caseId: string | null; title: string; body: string; createdAt: string; read: boolean }
-export interface InviteRec { id: string; email: string; name: string; role: Role; departmentId: string | null; token: string; invitedById: string; createdAt: string; acceptedAt: string | null }
-export interface AuditRec { id: string; at: string; actorId: string; action: string }
+export interface MsgRec {
+  id: string;
+  caseId: string;
+  channel: Channel;
+  senderId: string;
+  body: string;
+  createdAt: string;
+}
+export interface EvidenceRec {
+  id: string;
+  caseId: string;
+  fileName: string;
+  mime: string;
+  size: number;
+  uploaderId: string;
+  uploadedAt: string;
+}
+export interface NotifRec {
+  id: string;
+  userId: string;
+  caseId: string | null;
+  title: string;
+  body: string;
+  createdAt: string;
+  read: boolean;
+}
+export interface InviteRec {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+  departmentId: string | null;
+  token: string;
+  invitedById: string;
+  createdAt: string;
+  acceptedAt: string | null;
+}
+export interface AuditRec {
+  id: string;
+  at: string;
+  actorId: string;
+  action: string;
+}
+
+export interface ActivityRec {
+  id: string;
+  at: string;
+  actorId: string | null;
+  action: string;
+  caseId?: string | null;
+  audience?: Audience;
+}
 
 export interface DB {
   schema: 1;
@@ -95,131 +160,398 @@ export interface DB {
   notifications: NotifRec[];
   invitations: InviteRec[];
   audit: AuditRec[];
-  ref: { categories: Category[]; departments: RefItem[]; locations: RefItem[]; sources: RefItem[]; positions: RefItem[] };
+  activities?: ActivityRec[];
+  ref: {
+    categories: Category[];
+    departments: RefItem[];
+    locations: RefItem[];
+    sources: RefItem[];
+    positions: RefItem[];
+  };
 }
 
-export const DEMO_PASSWORD = 'hear1234';
+export const DEMO_PASSWORD = "hear1234";
 
-export const defaultPrefs = (): NotificationPrefs => ({ newReports: true, statusChanges: true, approvals: true, messages: true, email: false });
+export const defaultPrefs = (): NotificationPrefs => ({
+  newReports: true,
+  statusChanges: true,
+  approvals: true,
+  messages: true,
+  email: false,
+});
 
-const ref = (prefix: string, names: string[]): RefItem[] => names.map((name, i) => ({ id: `${prefix}${i + 1}`, name, active: true }));
+const ref = (prefix: string, names: string[]): RefItem[] =>
+  names.map((name, i) => ({ id: `${prefix}${i + 1}`, name, active: true }));
 
-export function seedRef(): DB['ref'] {
+export function seedRef(): DB["ref"] {
   const cats: [string, string[]][] = [
-    ['Fraud', ['Expense claims', 'Payroll', 'Procurement', 'Asset misuse']],
-    ['Harassment', ['Verbal', 'Sexual', 'Bullying', 'Discrimination']],
-    ['Safety violation', ['Unsafe conditions', 'Faulty equipment', 'Ignored protocol']],
-    ['Conflict of interest', ['Undisclosed relationship', 'Vendor interest', 'Gifts and favors']],
-    ['Misconduct', ['Attendance', 'Insubordination', 'Confidentiality breach', 'Substance use']],
-    ['Data privacy', ['Data leak', 'Unauthorized access']],
+    ["Fraud", ["Expense claims", "Payroll", "Procurement", "Asset misuse"]],
+    ["Harassment", ["Verbal", "Sexual", "Bullying", "Discrimination"]],
+    ["Safety violation", ["Unsafe conditions", "Faulty equipment", "Ignored protocol"]],
+    ["Conflict of interest", ["Undisclosed relationship", "Vendor interest", "Gifts and favors"]],
+    ["Misconduct", ["Attendance", "Insubordination", "Confidentiality breach", "Substance use"]],
+    ["Data privacy", ["Data leak", "Unauthorized access"]],
   ];
   return {
-    categories: cats.map(([name, subcategories], i) => ({ id: `cat${i + 1}`, name, subcategories, active: true })),
-    departments: ref('dep', ['Sales', 'Finance', 'Operations', 'Human Resources', 'IT', 'Legal', 'Compliance', 'Marketing']),
-    locations: ref('loc', ['Head office, Makati', 'Ortigas branch', 'Cebu branch', 'Davao branch', 'Warehouse, Laguna', 'Remote or online']),
-    sources: ref('src', ['I saw it happen', 'It happened to me', 'A colleague told me', 'Found in documents or records', 'Saw it in chat or email']),
-    positions: ref('pos', ['Associate', 'Senior Associate', 'Supervisor', 'Manager', 'Director', 'HR Officer', 'Compliance Officer']),
+    categories: cats.map(([name, subcategories], i) => ({
+      id: `cat${i + 1}`,
+      name,
+      subcategories,
+      active: true,
+    })),
+    departments: ref("dep", [
+      "Sales",
+      "Finance",
+      "Operations",
+      "Human Resources",
+      "IT",
+      "Legal",
+      "Compliance",
+      "Marketing",
+    ]),
+    locations: ref("loc", [
+      "Head office, Makati",
+      "Ortigas branch",
+      "Cebu branch",
+      "Davao branch",
+      "Warehouse, Laguna",
+      "Remote or online",
+    ]),
+    sources: ref("src", [
+      "I saw it happen",
+      "It happened to me",
+      "A colleague told me",
+      "Found in documents or records",
+      "Saw it in chat or email",
+    ]),
+    positions: ref("pos", [
+      "Associate",
+      "Senior Associate",
+      "Supervisor",
+      "Manager",
+      "Director",
+      "HR Officer",
+      "Compliance Officer",
+    ]),
   };
 }
 
 export async function sha256(text: string): Promise<string> {
   const data = new TextEncoder().encode(text);
-  const buf = await crypto.subtle.digest('SHA-256', data);
-  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  const buf = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
 }
 
-export const hashPassword = (email: string, pw: string) => sha256(`hear:${email.toLowerCase()}:${pw}`);
+export const hashPassword = (email: string, pw: string) =>
+  sha256(`hear:${email.toLowerCase()}:${pw}`);
 
-const daysAgo = (n: number, h = 9) => {
-  const d = new Date();
-  d.setDate(d.getDate() - n);
-  d.setHours(h, 15, 0, 0);
-  return d.toISOString();
-};
 const dateOnly = (iso: string) => iso.slice(0, 10);
 
-export async function seedDb(): Promise<DB> {
+export async function seedDb(timestamp = Date.now()): Promise<DB> {
+  const daysAgo = (n: number, h = 9) => {
+    const d = new Date(timestamp);
+    d.setDate(d.getDate() - n);
+    d.setHours(h, 15, 0, 0);
+    return d.toISOString();
+  };
   const R = seedRef();
-  const u = async (id: string, userCode: string, name: string, email: string, role: Role, dep: string, position: string, approverNumber: number | null = null): Promise<UserRec> => ({
-    id, userCode, name, email, role, departmentId: dep, position, approverNumber, active: true,
-    createdAt: daysAgo(60), passwordHash: await hashPassword(email, DEMO_PASSWORD), signature: null,
-    notificationPrefs: defaultPrefs(), resetToken: null,
+  const u = async (
+    id: string,
+    userCode: string,
+    name: string,
+    email: string,
+    role: Role,
+    dep: string,
+    position: string,
+    approverNumber: number | null = null,
+  ): Promise<UserRec> => ({
+    id,
+    userCode,
+    name,
+    email,
+    role,
+    departmentId: dep,
+    position,
+    approverNumber,
+    active: true,
+    createdAt: daysAgo(60),
+    passwordHash: await hashPassword(email, DEMO_PASSWORD),
+    signature: null,
+    notificationPrefs: defaultPrefs(),
+    resetToken: null,
   });
 
   const users = [
-    await u('u_admin', 'ADM-0001', 'Alex Admin', 'admin@demo.com', 'admin', 'dep5', 'Director'),
-    await u('u_hr', 'HR-0001', 'Hannah Reyes', 'hr@demo.com', 'hr', 'dep4', 'HR Officer'),
-    await u('u_ethan', 'EMP-0001', 'Ethan Cruz', 'ethan@demo.com', 'employee', 'dep1', 'Senior Associate'),
-    await u('u_mia', 'EMP-0002', 'Mia Santos', 'mia@demo.com', 'employee', 'dep2', 'Associate'),
-    await u('u_leo', 'EMP-0003', 'Leo Garcia', 'leo@demo.com', 'employee', 'dep3', 'Supervisor'),
-    await u('u_paula', 'APR-0001', 'Paula Lim', 'approver@demo.com', 'approver', 'dep6', 'Manager', 1),
+    await u("u_admin", "ADM-0001", "Alex Admin", "admin@demo.com", "admin", "dep5", "Director"),
+    await u("u_hr", "HR-0001", "Hannah Reyes", "hr@demo.com", "hr", "dep4", "HR Officer"),
+    await u(
+      "u_ethan",
+      "EMP-0001",
+      "Ethan Cruz",
+      "ethan@demo.com",
+      "employee",
+      "dep1",
+      "Senior Associate",
+    ),
+    await u("u_mia", "EMP-0002", "Mia Santos", "mia@demo.com", "employee", "dep2", "Associate"),
+    await u("u_leo", "EMP-0003", "Leo Garcia", "leo@demo.com", "employee", "dep3", "Supervisor"),
+    await u(
+      "u_paula",
+      "APR-0001",
+      "Paula Lim",
+      "approver@demo.com",
+      "approver",
+      "dep6",
+      "Manager",
+      1,
+    ),
     // Supporting accounts so conflict-of-interest reassignment and approver numbering can be tested.
-    await u('u_ramon', 'HR-0002', 'Ramon Dela Cruz', 'hr2@demo.com', 'hr', 'dep4', 'HR Officer'),
-    await u('u_dante', 'APR-0002', 'Dante Villanueva', 'approver2@demo.com', 'approver', 'dep7', 'Compliance Officer', 2),
+    await u("u_ramon", "HR-0002", "Ramon Dela Cruz", "hr2@demo.com", "hr", "dep4", "HR Officer"),
+    await u(
+      "u_dante",
+      "APR-0002",
+      "Dante Villanueva",
+      "approver2@demo.com",
+      "approver",
+      "dep7",
+      "Compliance Officer",
+      2,
+    ),
   ];
 
   const c1Filed = daysAgo(20, 10);
   const c1: CaseRec = {
-    id: 'c1', code: 'HEAR-26-7KQ4', trackingToken: 'K9P2XM', reporterId: 'u_ethan', accusedId: 'u_leo', involvedIds: ['u_mia'],
-    categoryId: 'cat1', categoryOther: '', subcategory: 'Expense claims', subcategoryOther: '', severity: 'high', sourceId: 'src4',
-    incidentDateFrom: dateOnly(daysAgo(34)), incidentDateTo: dateOnly(daysAgo(24)), locationId: 'loc5', departmentId: 'dep3', departmentOther: '',
+    id: "c1",
+    code: "HEAR-26-7KQ4",
+    trackingToken: "K9P2XM",
+    reporterId: "u_ethan",
+    accusedId: "u_leo",
+    involvedIds: ["u_mia"],
+    categoryId: "cat1",
+    categoryOther: "",
+    subcategory: "Expense claims",
+    subcategoryOther: "",
+    severity: "high",
+    sourceId: "src4",
+    incidentDateFrom: dateOnly(daysAgo(34)),
+    incidentDateTo: dateOnly(daysAgo(24)),
+    locationId: "loc5",
+    departmentId: "dep3",
+    departmentOther: "",
     description:
-      'Between the second and fourth week of last month, three fuel reimbursement claims were filed under the Laguna warehouse cost center for trips that do not appear in the vehicle logbook. The receipts carry the same station and nearly identical times on different dates. I compared them with the gate pass records while preparing the monthly reconciliation.',
-    approverId: 'u_paula', assignedHrId: 'u_hr', status: 'nte_issued', participantIds: ['u_leo'],
-    nteDueAt: daysAgo(2, 17), explanationLapsed: false, resolutionSummary: null,
-    createdAt: c1Filed, updatedAt: daysAgo(7, 14), closedAt: null, version: 6,
+      "Between the second and fourth week of last month, three fuel reimbursement claims were filed under the Laguna warehouse cost center for trips that do not appear in the vehicle logbook. The receipts carry the same station and nearly identical times on different dates. I compared them with the gate pass records while preparing the monthly reconciliation.",
+    approverId: "u_paula",
+    assignedHrId: "u_hr",
+    status: "nte_issued",
+    participantIds: ["u_leo"],
+    nteDueAt: daysAgo(2, 17),
+    explanationLapsed: false,
+    resolutionSummary: null,
+    createdAt: c1Filed,
+    updatedAt: daysAgo(7, 14),
+    closedAt: null,
+    version: 6,
   };
   const c2Filed = daysAgo(3, 15);
   const c2: CaseRec = {
-    id: 'c2', code: 'HEAR-26-M3TD', trackingToken: 'R7WQ4B', reporterId: 'u_mia', accusedId: 'u_ethan', involvedIds: [],
-    categoryId: 'cat2', categoryOther: '', subcategory: 'Verbal', subcategoryOther: '', severity: 'medium', sourceId: 'src2',
-    incidentDateFrom: dateOnly(daysAgo(5)), incidentDateTo: null, locationId: 'loc1', departmentId: 'dep2', departmentOther: '',
+    id: "c2",
+    code: "HEAR-26-M3TD",
+    trackingToken: "R7WQ4B",
+    reporterId: "u_mia",
+    accusedId: "u_ethan",
+    involvedIds: [],
+    categoryId: "cat2",
+    categoryOther: "",
+    subcategory: "Verbal",
+    subcategoryOther: "",
+    severity: "medium",
+    sourceId: "src2",
+    incidentDateFrom: dateOnly(daysAgo(5)),
+    incidentDateTo: null,
+    locationId: "loc1",
+    departmentId: "dep2",
+    departmentOther: "",
     description:
-      'During the Monday budget huddle, I was repeatedly interrupted and called names in front of the team after I flagged a variance in the Sales forecast. It continued in the team group chat afterwards. Two other members of the Finance team were present in the meeting room.',
-    approverId: 'u_paula', assignedHrId: 'u_hr', status: 'pending_approval', participantIds: [],
-    nteDueAt: null, explanationLapsed: false, resolutionSummary: null,
-    createdAt: c2Filed, updatedAt: c2Filed, closedAt: null, version: 1,
+      "During the Monday budget huddle, I was repeatedly interrupted and called names in front of the team after I flagged a variance in the Sales forecast. It continued in the team group chat afterwards. Two other members of the Finance team were present in the meeting room.",
+    approverId: "u_paula",
+    assignedHrId: "u_hr",
+    status: "pending_approval",
+    participantIds: [],
+    nteDueAt: null,
+    explanationLapsed: false,
+    resolutionSummary: null,
+    createdAt: c2Filed,
+    updatedAt: c2Filed,
+    closedAt: null,
+    version: 1,
   };
 
   const nteFields = {
-    to: 'Leo Garcia', toPosition: 'Supervisor, Operations', from: 'Hannah Reyes', fromPosition: 'HR Officer',
-    date: dateOnly(daysAgo(8)), subject: 'Notice to Explain: irregular fuel reimbursement claims',
-    caseCode: 'HEAR-26-7KQ4',
+    to: "Leo Garcia",
+    toPosition: "Supervisor, Operations",
+    from: "Hannah Reyes",
+    fromPosition: "HR Officer",
+    date: dateOnly(daysAgo(8)),
+    subject: "Notice to Explain: irregular fuel reimbursement claims",
+    caseCode: "HEAR-26-7KQ4",
     allegations:
-      'Records show three fuel reimbursement claims filed under the Laguna warehouse cost center that do not match the vehicle logbook and gate pass records for the same dates.',
-    policy: 'Code of Conduct, Section 3.1 — Dishonesty and falsification of company records',
+      "Records show three fuel reimbursement claims filed under the Laguna warehouse cost center that do not match the vehicle logbook and gate pass records for the same dates.",
+    policy: "Code of Conduct, Section 3.1 — Dishonesty and falsification of company records",
     instructions:
-      'You are given five (5) calendar days from receipt of this notice to submit a written explanation why no disciplinary action should be taken against you. You may attach supporting documents. Failure to respond within the period will be taken as a waiver of your right to be heard, and the case will be decided on the available records.',
+      "You are given five (5) calendar days from receipt of this notice to submit a written explanation why no disciplinary action should be taken against you. You may attach supporting documents. Failure to respond within the period will be taken as a waiver of your right to be heard, and the case will be decided on the available records.",
   };
 
   return {
-    schema: 1, rev: 1, users, cases: [c1, c2],
-    docs: [{
-      id: 'd1', caseId: 'c1', kind: 'nte', version: 1, status: 'approved', fields: nteFields, authorId: 'u_hr', createdAt: daysAgo(8, 11),
-      signature: null, approval: { byId: 'u_paula', at: daysAgo(7, 14), decision: 'approved', remarks: 'Clear and complete.', signature: null }, aiAssisted: false,
-    }],
+    schema: 1,
+    rev: 1,
+    users,
+    cases: [c1, c2],
+    docs: [
+      {
+        id: "d1",
+        caseId: "c1",
+        kind: "nte",
+        version: 1,
+        status: "approved",
+        fields: nteFields,
+        authorId: "u_hr",
+        createdAt: daysAgo(8, 11),
+        signature: null,
+        approval: {
+          byId: "u_paula",
+          at: daysAgo(7, 14),
+          decision: "approved",
+          remarks: "Clear and complete.",
+          signature: null,
+        },
+        aiAssisted: false,
+      },
+    ],
     logs: [
-      { id: 'l1', caseId: 'c1', at: c1Filed, action: 'Report filed', actorId: 'u_ethan', audience: 'reporter', publicLabel: 'Report received' },
-      { id: 'l2', caseId: 'c1', at: daysAgo(19, 9), action: 'Report approved for investigation', actorId: 'u_paula', audience: 'reporter', publicLabel: 'Reviewed and accepted' },
-      { id: 'l3', caseId: 'c1', at: daysAgo(19, 10), action: 'Assigned to Hannah Reyes', actorId: null, audience: 'staff' },
-      { id: 'l4', caseId: 'c1', at: daysAgo(8, 11), action: 'NTE drafted and sent for approval', actorId: 'u_hr', audience: 'staff' },
-      { id: 'l5', caseId: 'c1', at: daysAgo(7, 14), action: 'NTE approved and issued', actorId: 'u_paula', audience: 'all', publicLabel: 'Notice issued to the concerned employee' },
-      { id: 'l6', caseId: 'c2', at: c2Filed, action: 'Report filed', actorId: 'u_mia', audience: 'reporter', publicLabel: 'Report received' },
-      { id: 'l7', caseId: 'c2', at: c2Filed, action: 'Assigned to Hannah Reyes', actorId: null, audience: 'staff' },
+      {
+        id: "l1",
+        caseId: "c1",
+        at: c1Filed,
+        action: "Report filed",
+        actorId: "u_ethan",
+        audience: "reporter",
+        publicLabel: "Report received",
+      },
+      {
+        id: "l2",
+        caseId: "c1",
+        at: daysAgo(19, 9),
+        action: "Report approved for investigation",
+        actorId: "u_paula",
+        audience: "reporter",
+        publicLabel: "Reviewed and accepted",
+      },
+      {
+        id: "l3",
+        caseId: "c1",
+        at: daysAgo(19, 10),
+        action: "Assigned to Hannah Reyes",
+        actorId: null,
+        audience: "staff",
+      },
+      {
+        id: "l4",
+        caseId: "c1",
+        at: daysAgo(8, 11),
+        action: "NTE drafted and sent for approval",
+        actorId: "u_hr",
+        audience: "staff",
+      },
+      {
+        id: "l5",
+        caseId: "c1",
+        at: daysAgo(7, 14),
+        action: "NTE approved and issued",
+        actorId: "u_paula",
+        audience: "all",
+        publicLabel: "Notice issued to the concerned employee",
+      },
+      {
+        id: "l6",
+        caseId: "c2",
+        at: c2Filed,
+        action: "Report filed",
+        actorId: "u_mia",
+        audience: "reporter",
+        publicLabel: "Report received",
+      },
+      {
+        id: "l7",
+        caseId: "c2",
+        at: c2Filed,
+        action: "Assigned to Hannah Reyes",
+        actorId: null,
+        audience: "staff",
+      },
     ],
     messages: [
-      { id: 'm1', caseId: 'c1', channel: 'private', senderId: 'u_hr', body: 'Thank you for the report. Could you send the gate pass records you compared?', createdAt: daysAgo(18, 10) },
-      { id: 'm2', caseId: 'c1', channel: 'private', senderId: 'u_ethan', body: 'Yes, uploading the scanned gate passes and the reconciliation sheet now.', createdAt: daysAgo(18, 11) },
-      { id: 'm3', caseId: 'c1', channel: 'group', senderId: 'u_hr', body: 'Hi Leo, this thread is for questions about the notice you received. Your explanation is due in five days.', createdAt: daysAgo(7, 15) },
+      {
+        id: "m1",
+        caseId: "c1",
+        channel: "private",
+        senderId: "u_hr",
+        body: "Thank you for the report. Could you send the gate pass records you compared?",
+        createdAt: daysAgo(18, 10),
+      },
+      {
+        id: "m2",
+        caseId: "c1",
+        channel: "private",
+        senderId: "u_ethan",
+        body: "Yes, uploading the scanned gate passes and the reconciliation sheet now.",
+        createdAt: daysAgo(18, 11),
+      },
+      {
+        id: "m3",
+        caseId: "c1",
+        channel: "group",
+        senderId: "u_hr",
+        body: "Hi Leo, this thread is for questions about the notice you received. Your explanation is due in five days.",
+        createdAt: daysAgo(7, 15),
+      },
     ],
     evidence: [],
     notifications: [
-      { id: 'n1', userId: 'u_paula', caseId: 'c2', title: 'New report to review', body: 'HEAR-26-M3TD (Harassment) is waiting for your decision.', createdAt: c2Filed, read: false },
-      { id: 'n2', userId: 'u_leo', caseId: 'c1', title: 'You received a Notice to Explain', body: 'Read the notice for HEAR-26-7KQ4 and submit your explanation.', createdAt: daysAgo(7, 14), read: false },
-      { id: 'n3', userId: 'u_hr', caseId: 'c2', title: 'New report filed', body: 'HEAR-26-M3TD was assigned to you and is awaiting approver review.', createdAt: c2Filed, read: false },
+      {
+        id: "n1",
+        userId: "u_paula",
+        caseId: "c2",
+        title: "New report to review",
+        body: "HEAR-26-M3TD (Harassment) is waiting for your decision.",
+        createdAt: c2Filed,
+        read: false,
+      },
+      {
+        id: "n2",
+        userId: "u_leo",
+        caseId: "c1",
+        title: "You received a Notice to Explain",
+        body: "Read the notice for HEAR-26-7KQ4 and submit your explanation.",
+        createdAt: daysAgo(7, 14),
+        read: false,
+      },
+      {
+        id: "n3",
+        userId: "u_hr",
+        caseId: "c2",
+        title: "New report filed",
+        body: "HEAR-26-M3TD was assigned to you and is awaiting approver review.",
+        createdAt: c2Filed,
+        read: false,
+      },
     ],
     invitations: [],
-    audit: [{ id: 'a1', at: daysAgo(60), actorId: 'u_admin', action: 'Workspace created with demo data' }],
+    audit: [
+      { id: "a1", at: daysAgo(60), actorId: "u_admin", action: "Workspace created with demo data" },
+    ],
+    activities: [],
     ref: R,
   };
 }

@@ -6,7 +6,7 @@ import { Combobox } from "@/components/combobox";
 import { useRun } from "@/components/case/use-run";
 import { cn } from "@/lib/utils";
 import { getApi, useHear } from "@/lib/hear";
-import { timeAgo } from "@/lib/format";
+import { fmtDateTime, timeAgo } from "@/lib/format";
 import type { CaseView, Channel } from "@/lib/types";
 
 /**
@@ -78,7 +78,7 @@ export function ChatColumn({ c }: { c: CaseView }) {
           ? reporterSide
             ? "Only you and HR can read this."
             : "Only HR and the reporter can read this."
-          : "Visible to HR, the approver and people HR added. The reporter's name stays hidden."}
+          : "Visible to HR, the approver and people HR added. Reporter names are visible to case viewers."}
       </p>
       <Thread
         key={ch}
@@ -142,7 +142,10 @@ function Thread({
                 <p className="whitespace-pre-wrap break-words">{m.body}</p>
               </div>
               <span className="mt-1 px-1 text-[11px] text-muted-foreground">
-                {m.mine ? "You" : m.senderLabel} · {timeAgo(m.createdAt)}
+                {m.mine ? "You" : m.senderLabel} ·{" "}
+                <time dateTime={m.createdAt} title={fmtDateTime(m.createdAt)}>
+                  {timeAgo(m.createdAt)}
+                </time>
               </span>
             </div>
           ))
@@ -274,7 +277,7 @@ function Participants({ c }: { c: CaseView }) {
             />
             {pick === c.reporter?.id && (
               <p className="text-xs text-muted-foreground">
-                Others in the chat will see them as “Confidential reporter”.
+                Other chat participants can see the reporter's name.
               </p>
             )}
             <Button

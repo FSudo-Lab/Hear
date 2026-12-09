@@ -5,8 +5,17 @@ import {
   useNavigate,
   useRouter,
 } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { FileText, Info, MessageSquare, Sparkles, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  ChevronLeft,
+  FileText,
+  Info,
+  Maximize2,
+  Minimize2,
+  MessageSquare,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DueProcessTrack, StatusBadge } from "@/components/due-process-track";
 import { DetailsColumn } from "@/components/case/details-column";
@@ -39,15 +48,53 @@ function CaseWorkspace() {
   const [tab, setTab] = useState<Tab>("details");
   const [assist, setAssist] = useState(false);
 
+  const [fullScreen, setFullScreen] = useState(false);
+  const ownsFullscreen = useRef(false);
+
+  useEffect(() => {
+    const sync = () => {
+      if (ownsFullscreen.current && !document.fullscreenElement) {
+        ownsFullscreen.current = false;
+        setFullScreen(false);
+      }
+    };
+    document.addEventListener("fullscreenchange", sync);
+    return () => {
+      document.removeEventListener("fullscreenchange", sync);
+      if (ownsFullscreen.current && document.fullscreenElement)
+        void document.exitFullscreen().catch(() => {});
+      ownsFullscreen.current = false;
+    };
+  }, []);
+
+  const toggleFullscreen = () => {
+    setFullScreen(!fullScreen);
+    if (fullScreen) {
+      if (ownsFullscreen.current && document.fullscreenElement)
+        void document.exitFullscreen().catch(() => {});
+    } else if (document.fullscreenEnabled && !document.fullscreenElement) {
+      // Keep portaled editors and confirmations visible above the workspace.
+      ownsFullscreen.current = true;
+      void document.documentElement.requestFullscreen().catch(() => {
+        ownsFullscreen.current = false;
+      });
+    }
+  };
+
   const close = () => (canGoBack ? router.history.back() : void navigate({ to: "/cases" }));
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (
         e.key === "Escape" &&
+        !e.defaultPrevented &&
         !assist &&
-        !document.querySelector("[role=dialog][data-state=open]:not(#case-workspace)")
-      )
-        close();
+        !document.querySelector(
+          '[data-state="open"]:is([role="dialog"],[role="alertdialog"]):not(#case-workspace)',
+        )
+      ) {
+        if (fullScreen) toggleFullscreen();
+        else close();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -74,7 +121,10 @@ function CaseWorkspace() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-stretch justify-center bg-foreground/30 backdrop-blur-[2px] lg:items-center lg:p-4"
+      className={cn(
+        "fixed inset-0 z-50 flex items-stretch justify-center bg-foreground/30 backdrop-blur-[2px]",
+        !fullScreen && "lg:items-center lg:p-4",
+      )}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) close();
       }}
@@ -84,12 +134,38 @@ function CaseWorkspace() {
         role="dialog"
         aria-modal="true"
         aria-label={c ? `Case ${c.code}` : "Case"}
-        className="card-soft flex h-dvh w-full min-w-0 flex-col overflow-hidden rounded-none lg:h-[94dvh] lg:max-w-[1500px] lg:rounded-[calc(var(--radius)+4px)]"
+        className={cn(
+          "card-soft flex h-dvh w-full min-w-0 flex-col overflow-hidden rounded-none",
+          !fullScreen && "lg:h-[94dvh] lg:max-w-[1500px] lg:rounded-[calc(var(--radius)+4px)]",
+        )}
       >
         {/* Header + due-process track */}
         <div className="shrink-0 border-b border-border px-4 pb-3 pt-3 sm:px-5">
           <div className="flex items-start gap-3">
+            {/* Phones: a clear way back to the list instead of a small close button. */}
+            <button
+              type="button"
+              onClick={close}
+              aria-label="Back to cases"
+              className="-ml-2 mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-full text-primary hover:bg-secondary lg:hidden"
+            >
+              <ChevronLeft className="size-5" />
+            </button>
             <div className="min-w-0 flex-1">
+              <nav
+                aria-label="Breadcrumb"
+                className="mb-0.5 hidden text-xs text-muted-foreground lg:block"
+              >
+                <button
+                  type="button"
+                  onClick={close}
+                  className="font-medium text-primary hover:underline"
+                >
+                  Cases
+                </button>
+                <span aria-hidden> / </span>
+                <span>{c?.code ?? "…"}</span>
+              </nav>
               <p className="truncate text-xs text-muted-foreground sm:text-sm">
                 {c
                   ? `${c.category} · ${c.subcategory} · filed ${fmtDate(c.createdAt)}`
@@ -112,11 +188,21 @@ function CaseWorkspace() {
               </Button>
             )}
             <Button
+              variant="secondary"
+              size="icon"
+              onClick={toggleFullscreen}
+              title={fullScreen ? "Exit full screen" : "Full screen"}
+              aria-label={fullScreen ? "Exit full screen" : "Full screen"}
+              className="shrink-0 rounded-xl"
+            >
+              {fullScreen ? <Minimize2 /> : <Maximize2 />}
+            </Button>
+            <Button
               variant="ghost"
               size="icon"
               onClick={close}
               aria-label="Close case"
-              className="shrink-0 rounded-full"
+              className="hidden shrink-0 rounded-full lg:inline-flex"
             >
               <X />
             </Button>
@@ -154,7 +240,7 @@ function CaseWorkspace() {
                   aria-selected={tab === t.id}
                   onClick={() => setTab(t.id)}
                   className={cn(
-                    "relative flex items-center justify-center gap-1.5 rounded-lg py-2 text-sm font-semibold transition",
+                    "relative flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-lg px-1 py-2 text-xs font-semibold transition sm:gap-1.5 sm:text-sm",
                     tab === t.id ? "bg-card text-foreground shadow-sm" : "text-muted-foreground",
                   )}
                 >
@@ -170,7 +256,7 @@ function CaseWorkspace() {
               ))}
             </div>
 
-            <div className="grid min-h-0 flex-1 gap-5 p-4 sm:p-5 lg:grid-cols-[minmax(280px,1fr)_minmax(400px,1.55fr)_minmax(290px,1fr)]">
+            <div className="grid min-h-0 flex-1 gap-4 p-3 sm:p-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1fr)] lg:gap-3 xl:gap-5">
               <div
                 className={cn(
                   "min-h-0 min-w-0",

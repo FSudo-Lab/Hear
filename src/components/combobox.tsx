@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronsUpDown, X } from "lucide-react";
 import {
   Command,
@@ -18,6 +18,28 @@ export type ComboOption = {
   keywords?: string;
   disabled?: boolean;
 };
+
+/**
+ * The menu is portaled, so it stays on screen while the page moves and can cover the header.
+ * Close it once its field has scrolled away. Scrolling inside the menu itself does not count.
+ */
+function useCloseOnScrollAway(open: boolean, setOpen: (open: boolean) => void) {
+  const anchorRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const anchor = anchorRef.current;
+    if (!anchor) return;
+    const origin = anchor.getBoundingClientRect().top;
+    const onScroll = (event: Event) => {
+      const node = event.target;
+      if (node instanceof Element && node.closest("[data-radix-popper-content-wrapper]")) return;
+      if (Math.abs(anchor.getBoundingClientRect().top - origin) > 12) setOpen(false);
+    };
+    document.addEventListener("scroll", onScroll, true);
+    return () => document.removeEventListener("scroll", onScroll, true);
+  }, [open, setOpen]);
+  return anchorRef;
+}
 
 const triggerClass =
   "flex min-h-11 w-full items-center gap-2 rounded-xl border border-input bg-card px-3 py-2 text-left text-sm outline-none transition-shadow focus-visible:border-brand focus-visible:ring-3 focus-visible:ring-brand/25 data-[state=open]:border-brand";
@@ -61,11 +83,13 @@ export function Combobox({
   footer?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const anchorRef = useCloseOnScrollAway(open, setOpen);
   const sel = options.find((o) => o.value === value);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
+          ref={anchorRef}
           id={id}
           type="button"
           role="combobox"
@@ -88,7 +112,7 @@ export function Combobox({
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        className="w-[var(--radix-popover-trigger-width)] min-w-[260px] p-0"
+        className="w-[var(--radix-popover-trigger-width)] min-w-[min(16rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] p-0"
       >
         <Command
           filter={(v, search, kw) =>
@@ -140,6 +164,7 @@ export function MultiCombobox({
   searchPlaceholder?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const anchorRef = useCloseOnScrollAway(open, setOpen);
   const toggle = (v: string) =>
     onChange(values.includes(v) ? values.filter((x) => x !== v) : [...values, v]);
   const chosen = values
@@ -150,6 +175,7 @@ export function MultiCombobox({
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <button
+            ref={anchorRef}
             id={id}
             type="button"
             role="combobox"
@@ -164,7 +190,7 @@ export function MultiCombobox({
         </PopoverTrigger>
         <PopoverContent
           align="start"
-          className="w-[var(--radix-popover-trigger-width)] min-w-[260px] p-0"
+          className="w-[var(--radix-popover-trigger-width)] min-w-[min(16rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] p-0"
         >
           <Command
             filter={(v, search, kw) =>

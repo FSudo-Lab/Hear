@@ -1,9 +1,10 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { Download, Search, SlidersHorizontal, X } from "lucide-react";
+import { Download, FolderOpen, Search, SearchX, SlidersHorizontal, X } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader, Panel } from "@/components/app-shell";
 import { CaseRows, RELATION_LABEL } from "@/components/case-rows";
+import { RowSkeleton } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
 import { inputClass } from "@/components/form-bits";
 import { cn } from "@/lib/utils";
@@ -142,7 +143,7 @@ function CasesPage() {
       <Panel>
         {/* Search + filters */}
         <div className="space-y-3">
-          <div className="flex gap-2">
+          <div data-tour-feature="cases" className="flex gap-2">
             <div className="relative flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <input
@@ -281,23 +282,29 @@ function CasesPage() {
 
         <div className="mt-2 border-t border-border">
           {list.isLoading ? (
-            <div className="mt-4 space-y-3">
-              {[0, 1, 2].map((i) => (
-                <div key={i} className="h-16 animate-pulse rounded-xl bg-muted" />
-              ))}
-            </div>
+            <RowSkeleton rows={3} />
           ) : list.error ? (
             <p className="py-6 text-sm text-destructive">{errorText(list.error)}</p>
           ) : (
             <CaseRows
               rows={rows}
               showRelation={me.role !== "hr"}
-              empty={
+              showProgress={me.role === "employee"}
+              emptyIcon={active || search.q ? SearchX : FolderOpen}
+              empty={active || search.q ? "No cases match these filters" : "No cases yet"}
+              emptyBody={
                 active || search.q
-                  ? "No cases match these filters."
+                  ? "Try a different search or clear the filters."
                   : me.role === "employee"
-                    ? "You have no cases yet. Reports you file will show up here."
-                    : "No cases yet."
+                    ? "Reports you file will show up here, with every step of their progress."
+                    : "Cases you are part of will show up here."
+              }
+              emptyAction={
+                !(active || search.q) && me.role !== "admin" ? (
+                  <Button asChild size="sm" className="rounded-xl">
+                    <Link to="/report">File a report</Link>
+                  </Button>
+                ) : undefined
               }
             />
           )}

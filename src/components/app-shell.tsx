@@ -1,65 +1,85 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
+  ArrowLeft,
   BarChart3,
   BookOpen,
   FileText,
   LayoutGrid,
   ListChecks,
   LogOut,
+  Menu,
   Plus,
+  History,
   ScrollText,
   Settings,
-  UserPlus,
   Users,
+  X,
   type LucideIcon,
 } from "lucide-react";
+import { CardViewProvider, useCardView } from "@/components/card-view";
+import { ConfirmButton } from "@/components/confirm";
 import { HearLogo } from "@/components/brand/logo";
 import { NotificationBell } from "@/components/notifications";
-import { Button } from "@/components/ui/button";
+import { Onboarding, type TourPage } from "@/components/onboarding";
+import { ThemeToggle, useTheme } from "@/components/theme";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { useHear, useSession } from "@/lib/hear";
-import { fmtDate } from "@/lib/format";
 import { ROLE_LABEL, type Profile, type Role } from "@/lib/types";
 
 /**
- * Signed-in frame, kept from the original Hear design: glass header, narrow left
- * nav, a middle column that alone scrolls, and a right rail with the main action
- * and recent activity. Phones get the nav as a row of pills.
+ * Signed-in frame, kept from the original Hear design: a glass header that spans the
+ * full width (logo far left, controls far right), a narrow left nav and a content
+ * column that alone scrolls. Recent activity has its own page (/activity).
+ * Phones get a bottom tab bar (four main items + More). Tablets open this same
+ * sidebar from a floating button on the left; it stays open until closed.
+ * Desktop keeps the sidebar visible.
  */
-type NavItem = { to: string; label: string; icon: LucideIcon; dot?: boolean };
+type NavItem = {
+  to: TourPage;
+  label: string;
+  icon: LucideIcon;
+  dot?: boolean;
+  /** Shorter label for the phone tab bar. */
+  short?: string;
+};
 
 const NAV: Record<Role, NavItem[]> = {
   employee: [
     { to: "/dashboard", label: "Dashboard", icon: LayoutGrid },
-    { to: "/report", label: "File a report", icon: Plus },
-    { to: "/cases", label: "My cases", icon: FileText, dot: true },
+    { to: "/report", label: "File a report", icon: Plus, short: "Report" },
+    { to: "/cases", label: "My cases", icon: FileText, dot: true, short: "Cases" },
+    { to: "/activity", label: "Recent activity", icon: History, short: "Activity" },
     { to: "/policies", label: "Code of Conduct", icon: BookOpen },
     { to: "/settings", label: "Settings", icon: Settings },
   ],
   hr: [
     { to: "/dashboard", label: "Dashboard", icon: LayoutGrid },
-    { to: "/cases", label: "Review reports", icon: FileText, dot: true },
-    { to: "/report", label: "File a report", icon: Plus },
+    { to: "/cases", label: "Review reports", icon: FileText, dot: true, short: "Reports" },
+    { to: "/report", label: "File a report", icon: Plus, short: "File" },
     { to: "/accounts", label: "Accounts", icon: Users },
     { to: "/stats", label: "Statistics", icon: BarChart3 },
+    { to: "/activity-log", label: "Activity log", icon: ScrollText },
     { to: "/policies", label: "Code of Conduct", icon: BookOpen },
     { to: "/settings", label: "Settings", icon: Settings },
   ],
   approver: [
-    { to: "/dashboard", label: "Approval queue", icon: LayoutGrid },
+    { to: "/dashboard", label: "Approval queue", icon: LayoutGrid, short: "Queue" },
     { to: "/cases", label: "Cases", icon: FileText, dot: true },
-    { to: "/report", label: "File a report", icon: Plus },
+    { to: "/report", label: "File a report", icon: Plus, short: "File" },
     { to: "/stats", label: "Statistics", icon: BarChart3 },
+    { to: "/activity", label: "Recent activity", icon: History },
     { to: "/policies", label: "Code of Conduct", icon: BookOpen },
     { to: "/settings", label: "Settings", icon: Settings },
   ],
   admin: [
     { to: "/dashboard", label: "Overview", icon: LayoutGrid },
     { to: "/accounts", label: "Accounts", icon: Users },
-    { to: "/options", label: "Report options", icon: ListChecks },
-    { to: "/audit", label: "Audit log", icon: ScrollText },
+    { to: "/options", label: "Report options", icon: ListChecks, short: "Options" },
+    { to: "/audit", label: "Audit log", icon: ScrollText, short: "Audit" },
     { to: "/stats", label: "Statistics", icon: BarChart3 },
+    { to: "/activity", label: "Recent activity", icon: History },
     { to: "/policies", label: "Code of Conduct", icon: BookOpen },
     { to: "/settings", label: "Settings", icon: Settings },
   ],
@@ -109,147 +129,284 @@ function SideNav({ user }: { user: Profile }) {
   );
 }
 
-/** Phone / tablet navigation: a scrolling row of pills, as in the original design. */
-function PillNav({ user }: { user: Profile }) {
-  const path = useRouterState({ select: (s) => s.location.pathname });
-  const count = useActionCount();
+const isActive = (path: string, to: string) =>
+  path === to || (to !== "/dashboard" && path.startsWith(to + "/"));
+
+function isOverview(search: unknown) {
   return (
-    <nav
-      aria-label="Main"
-      className="no-scrollbar -mx-4 mb-5 flex gap-2 overflow-x-auto px-4 md:hidden"
-    >
-      {NAV[user.role].map(({ to, label, dot }) => {
-        const active = path === to || (to !== "/dashboard" && path.startsWith(to + "/"));
-        return (
-          <Link
-            key={to}
-            to={to}
-            aria-current={active ? "page" : undefined}
-            className={cn(
-              "inline-flex shrink-0 items-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-semibold transition",
-              active
-                ? "bg-primary text-primary-foreground"
-                : "bg-card/80 text-secondary-foreground hover:bg-card",
-            )}
-          >
-            {label}
-            {dot && count > 0 && (
-              <span
-                className={cn(
-                  "min-w-5 rounded-full px-1.5 text-center text-[11px] font-bold leading-5",
-                  active ? "bg-card text-primary" : "bg-destructive text-destructive-foreground",
-                )}
-              >
-                {count}
-              </span>
-            )}
-          </Link>
-        );
-      })}
-    </nav>
+    !!search &&
+    typeof search === "object" &&
+    "view" in search &&
+    (search as { view?: unknown }).view === "overview"
   );
 }
 
-function RecentActivity({ user }: { user: Profile }) {
-  const isAdmin = user.role === "admin";
-  const activity = useHear(["activity"], (api) => api.getRecentActivity(), !isAdmin);
-  const audit = useHear(["audit"], (api) => api.listAudit(), isAdmin);
-  const rows = isAdmin
-    ? (audit.data ?? []).slice(0, 7).map((a) => ({
-        id: a.id,
-        text: a.action,
-        meta: `${a.actorLabel} · ${fmtDate(a.at)}`,
-        caseId: null as string | null,
-      }))
-    : (activity.data ?? []).slice(0, 7).map((l) => ({
-        id: l.id,
-        text: l.action,
-        meta: `${l.caseCode} · ${fmtDate(l.at)}`,
-        caseId: l.caseId as string | null,
-      }));
-  // No white box around the list (video note): it sits directly on the page background.
+const cardClass =
+  "relative flex min-h-36 flex-col items-center justify-center gap-3 rounded-xl border border-border bg-card px-3 py-6 text-center text-sm font-medium shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+/** Role links as cards. This page is only the launcher; the dashboard content is a separate view. */
+export function WorkspaceCards({ user }: { user: Profile }) {
+  const count = useActionCount();
   return (
-    <section aria-label="Recent activity" className="px-1">
-      <div className="mb-3 font-semibold">Recent activity</div>
-      {rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Nothing yet.</p>
-      ) : (
-        <ul className="space-y-3">
-          {rows.map((r) => (
-            <li key={r.id} className="text-sm">
-              {r.caseId ? (
-                <Link to="/cases/$caseId" params={{ caseId: r.caseId }} className="group block">
-                  <div className="font-medium group-hover:text-primary">{r.text}</div>
-                  <div className="text-xs text-muted-foreground">{r.meta}</div>
-                </Link>
-              ) : (
-                <>
-                  <div className="font-medium">{r.text}</div>
-                  <div className="text-xs text-muted-foreground">{r.meta}</div>
-                </>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+    <section>
+      <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">What would you like to do?</h1>
+      <p className="mt-2 text-sm text-muted-foreground">Choose an area to continue.</p>
+      <nav
+        aria-label="Main"
+        className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
+      >
+        {NAV[user.role].map(({ to, label, icon: Icon, dot }) => {
+          const badge =
+            dot && count > 0 ? (
+              <span
+                className="absolute right-3 top-3 min-w-5 rounded-full bg-destructive px-1.5 text-center text-[11px] font-bold leading-5 text-destructive-foreground"
+                aria-label={`${count} need your action`}
+              >
+                {count}
+              </span>
+            ) : null;
+          if (to === "/dashboard") {
+            return (
+              <Link
+                key={to}
+                to="/dashboard"
+                search={{ view: "overview" }}
+                data-tour-feature="dashboard"
+                className={cardClass}
+              >
+                <Icon className="size-7 text-primary" strokeWidth={1.5} />
+                <span>{label}</span>
+                {badge}
+              </Link>
+            );
+          }
+          return (
+            <Link key={to} to={to} className={cardClass}>
+              <Icon className="size-7 text-primary" strokeWidth={1.5} />
+              <span>{label}</span>
+              {badge}
+            </Link>
+          );
+        })}
+      </nav>
     </section>
   );
 }
 
-function RightRail({ user }: { user: Profile }) {
+/**
+ * Phone navigation: a bottom tab bar with the four main items for the role,
+ * and More for everything else (plus theme and sign out).
+ */
+function BottomTabs({
+  user,
+  theme,
+  onToggleTheme,
+  onSignOut,
+}: {
+  user: Profile;
+  theme: "light" | "dark";
+  onToggleTheme: () => void;
+  onSignOut: () => void;
+}) {
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  const count = useActionCount();
+  const [more, setMore] = useState(false);
+  const items = NAV[user.role];
+  const main = items.slice(0, 4);
+  const rest = items.slice(4);
+  const moreActive = rest.some((n) => isActive(path, n.to));
+  const tab =
+    "relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-semibold transition";
   return (
     <>
-      {user.role === "admin" ? (
-        <Button asChild className="h-12 w-full">
-          <Link to="/accounts" search={{ tab: "invitations" }}>
-            <UserPlus className="h-4 w-4" />
-            Invite HR
-          </Link>
-        </Button>
-      ) : (
-        <Button asChild className="h-12 w-full">
-          <Link to="/report">
-            <Plus className="h-4 w-4" />
-            File a report
-          </Link>
-        </Button>
-      )}
-      <RecentActivity user={user} />
+      <nav
+        aria-label="Main"
+        className="bottom-tabs glass fixed inset-x-0 bottom-0 z-40 border-t border-border md:hidden"
+      >
+        <div className="flex gap-1 px-2 py-1.5">
+          {main.map(({ to, label, short, icon: Icon, dot }) => {
+            const active = isActive(path, to);
+            return (
+              <Link
+                key={to}
+                to={to}
+                aria-current={active ? "page" : undefined}
+                className={cn(tab, active ? "text-primary" : "text-muted-foreground")}
+              >
+                <span
+                  className={cn(
+                    "flex h-7 w-12 items-center justify-center rounded-full transition",
+                    active && "bg-info-soft",
+                  )}
+                >
+                  <Icon className="h-[18px] w-[18px]" />
+                </span>
+                <span className="max-w-full truncate">{short ?? label}</span>
+                {dot && count > 0 && (
+                  <span
+                    className="absolute right-[calc(50%-22px)] top-0.5 min-w-4 rounded-full bg-destructive px-1 text-center text-[10px] font-bold leading-4 text-destructive-foreground"
+                    aria-label={`${count} need your action`}
+                  >
+                    {count}
+                  </span>
+                )}
+              </Link>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setMore(true)}
+            aria-haspopup="dialog"
+            className={cn(tab, moreActive ? "text-primary" : "text-muted-foreground")}
+          >
+            <span
+              className={cn(
+                "flex h-7 w-12 items-center justify-center rounded-full",
+                moreActive && "bg-info-soft",
+              )}
+            >
+              <Menu className="h-[18px] w-[18px]" />
+            </span>
+            More
+          </button>
+        </div>
+      </nav>
+
+      <Sheet open={more} onOpenChange={setMore}>
+        <SheetContent
+          side="bottom"
+          className="app-ui rounded-t-3xl border-t bg-card px-4 pb-8 pt-3"
+        >
+          <span aria-hidden className="mx-auto mb-3 block h-1.5 w-10 rounded-full bg-border" />
+          <SheetTitle className="px-2 text-base">More</SheetTitle>
+          <SheetDescription className="sr-only">Other pages and options</SheetDescription>
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            {rest.map(({ to, label, icon: Icon }) => {
+              const active = isActive(path, to);
+              return (
+                <Link
+                  key={to}
+                  to={to}
+                  onClick={() => setMore(false)}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "flex flex-col items-center gap-2 rounded-2xl p-3 text-center text-xs font-semibold transition",
+                    active ? "bg-info-soft text-primary" : "bg-secondary/60 hover:bg-secondary",
+                  )}
+                >
+                  <Icon className="h-5 w-5" />
+                  {label}
+                </Link>
+              );
+            })}
+          </div>
+          <div className="mt-4 divide-y divide-border overflow-hidden rounded-2xl bg-secondary/40">
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              className="flex w-full items-center justify-between px-4 py-3 text-sm font-medium"
+            >
+              Dark mode
+              <span
+                className={cn(
+                  "rounded-full px-2 py-0.5 text-xs font-semibold",
+                  theme === "dark"
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-card text-muted-foreground",
+                )}
+              >
+                {theme === "dark" ? "On" : "Off"}
+              </span>
+            </button>
+            <SignOutButton mobile onConfirm={onSignOut} />
+          </div>
+        </SheetContent>
+      </Sheet>
     </>
+  );
+}
+
+function SignOutButton({
+  mobile = false,
+  always = false,
+  onConfirm,
+}: {
+  mobile?: boolean;
+  always?: boolean;
+  onConfirm: () => void;
+}) {
+  return (
+    <ConfirmButton
+      title="Sign out of Hear?"
+      summary="You'll need to sign in again to access your workspace."
+      confirmLabel="Sign out"
+      onConfirm={onConfirm}
+      variant="ghost"
+      aria-label="Sign out"
+      className={
+        mobile
+          ? "h-auto w-full justify-start px-4 py-3 text-destructive"
+          : cn("size-9 rounded-full bg-card p-0", always ? "flex" : "hidden md:flex")
+      }
+    >
+      <LogOut className="size-4" />
+      {mobile && "Sign out"}
+    </ConfirmButton>
   );
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { session, signOut } = useSession();
+  if (!session) return null;
+  return (
+    <CardViewProvider userId={session.user.id}>
+      <AppFrame signOut={signOut}>{children}</AppFrame>
+    </CardViewProvider>
+  );
+}
+
+function AppFrame({ children, signOut }: { children: ReactNode; signOut: () => Promise<void> }) {
+  const { session } = useSession();
   const navigate = useNavigate();
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  const { theme, toggle } = useTheme();
+  const { cardView } = useCardView();
+  const [menuOpen, setMenuOpen] = useState(false);
   if (!session) return null;
   const me = session.user;
   const out = async () => {
     await signOut();
     await navigate({ to: "/" });
   };
+  const search = useRouterState({ select: (s) => s.location.search });
+  const onLauncher = path === "/dashboard" && !isOverview(search);
 
   return (
-    <div className="app-ui flex h-dvh flex-col overflow-hidden text-foreground">
+    <div className="app-ui app-shell flex h-dvh flex-col overflow-hidden text-foreground">
+      <a
+        href="#app-main"
+        className="sr-only z-[60] rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground focus:not-sr-only focus:fixed focus:left-4 focus:top-3"
+      >
+        Skip to content
+      </a>
       <header className="glass shrink-0 border-b border-border">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
-          <Link to="/dashboard" aria-label="Hear dashboard">
-            <HearLogo className="h-7" />
+        <div className="flex h-16 w-full items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+          <Link to="/dashboard" search={{}} aria-label="Hear dashboard">
+            <HearLogo className="h-8 md:h-9" />
           </Link>
           <div className="flex items-center gap-2 sm:gap-3">
-            <span className="hidden rounded-full bg-card px-2.5 py-1 text-xs font-medium sm:inline">
-              {roleTitle(me)}
+            {/* The signed-in person's name, not their role (role stays in the tooltip). */}
+            <span
+              className="hidden max-w-48 truncate rounded-full bg-card px-3 py-1 text-sm font-medium sm:inline"
+              title={roleTitle(me)}
+            >
+              {me.name}
             </span>
             <NotificationBell />
-            <button
-              type="button"
-              onClick={out}
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-card hover:bg-secondary"
-              aria-label="Sign out"
-              title="Sign out"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
+            <span className={cardView ? "inline-flex" : "hidden md:inline-flex"}>
+              <ThemeToggle theme={theme} onToggle={toggle} />
+            </span>
+            <SignOutButton always={cardView} onConfirm={out} />
             <Link
               to="/settings"
               className="flex h-9 w-9 items-center justify-center rounded-full bg-brand text-sm font-bold text-brand-foreground"
@@ -262,26 +419,98 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 gap-8 overflow-hidden px-4 sm:px-6">
-        <aside className="no-scrollbar hidden w-48 shrink-0 flex-col overflow-y-auto overscroll-contain py-8 md:flex">
-          <SideNav user={me} />
+      {/* Only the header spans the full width; the nav and content stay in the centered column. */}
+      <div
+        className={cn(
+          "mx-auto flex min-h-0 w-full max-w-7xl flex-1 overflow-hidden px-4 sm:px-6",
+          !cardView && "lg:gap-8",
+          !cardView && (menuOpen ? "md:gap-8" : "md:gap-0"),
+        )}
+      >
+        {!cardView && (
+        <aside
+          id="app-sidebar"
+          className={cn(
+            "no-scrollbar flex shrink-0 overflow-hidden max-md:hidden",
+            "md:transition-[width] md:duration-700 md:ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:md:transition-none",
+            menuOpen ? "md:w-48" : "md:w-0",
+            "lg:w-48 lg:overflow-visible",
+          )}
+        >
+          <div
+            className={cn(
+              "flex h-full w-48 flex-col overflow-y-auto overscroll-contain py-6 lg:py-8",
+              "transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+              menuOpen ? "translate-x-0" : "-translate-x-full",
+              "lg:translate-x-0",
+              !menuOpen && "max-lg:pointer-events-none",
+            )}
+          >
+            <div className="mb-3 flex justify-end lg:hidden">
+              <button
+                type="button"
+                className="flex size-11 items-center justify-center rounded-lg text-foreground hover:bg-card/60"
+                aria-label="Close menu"
+                onClick={() => setMenuOpen(false)}
+              >
+                <X className="size-5" />
+              </button>
+            </div>
+            <SideNav user={me} />
+          </div>
         </aside>
+        )}
 
         <main
           id="app-main"
-          className="no-scrollbar relative min-w-0 flex-1 overflow-y-auto overscroll-contain py-6 md:py-8"
+          tabIndex={-1}
+          className={cn(
+            "no-scrollbar relative min-w-0 flex-1 overflow-y-auto overscroll-contain pt-5 md:pt-8",
+            cardView ? "pb-10" : "pb-28 md:pb-10",
+            !cardView && !menuOpen && "md:pl-16 lg:pl-0",
+          )}
         >
-          <PillNav user={me} />
-          <div className="min-w-0 space-y-5">{children}</div>
-          <div className="mt-8 space-y-5 lg:hidden">
-            <RightRail user={me} />
+          {cardView && !onLauncher && (
+            <Link
+              to="/dashboard"
+              search={{}}
+              className="mb-5 inline-flex items-center gap-2 text-sm font-medium text-muted-foreground transition hover:text-foreground"
+            >
+              <ArrowLeft className="size-4" />
+              Back to dashboard
+            </Link>
+          )}
+          {/* Re-keyed per page so each page fades in. The case workspace is skipped: it is a
+              fixed modal, and an animating parent would shift it while the animation runs. */}
+          <div
+            key={path}
+            className={cn("min-w-0 space-y-5", !path.startsWith("/cases/") && "page-enter")}
+          >
+            {children}
           </div>
         </main>
-
-        <aside className="no-scrollbar hidden w-[280px] shrink-0 flex-col space-y-5 overflow-y-auto overscroll-contain py-8 lg:flex">
-          <RightRail user={me} />
-        </aside>
       </div>
+      {!cardView && (
+      <button
+        type="button"
+        className={cn(
+          "fixed z-40 hidden size-[3.25rem] items-center justify-center rounded-lg border border-border bg-background/80 text-foreground shadow-[0_10px_28px_rgba(15,35,64,0.12)] backdrop-blur-sm md:flex lg:hidden",
+          "left-[max(1rem,env(safe-area-inset-left))] top-[max(4.75rem,env(safe-area-inset-top))]",
+          "transition duration-300 motion-reduce:transition-none",
+          menuOpen && "pointer-events-none scale-90 opacity-0",
+        )}
+        aria-label="Open menu"
+        aria-expanded={menuOpen}
+        aria-controls="app-sidebar"
+        onClick={() => setMenuOpen(true)}
+      >
+        <Menu className="size-6" strokeWidth={2.25} />
+      </button>
+      )}
+      {!cardView && (
+      <BottomTabs user={me} theme={theme} onToggleTheme={toggle} onSignOut={out} />
+      )}
+      <Onboarding key={me.id} user={me} pages={NAV[me.role]} />
     </div>
   );
 }

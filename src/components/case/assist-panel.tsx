@@ -163,14 +163,14 @@ export function AssistPanel({
           </div>
 
           <div className="shrink-0 space-y-2 border-t border-border bg-card p-3">
-            <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+            <div className="flex flex-wrap gap-1.5">
               {chips.map((ch) => (
                 <button
                   key={ch.label}
                   type="button"
                   disabled={busy}
                   onClick={() => void ask(ch.prompt)}
-                  className="shrink-0 rounded-full bg-secondary px-3 py-1.5 text-xs font-semibold text-secondary-foreground transition hover:bg-accent disabled:opacity-50"
+                  className="min-h-11 rounded-full bg-secondary px-3 py-1.5 text-xs font-semibold text-secondary-foreground transition hover:bg-accent disabled:opacity-50 sm:min-h-0"
                 >
                   {ch.label}
                 </button>

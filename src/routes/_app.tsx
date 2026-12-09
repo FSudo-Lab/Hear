@@ -15,7 +15,7 @@ function AppLayout() {
   }, [ready, session, navigate]);
   if (!session)
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background">
+      <div className="flex min-h-dvh items-center justify-center bg-background px-4">
         <HearMark className="size-10 animate-pulse" title="Loading" />
       </div>
     );

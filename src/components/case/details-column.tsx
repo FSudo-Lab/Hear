@@ -1,3 +1,4 @@
+import { CASE_PERSON_ROLE_LABEL } from "@/lib/types";
 import { useRef, useState, type ReactNode } from "react";
 import {
   CheckCircle2,
@@ -15,12 +16,13 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { ConfirmButton } from "@/components/confirm";
 import { SeverityDot } from "@/components/case-rows";
 import { useRun } from "@/components/case/use-run";
 import { inputClass } from "@/components/form-bits";
 import { cn } from "@/lib/utils";
 import { errorText, getApi, useHear } from "@/lib/hear";
-import { fmtDate, fmtDateTime } from "@/lib/format";
+import { fmtDate, fmtDateTime, timeAgo } from "@/lib/format";
 import { EVIDENCE_TYPES, MAX_EVIDENCE_BYTES, type CaseView, type PersonRef } from "@/lib/types";
 
 type View = "details" | "review" | "evidence" | "timeline";
@@ -95,18 +97,30 @@ function Details({ c }: { c: CaseView }) {
       <div className="grid grid-cols-2 gap-2 text-sm">
         <Info label="Reported by">
           {c.reporter ? (
-            person(c.reporter)
+            c.reporter.name
           ) : (
-            <span className="inline-flex items-center gap-1">
+            <span
+              className="inline-flex items-center gap-1"
+              title="The reporter is visible to everyone who can access this case."
+            >
               <ShieldCheck className="h-3.5 w-3.5 text-primary" />
               Confidential
             </span>
           )}
         </Info>
         <Info label="Person reported">{person(c.accused)}</Info>
-        {c.involved.length > 0 && (
-          <Info label="Others involved" wide>
-            {c.involved.map((x) => x.name).join(", ")}
+        {c.people.length > 0 && (
+          <Info label="People in this case" wide>
+            <ul className="space-y-2">
+              {c.people.map((p, i) => (
+                <li key={i} className="break-words">
+                  <span className="font-medium">{p.name}</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {p.role === "other" ? `Other: ${p.roleOther}` : CASE_PERSON_ROLE_LABEL[p.role]}
+                  </span>
+                </li>
+              ))}
+            </ul>
           </Info>
         )}
         <Info label="Category">{c.category}</Info>
@@ -171,11 +185,19 @@ function Review({ c }: { c: CaseView }) {
             className={cn(inputClass, "h-auto py-2")}
           />
           <div className="flex flex-wrap gap-2">
-            <Button
+            <ConfirmButton
               disabled={busy}
               className="rounded-xl"
-              onClick={() =>
-                void run(
+              title="Approve this report?"
+              summary="HR will be able to start the investigation. The reporter is told the report was accepted."
+              details={[
+                { label: "Case", value: `${c.code} · ${c.category}` },
+                { label: "Against", value: c.accused.name },
+                ...(remarks.trim() ? [{ label: "Remarks", value: remarks.trim() }] : []),
+              ]}
+              confirmLabel="Yes, approve"
+              onConfirm={() =>
+                run(
                   () => getApi().decideReport(c.id, true, remarks),
                   "Report approved. HR can start the investigation.",
                 )
@@ -183,18 +205,26 @@ function Review({ c }: { c: CaseView }) {
             >
               <CheckCircle2 className="h-4 w-4" />
               Approve report
-            </Button>
-            <Button
+            </ConfirmButton>
+            <ConfirmButton
               disabled={busy}
               variant="secondary"
               className="rounded-xl"
-              onClick={() =>
-                void run(() => getApi().decideReport(c.id, false, remarks), "Report rejected.")
+              tone="danger"
+              title="Reject this report?"
+              summary="The case stops here and the reporter sees your remarks."
+              details={[
+                { label: "Case", value: `${c.code} · ${c.category}` },
+                { label: "Remarks", value: remarks.trim() || "None written yet" },
+              ]}
+              confirmLabel="Yes, reject"
+              onConfirm={() =>
+                run(() => getApi().decideReport(c.id, false, remarks), "Report rejected.")
               }
             >
               <XCircle className="h-4 w-4" />
               Reject report
-            </Button>
+            </ConfirmButton>
           </div>
         </ActionBox>
       )}
@@ -224,15 +254,22 @@ function Review({ c }: { c: CaseView }) {
             The employee did not reply within the period given. You can move to the decision based
             on the records you have.
           </p>
-          <Button
+          <ConfirmButton
             disabled={busy}
-            className="rounded-xl"
-            onClick={() =>
-              void run(() => getApi().proceedWithoutExplanation(c.id), "Moved to decision.")
+            className="rounded-xl w-fit"
+            title="Proceed to the decision?"
+            summary={`You are about to draft the Notice of Decision for ${c.accused.name} without a written explanation. This is recorded in the case timeline.`}
+            details={[
+              { label: "Case", value: c.code },
+              { label: "Deadline", value: c.nteDueAt ? fmtDateTime(c.nteDueAt) : "—" },
+            ]}
+            confirmLabel="Yes, proceed"
+            onConfirm={() =>
+              run(() => getApi().proceedWithoutExplanation(c.id), "Moved to decision.")
             }
           >
             Proceed to decision
-          </Button>
+          </ConfirmButton>
         </ActionBox>
       )}
 
@@ -356,7 +393,10 @@ function Evidence({ c }: { c: CaseView }) {
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{e.fileName}</span>
                     <span className="text-xs text-muted-foreground">
-                      {size(e.size)} · {e.uploaderLabel} · {fmtDate(e.uploadedAt)}
+                      {size(e.size)} · {e.uploaderLabel} ·{" "}
+                      <time dateTime={e.uploadedAt} title={fmtDateTime(e.uploadedAt)}>
+                        {timeAgo(e.uploadedAt)}
+                      </time>
                     </span>
                   </span>
                   <span className="text-xs font-semibold text-primary">Open</span>
@@ -410,7 +450,10 @@ function Timeline({ c }: { c: CaseView }) {
             />
             <p className="font-medium leading-snug">{l.action}</p>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              {l.actorLabel} · {fmtDateTime(l.at)}
+              {l.actorLabel} ·{" "}
+              <time dateTime={l.at} title={fmtDateTime(l.at)}>
+                {timeAgo(l.at)}
+              </time>
             </p>
           </li>
         ))}
