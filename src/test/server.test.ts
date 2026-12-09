@@ -628,4 +628,79 @@ describe("exports", () => {
   });
 });
 
+describe("eSignature", () => {
+  it("saves PNG and JPG signatures up to 2 MB and reuses them on documents", async () => {
+    const emp = await as("ethan@demo.com");
+    const smallPng = "data:image/png;base64,iVBORw0KGgo=";
+    await emp.saveSignature(smallPng);
+    expect((await emp.getSession())?.signature).toBe(smallPng);
+
+    // ~1.5 MB base64 JPEG (would have failed the old 400 KB cap)
+    const largeJpg = `data:image/jpeg;base64,${"A".repeat(2_000_000)}`;
+    await emp.saveSignature(largeJpg);
+    expect((await emp.getSession())?.signature).toBe(largeJpg);
+
+    // Reused when signing a document
+    const hr = await as("hr@demo.com");
+    const paula = await as("approver@demo.com");
+    await paula.decideReport("c2", true, "Proceed.");
+    await hr.saveDocument(
+      "c2",
+      "nte",
+      {
+        to: "Ethan Cruz",
+        subject: "NTE",
+        allegations: "Details.",
+        policy: "Section 1.1",
+        instructions: "Reply in 5 days.",
+      },
+      { submit: true },
+    );
+    const nte = (await paula.getCase("c2")).documents.find((d) => d.kind === "nte")!;
+    await paula.decideDocument(nte.id, true, "", false);
+    const doc = await emp.saveDocument(
+      "c2",
+      "explanation",
+      { body: "My explanation." },
+      { submit: true, signature: true },
+    );
+    expect(doc.signature?.image).toBe(largeJpg);
+  });
+
+  it("rejects invalid file types or signatures over 2 MB", async () => {
+    const emp = await as("ethan@demo.com");
+    await expect(emp.saveSignature("data:image/gif;base64,R0lGODlh")).rejects.toThrow(
+      "Please upload a PNG or JPG image under 2 MB.",
+    );
+    const overTwoMb = `data:image/png;base64,${"A".repeat(2_800_000)}`;
+    await expect(emp.saveSignature(overTwoMb)).rejects.toThrow(
+      "Please upload a PNG or JPG image under 2 MB.",
+    );
+    expect((await emp.getSession())?.signature).toBeNull();
+  });
+
+  it("lets HR save an uploaded signature and apply it to NTEs", async () => {
+    const hr = await as("hr@demo.com");
+    const hrPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==";
+    await hr.saveSignature(hrPng);
+    expect((await hr.getSession())?.signature).toBe(hrPng);
+
+    const paula = await as("approver@demo.com");
+    await paula.decideReport("c2", true, "Proceed.");
+    const nte = await hr.saveDocument(
+      "c2",
+      "nte",
+      {
+        to: "Ethan Cruz",
+        subject: "NTE",
+        allegations: "Details.",
+        policy: "Section 1.1",
+        instructions: "Reply in 5 days.",
+      },
+      { submit: true, signature: true },
+    );
+    expect(nte.signature?.image).toBe(hrPng);
+  });
+});
+
 export type _ = HearApi;

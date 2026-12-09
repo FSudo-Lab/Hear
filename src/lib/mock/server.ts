@@ -674,10 +674,7 @@ export function createLocalApi(
     async saveSignature(dataUrl) {
       const db = await load();
       const u = me(db);
-      need(
-        !dataUrl || (dataUrl.startsWith("data:image/") && dataUrl.length < 600_000),
-        "Use a PNG or JPG signature under 400 KB.",
-      );
+      need(!dataUrl || isValidSignatureDataUrl(dataUrl), SIGNATURE_ERROR);
       u.signature = dataUrl;
       recordActivity(db, u.id, dataUrl ? "Updated eSignature" : "Removed eSignature");
       commit(db);
@@ -2136,4 +2133,16 @@ const kindLabel = (k: RefKind) =>
 export function resetLocalData() {
   localStorage.removeItem(DB_KEY);
   sessionStorage.removeItem(SESSION_KEY);
+}
+
+const MAX_SIGNATURE_BYTES = 2 * 1024 * 1024;
+const SIGNATURE_ERROR = "Please upload a PNG or JPG image under 2 MB.";
+
+function isValidSignatureDataUrl(dataUrl: string): boolean {
+  const match = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
+  if (!match) return false;
+  const b64 = match[2]!;
+  const padding = b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0;
+  const bytes = (b64.length * 3) / 4 - padding;
+  return bytes > 0 && bytes <= MAX_SIGNATURE_BYTES;
 }
