@@ -44,6 +44,7 @@ export interface CaseRec {
   subcategoryOther: string;
   severity: Severity;
   sourceId: string;
+  sourceOther?: string;
   incidentDateFrom: string;
   incidentDateTo: string | null;
   locationId: string;
@@ -114,6 +115,7 @@ export interface EvidenceRec {
   size: number;
   uploaderId: string;
   uploadedAt: string;
+  url?: string;
 }
 export interface NotifRec {
   id: string;

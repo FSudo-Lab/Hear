@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { createLocalApi, type KV } from "../lib/mock/server";
 import type { HearApi, ReportInput } from "../lib/types";
+import { MAX_EVIDENCE_BYTES, MAX_EVIDENCE_LINKS } from "../lib/types";
+import { assistReply } from "../lib/mock/assist";
 
 const kv = (): KV => {
   const m = new Map<string, string>();
@@ -153,6 +155,66 @@ describe("people in this case", () => {
 });
 
 describe("report submission rules", () => {
+  it.each(["ethan@demo.com", "hr@demo.com"])(
+    "accepts an unremembered location for %s",
+    async (email) => {
+      const reporter = await as(email);
+      const filed = await reporter.submitReport(report({ locationId: "unknown" }), []);
+      const restored = await (await as(email)).getCase(filed.id);
+      expect(restored.location).toBe("I can't remember");
+      const author = { name: "Test HR", position: "HR" };
+      expect(assistReply(restored, [], "summarize", author, clock).text).toContain(
+        "at a location the reporter could not recall",
+      );
+      expect(
+        assistReply(restored, [], "draft NTE", author, clock).draft?.fields["allegations"],
+      ).toContain("at a location the reporter could not recall");
+    },
+  );
+  it("requires 50 non-padding description characters", async () => {
+    const ethan = await as("ethan@demo.com");
+    for (const description of ["x".repeat(49), ` ${"x".repeat(49)} `, " ".repeat(50)]) {
+      await expect(ethan.submitReport(report({ description }), [])).rejects.toThrow(/at least 50/);
+    }
+    await expect(
+      ethan.submitReport(report({ description: "x".repeat(50) }), []),
+    ).resolves.toBeTruthy();
+    await expect(ethan.submitReport(report({ locationId: "invalid" }), [])).rejects.toThrow(
+      /Choose where/,
+    );
+  });
+  it.each(["ethan@demo.com", "hr@demo.com"])(
+    "persists a custom source of knowledge for %s",
+    async (email) => {
+      const reporter = await as(email);
+      const filed = await reporter.submitReport(
+        report({ sourceId: "other", sourceOther: "  Learned during an internal review.  " }),
+        [],
+      );
+      const reloaded = await as(email);
+      expect((await reloaded.getCase(filed.id)).source).toBe(
+        "Other: Learned during an internal review.",
+      );
+    },
+  );
+  it.each([undefined, "   ", "ab", "x".repeat(301)])(
+    "rejects missing or invalid custom source text (%#)",
+    async (sourceOther) => {
+      const ethan = await as("ethan@demo.com");
+      await expect(
+        ethan.submitReport(
+          report({ sourceId: "other", ...(sourceOther === undefined ? {} : { sourceOther }) }),
+          [],
+        ),
+      ).rejects.toThrow(/Describe how you know/);
+    },
+  );
+  it("ignores custom source text when a predefined source is selected", async () => {
+    const ethan = await as("ethan@demo.com");
+    const filed = await ethan.submitReport(report({ sourceOther: "Unused draft text" }), []);
+    expect((await ethan.getCase(filed.id)).source).toBe("I saw it happen");
+    expect(store.get("hear.db.v1")).not.toContain("Unused draft text");
+  });
   it("rejects future dates, short descriptions and conflicted approvers", async () => {
     const ethan = await as("ethan@demo.com");
     await expect(
@@ -186,7 +248,112 @@ describe("report submission rules", () => {
   });
 });
 
+describe("evidence attachments", () => {
+  it("persists shared links and lets authorized reviewers open them", async () => {
+    const ethan = await as("ethan@demo.com");
+    const urls = [
+      "https://drive.google.com/file/d/demo/view",
+      "https://onedrive.live.com/?id=demo",
+    ];
+    const filed = await ethan.submitReport(
+      report({ evidenceLinks: urls.map((url) => `  ${url}  `) }),
+      [],
+    );
+    const reloaded = await as("ethan@demo.com");
+    const evidence = await reloaded.listEvidence(filed.id);
+    expect(evidence.map((e) => e.mime)).toEqual(["text/uri-list", "text/uri-list"]);
+    expect(await reloaded.openEvidence(evidence[0]!.id)).toBe(urls[0]);
+    const hr = await as("hr@demo.com");
+    expect(await hr.openEvidence(evidence[1]!.id)).toBe(urls[1]);
+    const paula = await as("approver@demo.com");
+    expect(await paula.openEvidence(evidence[0]!.id)).toBe(urls[0]);
+    const mia = await as("mia@demo.com");
+    await expect(mia.openEvidence(evidence[0]!.id)).rejects.toThrow(/do not have access/);
+    await expect(anon().openEvidence(evidence[0]!.id)).rejects.toThrow(/session/);
+
+    await paula.decideReport(filed.id, true, "");
+    await hr.saveDocument(
+      filed.id,
+      "nte",
+      {
+        to: "Leo Garcia",
+        subject: "NTE",
+        allegations: "Synthetic allegations.",
+        policy: "Section 1.1",
+        instructions: "Reply in 5 days.",
+      },
+      { submit: true },
+    );
+    const nte = (await paula.getCase(filed.id)).documents.find((d) => d.kind === "nte")!;
+    await paula.decideDocument(nte.id, true, "", false);
+    const leo = await as("leo@demo.com");
+    expect(await leo.listEvidence(filed.id)).toEqual([]);
+    await expect(leo.openEvidence(evidence[0]!.id)).rejects.toThrow(/do not have access/);
+  });
+  it.each([
+    "javascript:alert(1)",
+    "data:text/html,test",
+    "ftp://example.com/file",
+    "not-a-url",
+    "https://user:password@example.com/file",
+  ])("rejects unsafe or invalid evidence links (%#)", async (url) => {
+    const ethan = await as("ethan@demo.com");
+    await expect(ethan.submitReport(report({ evidenceLinks: [url] }), [])).rejects.toThrow(
+      /valid evidence link/,
+    );
+  });
+  it("limits the number of evidence links", async () => {
+    const ethan = await as("ethan@demo.com");
+    await expect(
+      ethan.submitReport(
+        report({
+          evidenceLinks: Array.from(
+            { length: MAX_EVIDENCE_LINKS + 1 },
+            (_, i) => `https://example.com/${i}`,
+          ),
+        }),
+        [],
+      ),
+    ).rejects.toThrow(/evidence links/);
+  });
+  it("accepts files up to 500 MB and rejects larger files on submission and later upload", async () => {
+    // Override metadata to test the boundary without allocating 500 MB in the test runner.
+    const file = (size: number) => {
+      const attachment = new File(["synthetic PDF"], "test.pdf", { type: "application/pdf" });
+      Object.defineProperty(attachment, "size", { value: size });
+      return attachment;
+    };
+    expect(MAX_EVIDENCE_BYTES).toBe(500 * 1024 * 1024);
+    const ethan = await as("ethan@demo.com");
+    await expect(ethan.submitReport(report(), [file(MAX_EVIDENCE_BYTES + 1)])).rejects.toThrow(
+      /500 MB/,
+    );
+    const filed = await ethan.submitReport(report(), [file(MAX_EVIDENCE_BYTES)]);
+    expect((await ethan.listEvidence(filed.id))[0]!.size).toBe(MAX_EVIDENCE_BYTES);
+    await expect(
+      ethan.uploadEvidence(filed.id, [file(MAX_EVIDENCE_BYTES)]),
+    ).resolves.toBeUndefined();
+    await expect(ethan.uploadEvidence(filed.id, [file(MAX_EVIDENCE_BYTES + 1)])).rejects.toThrow(
+      /500 MB/,
+    );
+  });
+});
+
 describe("confidentiality", () => {
+  it("does not expose custom source text to case participants", async () => {
+    const ethan = await as("ethan@demo.com");
+    const filed = await ethan.submitReport(
+      report({ sourceId: "other", sourceOther: "Reporter-specific source details" }),
+      [],
+    );
+    const hr = await as("hr@demo.com");
+    await hr.addParticipant(filed.id, "u_mia");
+    const mia = await as("mia@demo.com");
+    const visible = await mia.getCase(filed.id);
+    expect(visible.source).toBe("Other");
+    expect(JSON.stringify(visible)).not.toContain("Reporter-specific source details");
+    expect((await hr.getCase(filed.id)).source).toContain("Reporter-specific source details");
+  });
   it("the accused cannot see a case before an NTE is issued", async () => {
     const ethan = await as("ethan@demo.com"); // accused in c2 (pending)
     const list = await ethan.listCases({});

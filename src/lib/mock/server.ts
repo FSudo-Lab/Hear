@@ -50,6 +50,8 @@ import {
   DESCRIPTION_MIN,
   EVIDENCE_TYPES,
   MAX_EVIDENCE_BYTES,
+  MAX_EVIDENCE_MB,
+  MAX_EVIDENCE_LINKS,
   NTE_DEADLINE_DAYS,
   STATUS_LABEL,
   STATUS_STAGE,
@@ -67,6 +69,7 @@ import {
 } from "./db";
 import { getBlob, putBlob } from "./blobs";
 import { assistReply } from "./assist";
+import { normalizeEvidenceUrl } from "../evidence";
 
 export interface KV {
   get(k: string): string | null;
@@ -417,8 +420,16 @@ export function createLocalApi(
       approver: ref(c.approverId),
       assignedHr: c.assignedHrId ? ref(c.assignedHrId) : null,
       description: staffOrReporter ? c.description : null,
-      source: db.ref.sources.find((s) => s.id === c.sourceId)?.name ?? "—",
-      location: db.ref.locations.find((s) => s.id === c.locationId)?.name ?? "—",
+      source:
+        c.sourceId === "other"
+          ? staffOrReporter && c.sourceOther
+            ? `Other: ${c.sourceOther}`
+            : "Other"
+          : (db.ref.sources.find((s) => s.id === c.sourceId)?.name ?? "—"),
+      location:
+        c.locationId === "unknown"
+          ? "I can't remember"
+          : (db.ref.locations.find((s) => s.id === c.locationId)?.name ?? "—"),
       incidentDateTo: c.incidentDateTo,
       explanationLapsed: c.explanationLapsed,
       resolutionSummary: rel === "accused" || rel === "participant" ? null : c.resolutionSummary,
@@ -491,10 +502,16 @@ export function createLocalApi(
         EVIDENCE_TYPES.some((t) => f.type.startsWith(t)),
         `"${f.name}" is not supported. Attach images, videos, audio or PDF files.`,
       );
-      need(f.size <= MAX_EVIDENCE_BYTES, `"${f.name}" is larger than 50 MB.`);
+      need(f.size <= MAX_EVIDENCE_BYTES, `"${f.name}" is larger than ${MAX_EVIDENCE_MB} MB.`);
     }
   }
-  async function storeFiles(db: DB, c: CaseRec, files: File[], u: UserRec) {
+  async function storeEvidence(
+    db: DB,
+    c: CaseRec,
+    files: File[],
+    u: UserRec,
+    links: string[] = [],
+  ) {
     for (const f of files) {
       const id = uid("ev");
       await putBlob(id, f);
@@ -506,6 +523,18 @@ export function createLocalApi(
         size: f.size,
         uploaderId: u.id,
         uploadedAt: iso(),
+      });
+    }
+    for (const url of links) {
+      db.evidence.push({
+        id: uid("ev"),
+        caseId: c.id,
+        fileName: url,
+        mime: "text/uri-list",
+        size: 0,
+        uploaderId: u.id,
+        uploadedAt: iso(),
+        url,
       });
     }
   }
@@ -979,12 +1008,20 @@ export function createLocalApi(
           (input.subcategoryOther ?? "").trim().length >= 3 || input.categoryId === "other",
           'Describe the subcategory in the "Other" field.',
         );
+      if (input.sourceId === "other") {
+        const sourceOther = (input.sourceOther ?? "").trim();
+        need(
+          sourceOther.length >= 3 && sourceOther.length <= 300,
+          "Describe how you know about this (3–300 characters).",
+        );
+      } else
+        need(
+          db.ref.sources.some((s) => s.id === input.sourceId && s.active),
+          "Tell us how you know about this.",
+        );
       need(
-        db.ref.sources.some((s) => s.id === input.sourceId && s.active),
-        "Tell us how you know about this.",
-      );
-      need(
-        db.ref.locations.some((s) => s.id === input.locationId && s.active),
+        input.locationId === "unknown" ||
+          db.ref.locations.some((s) => s.id === input.locationId && s.active),
         "Choose where it happened.",
       );
       if (input.departmentId === "other")
@@ -1023,6 +1060,17 @@ export function createLocalApi(
       );
       await validateFiles(files);
 
+      const links = input.evidenceLinks ?? [];
+      need(
+        Array.isArray(links) && links.length <= MAX_EVIDENCE_LINKS,
+        `Attach up to ${MAX_EVIDENCE_LINKS} evidence links.`,
+      );
+      const evidenceLinks = links.map((link) => {
+        const url = normalizeEvidenceUrl(link);
+        need(url, "Enter a valid evidence link starting with https:// or http://.");
+        return url!;
+      });
+
       let code: string;
       do code = `HEAR-${new Date(now()).getFullYear().toString().slice(2)}-${rand(4)}`;
       while (db.cases.some((c) => c.code === code));
@@ -1039,6 +1087,7 @@ export function createLocalApi(
         subcategoryOther: input.subcategoryOther?.trim() ?? "",
         severity: input.severity,
         sourceId: input.sourceId,
+        ...(input.sourceId === "other" ? { sourceOther: input.sourceOther!.trim() } : {}),
         incidentDateFrom: input.incidentDateFrom,
         incidentDateTo: input.incidentDateTo || null,
         locationId: input.locationId,
@@ -1059,7 +1108,7 @@ export function createLocalApi(
         version: 1,
       };
       db.cases.push(c);
-      await storeFiles(db, c, files, u);
+      await storeEvidence(db, c, files, u, evidenceLinks);
       log(
         db,
         c,
@@ -1548,7 +1597,7 @@ export function createLocalApi(
       );
       need(files.length > 0, "Choose at least one file.");
       await validateFiles(files);
-      await storeFiles(db, c, files, u);
+      await storeEvidence(db, c, files, u);
       touch(c);
       log(
         db,
@@ -1579,6 +1628,11 @@ export function createLocalApi(
         permsFor(db, c, u, rel).viewEvidence && (rel !== "reporter" || e!.uploaderId === u.id),
         "You do not have access to this file.",
       );
+      if (e!.url) {
+        const url = normalizeEvidenceUrl(e!.url);
+        need(url, "This evidence link is invalid.");
+        return url!;
+      }
       const blob = await getBlob(e!.id);
       need(blob, "This file is no longer available on this device.");
       return URL.createObjectURL(blob!);
@@ -1965,7 +2019,9 @@ export function createLocalApi(
           caseSub(c),
           c.severity,
           caseDept(db, c),
-          db.ref.locations.find((l) => l.id === c.locationId)?.name ?? "",
+          c.locationId === "unknown"
+            ? "I can't remember"
+            : (db.ref.locations.find((l) => l.id === c.locationId)?.name ?? ""),
           c.incidentDateFrom,
           c.createdAt.slice(0, 10),
           c.updatedAt.slice(0, 10),
