@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { CalendarDays } from "lucide-react";
 import { Calendar } from "@/components/ui/calendar";
@@ -23,6 +23,21 @@ export function DatePicker({
   invalid?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open || !triggerRef.current) return;
+
+    const trigger = triggerRef.current;
+    const scrollContainer = trigger.closest("#app-main");
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry && !entry.isIntersecting) setOpen(false);
+      },
+      { root: scrollContainer },
+    );
+    observer.observe(trigger);
+    return () => observer.disconnect();
+  }, [open]);
   const selected = value ? parseISO(value) : undefined;
   const today = format(new Date(), "yyyy-MM-dd");
   const choose = (date: Date | undefined) => {
@@ -34,6 +49,7 @@ export function DatePicker({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
+          ref={triggerRef}
           id={id}
           type="button"
           aria-invalid={invalid || undefined}
