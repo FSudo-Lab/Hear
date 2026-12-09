@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { getApi, useHear, useSession } from "@/lib/hear";
-import type { NotificationPrefs } from "@/lib/types";
+import type { NotificationPrefs, ReporterNameVisibility } from "@/lib/types";
 
 export const Route = createFileRoute("/_app/settings")({
   head: () => ({ meta: [{ title: "Settings — Hear" }] }),
@@ -38,6 +38,7 @@ function SettingsPage() {
         description={`${me.email} · ${roleTitle(me)} · ${me.userCode}`}
       />
       <Profile />
+      {(me.role === "hr" || me.role === "admin") && <HRSettings />}
       <Signature />
       <Notifications />
       <Appearance />
@@ -116,6 +117,47 @@ function Profile() {
           </Button>
         </div>
       </form>
+    </Panel>
+  );
+}
+
+function HRSettings() {
+  const settings = useHear(["company-settings"], (api) => api.getCompanySettings());
+  const current = settings.data?.reporterNameVisibility ?? "hidden";
+  const { run, busy } = useRun();
+
+  function selectVisibility(next: ReporterNameVisibility) {
+    if (next === current || busy) return;
+    void run(
+      () => getApi().updateCompanySettings({ reporterNameVisibility: next }),
+      `Reporter name visibility set to ${next === "shown" ? "Shown" : "Hidden"} for new cases.`,
+    );
+  }
+
+  return (
+    <Panel title="Reporters Confidentiality">
+      <div className="flex items-center justify-between gap-4 py-3">
+        <label htmlFor="reporter-visibility" className="min-w-0">
+          <span className="block text-sm font-medium">
+            Reporter name visible to reported employee
+          </span>
+          <span className="block text-xs text-muted-foreground">
+            When on, the reported employee sees the reporter&apos;s full name. When off, they see
+            &quot;Confidential reporter&quot;. This is saved on each new case only. HR, approvers,
+            and other roles always see the name.
+          </span>
+        </label>
+        {settings.isLoading ? (
+          <div className="h-5 w-9 shrink-0 animate-pulse rounded-full bg-muted" />
+        ) : (
+          <Switch
+            id="reporter-visibility"
+            checked={current === "shown"}
+            disabled={busy}
+            onCheckedChange={(on) => selectVisibility(on ? "shown" : "hidden")}
+          />
+        )}
+      </div>
     </Panel>
   );
 }
