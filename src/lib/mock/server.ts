@@ -276,7 +276,7 @@ export function createLocalApi(
     const mineToApprove = rel === "approver" && c.approverId === u.id;
     const pastDue = !!c.nteDueAt && now() > Date.parse(c.nteDueAt);
     return {
-      viewReporter: rel === "hr" || rel === "reporter",
+      viewReporter: true,
       viewEvidence: rel === "hr" || rel === "approver" || rel === "reporter",
       uploadEvidence: (rel === "reporter" || rel === "hr") && !closed,
       viewPrivateChat: rel === "reporter" || rel === "hr",
@@ -305,17 +305,15 @@ export function createLocalApi(
     );
   }
 
-  /** How a person is named to the viewer. The reporter's name is shown only to HR and to the reporter. */
+  /** How a person is named to the viewer. */
   function labelFor(
     db: DB,
     c: CaseRec,
     actorId: string | null,
     viewer: UserRec,
-    rel: Relation,
   ): string {
     if (!actorId) return "Hear";
     if (actorId === viewer.id) return "You";
-    if (actorId === c.reporterId && rel !== "hr") return "Confidential reporter";
     const a = userById(db, actorId);
     return a ? a.name : "Former user";
   }
@@ -368,13 +366,13 @@ export function createLocalApi(
       version: d.version,
       status: d.status,
       fields,
-      authorLabel: labelFor(db, c, d.authorId, u, rel),
+      authorLabel: labelFor(db, c, d.authorId, u),
       createdAt: d.createdAt,
       signature: d.signature,
       aiAssisted: d.aiAssisted,
       approval: d.approval
         ? {
-            byLabel: labelFor(db, c, d.approval.byId, u, rel),
+            byLabel: labelFor(db, c, d.approval.byId, u),
             at: d.approval.at,
             decision: d.approval.decision,
             remarks: d.approval.remarks,
@@ -388,9 +386,10 @@ export function createLocalApi(
     const p = permsFor(db, c, u, rel);
     const staffOrReporter = rel === "hr" || rel === "approver" || rel === "reporter";
     const ref = (id: string) => toRef(db, userById(db, id)!);
+    const reporter = ref(c.reporterId);
     return {
       ...summary(db, c, u, rel),
-      reporter: p.viewReporter ? ref(c.reporterId) : null,
+      reporter: p.viewReporter ? { id: reporter.id, name: reporter.name } : null,
       accused: ref(c.accusedId),
       involved: staffOrReporter ? c.involvedIds.map(ref) : [],
       people: staffOrReporter
@@ -411,10 +410,10 @@ export function createLocalApi(
       explanationLapsed: c.explanationLapsed,
       resolutionSummary: rel === "accused" || rel === "participant" ? null : c.resolutionSummary,
       participants: c.participantIds.map((id) => {
-        const r = ref(id);
+        const participant = ref(id);
         return id === c.reporterId && rel !== "hr" && id !== u.id
-          ? { ...r, name: "Confidential reporter", userCode: "—", department: null, position: "" }
-          : r;
+          ? { ...participant, userCode: "—", department: null, position: "" }
+          : participant;
       }),
       permissions: p,
       documents: db.docs
@@ -430,7 +429,7 @@ export function createLocalApi(
           caseCode: c.code,
           at: l.at,
           action: l.action,
-          actorLabel: labelFor(db, c, l.actorId, u, rel),
+          actorLabel: labelFor(db, c, l.actorId, u),
         })),
       version: c.version,
     };
@@ -1479,7 +1478,7 @@ export function createLocalApi(
           fileName: e.fileName,
           mime: e.mime,
           size: e.size,
-          uploaderLabel: labelFor(db, c, e.uploaderId, u, rel),
+          uploaderLabel: labelFor(db, c, e.uploaderId, u),
           uploadedAt: e.uploadedAt,
         }));
     },
@@ -1550,7 +1549,7 @@ export function createLocalApi(
           body: m.body,
           createdAt: m.createdAt,
           mine: m.senderId === u.id,
-          senderLabel: labelFor(db, c, m.senderId, u, rel),
+          senderLabel: labelFor(db, c, m.senderId, u),
         }));
     },
 
@@ -1594,7 +1593,7 @@ export function createLocalApi(
             r!,
             c.id,
             ch === "private" ? "New private message" : "New message in case chat",
-            `${c.code}: ${ch === "private" && rel === "reporter" ? "the reporter" : rel === "reporter" ? "Confidential reporter" : u.name} sent a message.`,
+            `${c.code}: ${u.name} sent a message.`,
             "messages",
           ),
         );
@@ -1731,7 +1730,7 @@ export function createLocalApi(
             caseCode: c.code,
             at: l.at,
             action: l.action,
-            actorLabel: labelFor(db, c, l.actorId, u, rel),
+            actorLabel: labelFor(db, c, l.actorId, u),
           };
         });
     },
