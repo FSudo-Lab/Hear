@@ -29,6 +29,13 @@ export function DatePicker({
 
     const trigger = triggerRef.current;
     const scrollContainer = trigger.closest("#app-main");
+    const origin = trigger.getBoundingClientRect().top;
+    const onScroll = (event: Event) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest("[data-radix-popper-content-wrapper]"))
+        return;
+      if (Math.abs(trigger.getBoundingClientRect().top - origin) > 12) setOpen(false);
+    };
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry && !entry.isIntersecting) setOpen(false);
@@ -36,7 +43,11 @@ export function DatePicker({
       { root: scrollContainer },
     );
     observer.observe(trigger);
-    return () => observer.disconnect();
+    document.addEventListener("scroll", onScroll, true);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("scroll", onScroll, true);
+    };
   }, [open]);
   const selected = value ? parseISO(value) : undefined;
   const today = format(new Date(), "yyyy-MM-dd");
