@@ -43,6 +43,7 @@ import {
   type PersonRef,
   type CasePerson,
   type ReportInput,
+  type ReporterNameVisibility,
 } from "@/lib/types";
 
 export const Route = createFileRoute("/_app/report")({
@@ -194,15 +195,25 @@ function ReportPage() {
   const people = useHear(["people"], (api) => api.listPeople());
   const approvers = useHear(["approvers"], (api) => api.listApprovers());
   const refData = useHear(["ref"], (api) => api.getReferenceData());
+  const companySettings = useHear(["company-settings"], (api) => api.getCompanySettings());
+  const reporterVisibility: ReporterNameVisibility =
+    companySettings.data?.reporterNameVisibility ?? "hidden";
+  const visibilityNotice =
+    reporterVisibility === "shown"
+      ? "Your name will be visible to the employee you report."
+      : "Your name will be kept confidential from the employee you report.";
   const [f, setF] = useState<Form>(EMPTY);
   const [files, setFiles] = useState<File[]>([]);
   const [errors, setErrors] = useState<Errors>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [confirmSubmit, setConfirmSubmit] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<{ id: string; code: string; trackingToken: string } | null>(
-    null,
-  );
+  const [done, setDone] = useState<{
+    id: string;
+    code: string;
+    trackingToken: string;
+    reporterNameVisibility: ReporterNameVisibility;
+  } | null>(null);
   const [drag, setDrag] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -383,10 +394,11 @@ function ReportPage() {
     };
     setBusy(true);
     try {
+      const submittedVisibility = reporterVisibility;
       const r = await getApi().submitReport(input, files);
       draft.clear();
       await qc.invalidateQueries();
-      setDone(r);
+      setDone({ ...r, reporterNameVisibility: submittedVisibility });
       window.scrollTo({ top: 0 });
     } catch (err) {
       setServerError(errorText(err));
@@ -418,7 +430,7 @@ function ReportPage() {
       <AlertDialog open={confirmSubmit} onOpenChange={setConfirmSubmit}>
         <ConfirmationContent
           title="Submit this report?"
-          summary="Your selected approver will receive the report for review."
+          summary={`Your selected approver will receive the report for review. ${visibilityNotice}`}
           confirmLabel="Submit report"
           onConfirm={sendReport}
         />
@@ -434,8 +446,7 @@ function ReportPage() {
             <p>
               <span className="font-semibold">Confidential, not anonymous.</span>{" "}
               <span className="text-muted-foreground">
-                Only HR will see your name. The person you report, the approver and anyone added to
-                the case will not.
+                {visibilityNotice} HR and your approver will also see your name.
               </span>
             </p>
           </div>
@@ -740,8 +751,9 @@ function ReportPage() {
                 </p>
               )}
               <PrivacyNote>
-                HR and your approver read this. The person you report does not see your words or
-                your name — they receive a formal Notice to Explain from HR.
+                {reporterVisibility === "shown"
+                  ? "HR and your approver read this. The person you report does not see your raw words — they receive a formal Notice to Explain from HR — though your name will be visible to them."
+                  : "HR and your approver read this. The person you report does not see your words or your name — they receive a formal Notice to Explain from HR."}
               </PrivacyNote>
             </div>
           </Section>
@@ -907,7 +919,7 @@ function ReportPage() {
             title="Choose an approver *"
             hint="The approver checks your report before the investigation starts. People named in the report cannot be the approver."
           >
-            <PrivacyNote>The approver sees the report, but not that you filed it.</PrivacyNote>
+            <PrivacyNote>The approver sees your report and your name while reviewing it.</PrivacyNote>
             <Field label="Approver *" htmlFor="approver" error={errors.approverId ?? null}>
               <Combobox
                 id="approver"
@@ -935,6 +947,7 @@ function ReportPage() {
 
           <div className="flex flex-col-reverse gap-3 border-t border-border pt-6 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1">
+              <p className="text-xs font-medium text-foreground">{visibilityNotice}</p>
               <p className="text-xs text-muted-foreground">
                 You'll get a case code and a tracking key to follow your report.
               </p>
@@ -997,7 +1010,12 @@ function Confirmation({
   result,
   onAnother,
 }: {
-  result: { id: string; code: string; trackingToken: string };
+  result: {
+    id: string;
+    code: string;
+    trackingToken: string;
+    reporterNameVisibility: ReporterNameVisibility;
+  };
   onAnother: () => void;
 }) {
   return (
@@ -1035,7 +1053,9 @@ function Confirmation({
         </div>
         <p className="mt-5 flex items-center justify-center gap-2 text-xs text-muted-foreground">
           <Lock className="size-3.5" />
-          Only HR can see that you filed this report.
+          {result.reporterNameVisibility === "shown"
+            ? "Your name will be visible to the employee you report."
+            : "Your name will be kept confidential from the employee you report."}
         </p>
         <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
           <Button asChild className="h-11">

@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Compass, type LucideIcon } from "lucide-react";
@@ -16,6 +16,7 @@ const descriptions = {
     "Choose a tab to manage the categories, departments or other options people see on report forms.",
   "/audit": "Enter an action or a person's name here to find matching changes in the audit log.",
   "/stats": "Choose a date range here to update the case counts and charts below.",
+  "/activity-log": "Filter by actor, search, or pick a date range, then open any entry to inspect its details.",
   "/activity": "Use this field to find a recent update by action or case code.",
   "/policies":
     "Switch between the Code of Conduct and the Sanction Table to look up a rule or its penalty.",

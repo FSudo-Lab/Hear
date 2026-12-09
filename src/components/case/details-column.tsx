@@ -18,7 +18,6 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/confirm";
-import { PrivacyNote } from "@/components/privacy-note";
 import { SeverityDot } from "@/components/case-rows";
 import { useRun } from "@/components/case/use-run";
 import { inputClass } from "@/components/form-bits";
@@ -105,21 +104,14 @@ function Details({ c }: { c: CaseView }) {
       <div className="grid grid-cols-2 gap-2 text-sm">
         <Info label="Reported by">
           {c.reporter ? (
-            <>
-              {person(c.reporter)}
-              <PrivacyNote className="mt-1 font-normal">
-                {c.relation === "reporter"
-                  ? "Only you and HR see this."
-                  : "Only HR and the reporter see this."}
-              </PrivacyNote>
-            </>
+            c.reporter.name
           ) : (
             <span
               className="inline-flex items-center gap-1"
-              title="Only HR can see who filed this report."
+              title="The reporter's identity is kept confidential from the reported employee."
             >
               <ShieldCheck className="h-3.5 w-3.5 text-primary" />
-              Confidential
+              Confidential reporter
             </span>
           )}
         </Info>

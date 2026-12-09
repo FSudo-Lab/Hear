@@ -1,6 +1,7 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 import {
+  ArrowLeft,
   BarChart3,
   BookOpen,
   FileText,
@@ -16,6 +17,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { CardViewProvider, useCardView } from "@/components/card-view";
 import { ConfirmButton } from "@/components/confirm";
 import { HearLogo } from "@/components/brand/logo";
 import { NotificationBell } from "@/components/notifications";
@@ -58,7 +60,7 @@ const NAV: Record<Role, NavItem[]> = {
     { to: "/report", label: "File a report", icon: Plus, short: "File" },
     { to: "/accounts", label: "Accounts", icon: Users },
     { to: "/stats", label: "Statistics", icon: BarChart3 },
-    { to: "/activity", label: "Recent activity", icon: History },
+    { to: "/activity-log", label: "Activity log", icon: ScrollText },
     { to: "/policies", label: "Code of Conduct", icon: BookOpen },
     { to: "/settings", label: "Settings", icon: Settings },
   ],
@@ -129,6 +131,67 @@ function SideNav({ user }: { user: Profile }) {
 
 const isActive = (path: string, to: string) =>
   path === to || (to !== "/dashboard" && path.startsWith(to + "/"));
+
+function isOverview(search: unknown) {
+  return (
+    !!search &&
+    typeof search === "object" &&
+    "view" in search &&
+    (search as { view?: unknown }).view === "overview"
+  );
+}
+
+const cardClass =
+  "relative flex min-h-36 flex-col items-center justify-center gap-3 rounded-xl border border-border bg-card px-3 py-6 text-center text-sm font-medium shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+/** Role links as cards. This page is only the launcher; the dashboard content is a separate view. */
+export function WorkspaceCards({ user }: { user: Profile }) {
+  const count = useActionCount();
+  return (
+    <section>
+      <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">What would you like to do?</h1>
+      <p className="mt-2 text-sm text-muted-foreground">Choose an area to continue.</p>
+      <nav
+        aria-label="Main"
+        className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
+      >
+        {NAV[user.role].map(({ to, label, icon: Icon, dot }) => {
+          const badge =
+            dot && count > 0 ? (
+              <span
+                className="absolute right-3 top-3 min-w-5 rounded-full bg-destructive px-1.5 text-center text-[11px] font-bold leading-5 text-destructive-foreground"
+                aria-label={`${count} need your action`}
+              >
+                {count}
+              </span>
+            ) : null;
+          if (to === "/dashboard") {
+            return (
+              <Link
+                key={to}
+                to="/dashboard"
+                search={{ view: "overview" }}
+                data-tour-feature="dashboard"
+                className={cardClass}
+              >
+                <Icon className="size-7 text-primary" strokeWidth={1.5} />
+                <span>{label}</span>
+                {badge}
+              </Link>
+            );
+          }
+          return (
+            <Link key={to} to={to} className={cardClass}>
+              <Icon className="size-7 text-primary" strokeWidth={1.5} />
+              <span>{label}</span>
+              {badge}
+            </Link>
+          );
+        })}
+      </nav>
+    </section>
+  );
+}
 
 /**
  * Phone navigation: a bottom tab bar with the four main items for the role,
@@ -263,7 +326,15 @@ function BottomTabs({
   );
 }
 
-function SignOutButton({ mobile = false, onConfirm }: { mobile?: boolean; onConfirm: () => void }) {
+function SignOutButton({
+  mobile = false,
+  always = false,
+  onConfirm,
+}: {
+  mobile?: boolean;
+  always?: boolean;
+  onConfirm: () => void;
+}) {
   return (
     <ConfirmButton
       title="Sign out of Hear?"
@@ -275,7 +346,7 @@ function SignOutButton({ mobile = false, onConfirm }: { mobile?: boolean; onConf
       className={
         mobile
           ? "h-auto w-full justify-start px-4 py-3 text-destructive"
-          : "hidden size-9 rounded-full bg-card p-0 md:flex"
+          : cn("size-9 rounded-full bg-card p-0", always ? "flex" : "hidden md:flex")
       }
     >
       <LogOut className="size-4" />
@@ -286,9 +357,20 @@ function SignOutButton({ mobile = false, onConfirm }: { mobile?: boolean; onConf
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { session, signOut } = useSession();
+  if (!session) return null;
+  return (
+    <CardViewProvider userId={session.user.id}>
+      <AppFrame signOut={signOut}>{children}</AppFrame>
+    </CardViewProvider>
+  );
+}
+
+function AppFrame({ children, signOut }: { children: ReactNode; signOut: () => Promise<void> }) {
+  const { session } = useSession();
   const navigate = useNavigate();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const { theme, toggle } = useTheme();
+  const { cardView } = useCardView();
   const [menuOpen, setMenuOpen] = useState(false);
   if (!session) return null;
   const me = session.user;
@@ -296,6 +378,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     await signOut();
     await navigate({ to: "/" });
   };
+  const search = useRouterState({ select: (s) => s.location.search });
+  const onLauncher = path === "/dashboard" && !isOverview(search);
 
   return (
     <div className="app-ui app-shell flex h-dvh flex-col overflow-hidden text-foreground">
@@ -307,7 +391,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </a>
       <header className="glass shrink-0 border-b border-border">
         <div className="flex h-16 w-full items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
-          <Link to="/dashboard" aria-label="Hear dashboard">
+          <Link to="/dashboard" search={{}} aria-label="Hear dashboard">
             <HearLogo className="h-8 md:h-9" />
           </Link>
           <div className="flex items-center gap-2 sm:gap-3">
@@ -319,10 +403,10 @@ export function AppShell({ children }: { children: ReactNode }) {
               {me.name}
             </span>
             <NotificationBell />
-            <span className="hidden md:inline-flex">
+            <span className={cardView ? "inline-flex" : "hidden md:inline-flex"}>
               <ThemeToggle theme={theme} onToggle={toggle} />
             </span>
-            <SignOutButton onConfirm={out} />
+            <SignOutButton always={cardView} onConfirm={out} />
             <Link
               to="/settings"
               className="flex h-9 w-9 items-center justify-center rounded-full bg-brand text-sm font-bold text-brand-foreground"
@@ -338,10 +422,12 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Only the header spans the full width; the nav and content stay in the centered column. */}
       <div
         className={cn(
-          "mx-auto flex min-h-0 w-full max-w-7xl flex-1 overflow-hidden px-4 sm:px-6 lg:gap-8",
-          menuOpen ? "md:gap-8" : "md:gap-0",
+          "mx-auto flex min-h-0 w-full max-w-7xl flex-1 overflow-hidden px-4 sm:px-6",
+          !cardView && "lg:gap-8",
+          !cardView && (menuOpen ? "md:gap-8" : "md:gap-0"),
         )}
       >
+        {!cardView && (
         <aside
           id="app-sidebar"
           className={cn(
@@ -373,15 +459,27 @@ export function AppShell({ children }: { children: ReactNode }) {
             <SideNav user={me} />
           </div>
         </aside>
+        )}
 
         <main
           id="app-main"
           tabIndex={-1}
           className={cn(
-            "no-scrollbar relative min-w-0 flex-1 overflow-y-auto overscroll-contain pb-28 pt-5 md:pb-10 md:pt-8",
-            !menuOpen && "md:pl-16 lg:pl-0",
+            "no-scrollbar relative min-w-0 flex-1 overflow-y-auto overscroll-contain pt-5 md:pt-8",
+            cardView ? "pb-10" : "pb-28 md:pb-10",
+            !cardView && !menuOpen && "md:pl-16 lg:pl-0",
           )}
         >
+          {cardView && !onLauncher && (
+            <Link
+              to="/dashboard"
+              search={{}}
+              className="mb-5 inline-flex items-center gap-2 text-sm font-medium text-muted-foreground transition hover:text-foreground"
+            >
+              <ArrowLeft className="size-4" />
+              Back to dashboard
+            </Link>
+          )}
           {/* Re-keyed per page so each page fades in. The case workspace is skipped: it is a
               fixed modal, and an animating parent would shift it while the animation runs. */}
           <div
@@ -392,6 +490,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </main>
       </div>
+      {!cardView && (
       <button
         type="button"
         className={cn(
@@ -407,7 +506,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         <Menu className="size-6" strokeWidth={2.25} />
       </button>
+      )}
+      {!cardView && (
       <BottomTabs user={me} theme={theme} onToggleTheme={toggle} onSignOut={out} />
+      )}
       <Onboarding key={me.id} user={me} pages={NAV[me.role]} />
     </div>
   );

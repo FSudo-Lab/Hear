@@ -50,6 +50,14 @@ export interface PersonRef {
   approverNumber?: number | null;
 }
 
+export type ReporterRef = Pick<PersonRef, "id" | "name">;
+
+export type ReporterNameVisibility = "hidden" | "shown";
+
+export interface CompanySettings {
+  reporterNameVisibility: ReporterNameVisibility;
+}
+
 export interface Session {
   user: Profile;
   signature: string | null; // data URL of the saved eSignature, only for the owner
@@ -200,8 +208,10 @@ export interface CaseSummary {
 }
 
 export interface CaseView extends CaseSummary {
-  /** null when the viewer may not see who reported. */
-  reporter: PersonRef | null;
+  /** Null when the reporter identity is unavailable to this case viewer. */
+  reporter: ReporterRef | null;
+  /** Visibility of the reporter's name to the reported employee, snapshotted at filing. */
+  reporterNameVisibility: ReporterNameVisibility;
   accused: PersonRef;
   involved: PersonRef[];
   people: CasePerson[];
@@ -355,6 +365,19 @@ export interface AuditEntry {
   action: string;
 }
 
+export type ActivityFilter = "all" | "mine" | "employee" | "approver";
+
+export interface ActivityLogEntry {
+  id: string;
+  at: string;
+  action: string;
+  actorLabel: string;
+  actorRole: Role | "system";
+  isMine: boolean;
+  caseId: string | null;
+  caseCode: string | null;
+}
+
 export interface AssistReply {
   text: string;
   draft?: { kind: DocKind; fields: Record<string, string> };
@@ -403,6 +426,10 @@ export interface HearApi {
     patch: Partial<Pick<Profile, "name" | "position" | "departmentId" | "active">>,
   ): Promise<Profile>;
 
+  // company settings
+  getCompanySettings(): Promise<CompanySettings>;
+  updateCompanySettings(patch: Partial<CompanySettings>): Promise<CompanySettings>;
+
   // reference data
   getReferenceData(includeInactive?: boolean): Promise<ReferenceData>;
   saveRefItem(kind: RefKind, item: Partial<Category> & { name: string }): Promise<void>;
@@ -443,6 +470,7 @@ export interface HearApi {
   markNotificationsRead(id?: string): Promise<void>;
   getDashboard(): Promise<DashboardCounts>;
   getRecentActivity(): Promise<LogEntry[]>;
+  listActivityLog(filter?: ActivityFilter): Promise<ActivityLogEntry[]>;
   getStats(f: { from?: string; to?: string; categoryId?: string }): Promise<Stats>;
   exportCsv(f: CaseFilters): Promise<string>;
 

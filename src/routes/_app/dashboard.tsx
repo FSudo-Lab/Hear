@@ -16,7 +16,8 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
-import { Panel, greeting } from "@/components/app-shell";
+import { Panel, WorkspaceCards, greeting } from "@/components/app-shell";
+import { useCardView } from "@/components/card-view";
 import { CaseRows } from "@/components/case-rows";
 import { RowSkeleton, StatSkeleton } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
@@ -25,7 +26,15 @@ import { cn } from "@/lib/utils";
 import type { CaseSearch } from "@/lib/search";
 import type { DashboardCounts, Profile } from "@/lib/types";
 
+/** Card view opens the real dashboard only from its card. The launcher stays at /dashboard. */
+export type DashboardSearch = { view?: "overview" };
+
+function validateDashboardSearch(s: Record<string, unknown>): DashboardSearch {
+  return s.view === "overview" ? { view: "overview" } : {};
+}
+
 export const Route = createFileRoute("/_app/dashboard")({
+  validateSearch: validateDashboardSearch,
   head: () => ({ meta: [{ title: "Dashboard — Hear" }] }),
   component: Dashboard,
 });
@@ -217,6 +226,8 @@ function StatCard({ card, first }: { card: Card; first: boolean }) {
 
 function Dashboard() {
   const { session } = useSession();
+  const { cardView } = useCardView();
+  const { view } = Route.useSearch();
   const u = session!.user;
   const dash = useHear(["dashboard"], (api) => api.getDashboard());
   const cases = useHear(
@@ -226,6 +237,8 @@ function Dashboard() {
   );
   const all = cases.data ?? [];
   const cards = dash.data ? cardsFor(u, dash.data) : [];
+
+  if (cardView && view !== "overview") return <WorkspaceCards user={u} />;
 
   return (
     <>

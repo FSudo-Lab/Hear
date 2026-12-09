@@ -78,7 +78,9 @@ export function ChatColumn({ c }: { c: CaseView }) {
           ? reporterSide
             ? "Only you and HR can read this."
             : "Only HR and the reporter can read this."
-          : "Visible to HR, the approver and people HR added. The reporter's name stays hidden."}
+          : c.reporterNameVisibility === "shown"
+            ? "Visible to HR, the approver and people HR added. Reporter names are visible to case viewers."
+            : "Visible to HR, the approver and people HR added. The reporter's name stays hidden from the reported employee."}
       </p>
       <Thread
         key={ch}
@@ -277,7 +279,9 @@ function Participants({ c }: { c: CaseView }) {
             />
             {pick === c.reporter?.id && (
               <p className="text-xs text-muted-foreground">
-                Others in the chat will see them as “Confidential reporter”.
+                {c.reporterNameVisibility === "shown"
+                  ? "Other chat participants can see the reporter's name."
+                  : "The reported employee in this chat will see them as “Confidential reporter”. Other participants see their name."}
               </p>
             )}
             <Button

@@ -1,10 +1,12 @@
 import type {
   Category,
   CasePerson,
+  CompanySettings,
   DocKind,
   DocStatus,
   NotificationPrefs,
   RefItem,
+  ReporterNameVisibility,
   Role,
   Severity,
   CaseStatus,
@@ -59,6 +61,7 @@ export interface CaseRec {
   createdAt: string;
   updatedAt: string;
   closedAt: string | null;
+  reporterNameVisibility?: ReporterNameVisibility;
   version: number;
 }
 
@@ -141,6 +144,15 @@ export interface AuditRec {
   action: string;
 }
 
+export interface ActivityRec {
+  id: string;
+  at: string;
+  actorId: string | null;
+  action: string;
+  caseId?: string | null;
+  audience?: Audience;
+}
+
 export interface DB {
   schema: 1;
   rev: number;
@@ -153,6 +165,8 @@ export interface DB {
   notifications: NotifRec[];
   invitations: InviteRec[];
   audit: AuditRec[];
+  activities?: ActivityRec[];
+  settings?: CompanySettings;
   ref: {
     categories: Category[];
     departments: RefItem[];
@@ -344,6 +358,7 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
     createdAt: c1Filed,
     updatedAt: daysAgo(7, 14),
     closedAt: null,
+    reporterNameVisibility: "hidden",
     version: 6,
   };
   const c2Filed = daysAgo(3, 15);
@@ -377,6 +392,7 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
     createdAt: c2Filed,
     updatedAt: c2Filed,
     closedAt: null,
+    reporterNameVisibility: "hidden",
     version: 1,
   };
 
@@ -543,6 +559,8 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
     audit: [
       { id: "a1", at: daysAgo(60), actorId: "u_admin", action: "Workspace created with demo data" },
     ],
+    activities: [],
+    settings: { reporterNameVisibility: "hidden" },
     ref: R,
   };
 }

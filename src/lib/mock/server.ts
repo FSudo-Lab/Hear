@@ -11,6 +11,8 @@
  */
 import type {
   AccountQuery,
+  ActivityFilter,
+  ActivityLogEntry,
   AppNotification,
   AssistReply,
   AuditEntry,
@@ -22,6 +24,7 @@ import type {
   CaseSummary,
   CaseView,
   Channel,
+  CompanySettings,
   DashboardCounts,
   DocKind,
   Evidence,
@@ -36,6 +39,7 @@ import type {
   RefKind,
   Relation,
   ReportInput,
+  ReporterNameVisibility,
   Role,
   Session,
   Stats,
@@ -204,6 +208,21 @@ export function createLocalApi(
       audience,
       ...(publicLabel ? { publicLabel } : {}),
     });
+  const recordActivity = (
+    db: DB,
+    actorId: string | null,
+    action: string,
+    opts?: { caseId?: string | null; audience?: Audience },
+  ) => {
+    db.activities ??= [];
+    db.activities.unshift({
+      id: uid("act"),
+      at: iso(),
+      actorId,
+      action,
+      ...(opts?.caseId ? { caseId: opts.caseId, audience: opts.audience ?? "staff" } : {}),
+    });
+  };
 
   type PrefKey = "newReports" | "statusChanges" | "approvals" | "messages";
   function notify(
@@ -240,6 +259,11 @@ export function createLocalApi(
       ? c.departmentOther || "Other"
       : (depName(db, c.departmentId) ?? "Unknown");
   const noticeIssued = (c: CaseRec) => STATUS_STAGE[c.status] >= 4 && c.status !== "rejected";
+  const companyReporterVisibility = (db: DB): ReporterNameVisibility =>
+    db.settings?.reporterNameVisibility ?? "hidden";
+  const caseReporterVisibility = (c: CaseRec): ReporterNameVisibility =>
+    c.reporterNameVisibility ?? "hidden";
+  const visibilityLabel = (v: ReporterNameVisibility) => (v === "shown" ? "Shown" : "Hidden");
 
   /** The single access rule. null = no access at all. Conflicted staff fall through to their personal relation only. */
   function relationOf(c: CaseRec, u: UserRec): Relation | null {
@@ -262,7 +286,7 @@ export function createLocalApi(
     const mineToApprove = rel === "approver" && c.approverId === u.id;
     const pastDue = !!c.nteDueAt && now() > Date.parse(c.nteDueAt);
     return {
-      viewReporter: rel === "hr" || rel === "reporter",
+      viewReporter: rel !== "accused" || caseReporterVisibility(c) === "shown",
       viewEvidence: rel === "hr" || rel === "approver" || rel === "reporter",
       uploadEvidence: (rel === "reporter" || rel === "hr") && !closed,
       viewPrivateChat: rel === "reporter" || rel === "hr",
@@ -291,17 +315,19 @@ export function createLocalApi(
     );
   }
 
-  /** How a person is named to the viewer. The reporter's name is shown only to HR and to the reporter. */
+  /** How a person is named to the viewer. */
   function labelFor(
     db: DB,
     c: CaseRec,
     actorId: string | null,
     viewer: UserRec,
-    rel: Relation,
+    rel?: Relation,
   ): string {
     if (!actorId) return "Hear";
     if (actorId === viewer.id) return "You";
-    if (actorId === c.reporterId && rel !== "hr") return "Confidential reporter";
+    if (rel === "accused" && actorId === c.reporterId && caseReporterVisibility(c) === "hidden") {
+      return "Confidential reporter";
+    }
     const a = userById(db, actorId);
     return a ? a.name : "Former user";
   }
@@ -374,9 +400,12 @@ export function createLocalApi(
     const p = permsFor(db, c, u, rel);
     const staffOrReporter = rel === "hr" || rel === "approver" || rel === "reporter";
     const ref = (id: string) => toRef(db, userById(db, id)!);
+    const reporter = ref(c.reporterId);
+    const visibility = caseReporterVisibility(c);
     return {
       ...summary(db, c, u, rel),
-      reporter: p.viewReporter ? ref(c.reporterId) : null,
+      reporter: p.viewReporter ? { id: reporter.id, name: reporter.name } : null,
+      reporterNameVisibility: visibility,
       accused: ref(c.accusedId),
       involved: staffOrReporter ? c.involvedIds.map(ref) : [],
       people: staffOrReporter
@@ -405,10 +434,19 @@ export function createLocalApi(
       explanationLapsed: c.explanationLapsed,
       resolutionSummary: rel === "accused" || rel === "participant" ? null : c.resolutionSummary,
       participants: c.participantIds.map((id) => {
-        const r = ref(id);
+        const participant = ref(id);
+        if (id === c.reporterId && rel === "accused" && visibility === "hidden") {
+          return {
+            ...participant,
+            name: "Confidential reporter",
+            userCode: "—",
+            department: null,
+            position: "",
+          };
+        }
         return id === c.reporterId && rel !== "hr" && id !== u.id
-          ? { ...r, name: "Confidential reporter", userCode: "—", department: null, position: "" }
-          : r;
+          ? { ...participant, userCode: "—", department: null, position: "" }
+          : participant;
       }),
       permissions: p,
       documents: db.docs
@@ -591,6 +629,7 @@ export function createLocalApi(
       need(password.length >= 8, "Use at least 8 characters for your password.");
       u!.passwordHash = await hashPassword(u!.email, password);
       u!.resetToken = null;
+      recordActivity(db, u!.id, "Reset account password");
       commit(db);
     },
 
@@ -603,6 +642,7 @@ export function createLocalApi(
       );
       need(next.length >= 8, "Use at least 8 characters for your new password.");
       u.passwordHash = await hashPassword(u.email, next);
+      recordActivity(db, u.id, "Changed account password");
       commit(db);
     },
 
@@ -617,6 +657,16 @@ export function createLocalApi(
       if (patch.departmentId !== undefined) u.departmentId = patch.departmentId;
       if (patch.notificationPrefs)
         u.notificationPrefs = { ...u.notificationPrefs, ...patch.notificationPrefs };
+      const prefsOnly =
+        patch.notificationPrefs &&
+        patch.name === undefined &&
+        patch.position === undefined &&
+        patch.departmentId === undefined;
+      recordActivity(
+        db,
+        u.id,
+        prefsOnly ? "Updated notification preferences" : "Updated profile details",
+      );
       commit(db);
       return toProfile(u);
     },
@@ -629,6 +679,7 @@ export function createLocalApi(
         "Use a PNG or JPG signature under 400 KB.",
       );
       u.signature = dataUrl;
+      recordActivity(db, u.id, dataUrl ? "Updated eSignature" : "Removed eSignature");
       commit(db);
     },
 
@@ -772,6 +823,38 @@ export function createLocalApi(
       );
       commit(db);
       return toProfile(t!);
+    },
+
+    // ----- company settings -----
+    async getCompanySettings(): Promise<CompanySettings> {
+      const db = await load();
+      me(db);
+      return { reporterNameVisibility: companyReporterVisibility(db) };
+    },
+
+    async updateCompanySettings(patch): Promise<CompanySettings> {
+      const db = await load();
+      const u = me(db);
+      need(
+        u.role === "hr" || u.role === "admin",
+        "Only HR or the System Admin can change company settings.",
+      );
+      const prev = companyReporterVisibility(db);
+      const next = patch.reporterNameVisibility ?? prev;
+      need(next === "hidden" || next === "shown", "Choose Hidden or Shown.");
+      db.settings = {
+        ...(db.settings ?? { reporterNameVisibility: prev }),
+        reporterNameVisibility: next,
+      };
+      if (next !== prev) {
+        audit(
+          db,
+          u.id,
+          `Changed "Reporter name visible to reported employee" from ${visibilityLabel(prev)} to ${visibilityLabel(next)}`,
+        );
+        commit(db);
+      }
+      return { reporterNameVisibility: next };
     },
 
     // ----- reference data -----
@@ -1021,6 +1104,7 @@ export function createLocalApi(
         createdAt: iso(),
         updatedAt: iso(),
         closedAt: null,
+        reporterNameVisibility: companyReporterVisibility(db),
         version: 1,
       };
       db.cases.push(c);
@@ -1281,6 +1365,11 @@ export function createLocalApi(
         }
         doc.createdAt = iso();
         touch(c);
+      } else {
+        recordActivity(db, u.id, `Saved ${DOC_LABEL[kind]} v${doc.version} draft`, {
+          caseId: c.id,
+          audience: kind === "explanation" ? "accused" : "staff",
+        });
       }
       commit(db);
       return toDoc(db, c, doc, u, rel);
@@ -1607,16 +1696,29 @@ export function createLocalApi(
           : [c.assignedHrId, ...c.participantIds];
       [...new Set(recipients)]
         .filter((r) => r && r !== u.id)
-        .forEach((r) =>
+        .forEach((r) => {
+          const senderName =
+            u.id === c.reporterId && r === c.accusedId && caseReporterVisibility(c) === "hidden"
+              ? "Confidential reporter"
+              : u.name;
           notify(
             db,
             r!,
             c.id,
             ch === "private" ? "New private message" : "New message in case chat",
-            `${c.code}: ${ch === "private" && rel === "reporter" ? "the reporter" : rel === "reporter" ? "Confidential reporter" : u.name} sent a message.`,
+            `${c.code}: ${senderName} sent a message.`,
             "messages",
-          ),
-        );
+          );
+        });
+      recordActivity(
+        db,
+        u.id,
+        ch === "private" ? "Sent a private message" : "Sent a message in case chat",
+        {
+          caseId: c.id,
+          audience: ch === "private" ? "reporter" : "staff",
+        },
+      );
       commit(db);
     },
 
@@ -1744,6 +1846,91 @@ export function createLocalApi(
             actorLabel: labelFor(db, c, l.actorId, u, rel),
           };
         });
+    },
+
+    async listActivityLog(filter: ActivityFilter = "all"): Promise<ActivityLogEntry[]> {
+      const db = await load();
+      const u = me(db);
+      need(u.role === "hr", "Only HR can view the activity log.");
+      const vis = new Map(visibleCases(db, u).map((x) => [x.c.id, x]));
+
+      const toCaseEntry = (
+        id: string,
+        at: string,
+        action: string,
+        actorId: string | null,
+        caseId: string,
+      ): ActivityLogEntry => {
+        const { c, rel } = vis.get(caseId)!;
+        const actor = actorId ? userById(db, actorId) : null;
+        const isMine = actorId === u.id;
+        const hideReporterRole = actorId === c.reporterId && rel !== "hr";
+        return {
+          id,
+          at,
+          action,
+          actorLabel: labelFor(db, c, actorId, u, rel),
+          actorRole: hideReporterRole ? "employee" : (actor?.role ?? "system"),
+          isMine,
+          caseId: c.id,
+          caseCode: c.code,
+        };
+      };
+
+      const caseLogs = db.logs
+        .filter((l) => vis.has(l.caseId) && audienceOk(l.audience, vis.get(l.caseId)!.rel))
+        .map((l) => toCaseEntry(l.id, l.at, l.action, l.actorId, l.caseId));
+
+      const extraActivities = (db.activities ?? []).flatMap((a): ActivityLogEntry[] => {
+        if (a.caseId) {
+          if (!vis.has(a.caseId) || !audienceOk(a.audience ?? "staff", vis.get(a.caseId)!.rel))
+            return [];
+          return [toCaseEntry(a.id, a.at, a.action, a.actorId, a.caseId)];
+        }
+        const actor = a.actorId ? userById(db, a.actorId) : null;
+        if (actor?.role === "admin") return [];
+        const isMine = a.actorId === u.id;
+        return [
+          {
+            id: a.id,
+            at: a.at,
+            action: a.action,
+            actorLabel: isMine ? "You" : (actor?.name ?? (a.actorId ? "Former user" : "Hear")),
+            actorRole: actor?.role ?? "system",
+            isMine,
+            caseId: null,
+            caseCode: null,
+          },
+        ];
+      });
+
+      const auditEntries = db.audit.map((a): ActivityLogEntry => {
+        const actor = userById(db, a.actorId);
+        const isMine = a.actorId === u.id;
+        return {
+          id: a.id,
+          at: a.at,
+          action: a.action,
+          actorLabel: isMine ? "You" : (actor?.name ?? "System"),
+          actorRole: actor?.role ?? "system",
+          isMine,
+          caseId: null,
+          caseCode: null,
+        };
+      });
+
+      const all = [...caseLogs, ...extraActivities, ...auditEntries].sort((a, b) =>
+        b.at.localeCompare(a.at),
+      );
+      const filtered =
+        filter === "mine"
+          ? all.filter((e) => e.isMine)
+          : filter === "employee"
+            ? all.filter((e) => e.actorRole === "employee")
+            : filter === "approver"
+              ? all.filter((e) => e.actorRole === "approver")
+              : all;
+      return filtered.slice(0, 200);
     },
 
     async getStats({ from, to, categoryId }): Promise<Stats> {
