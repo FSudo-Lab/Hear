@@ -41,6 +41,7 @@ import {
   MAX_EVIDENCE_BYTES,
   MAX_EVIDENCE_MB,
   MAX_EVIDENCE_LINKS,
+  policyLabel,
   type PersonRef,
   type CasePerson,
   type ReportInput,
@@ -74,6 +75,8 @@ type Form = {
   description: string;
   approverId: string;
   evidenceLinks: string[];
+  /** Published Code of Conduct section id, "none" for not sure, "" before choosing. */
+  policySectionId: string;
 };
 const EMPTY: Form = {
   accusedId: "",
@@ -93,6 +96,7 @@ const EMPTY: Form = {
   description: "",
   approverId: "",
   evidenceLinks: [],
+  policySectionId: "",
 };
 type Errors = Partial<Record<keyof Form | "files", string>>;
 
@@ -197,6 +201,7 @@ function ReportPage() {
   const approvers = useHear(["approvers"], (api) => api.listApprovers());
   const refData = useHear(["ref"], (api) => api.getReferenceData());
   const companySettings = useHear(["company-settings"], (api) => api.getCompanySettings());
+  const coc = useHear(["coc"], (api) => api.getCodeOfConduct());
   const reporterVisibility: ReporterNameVisibility =
     companySettings.data?.reporterNameVisibility ?? "hidden";
   const visibilityNotice =
@@ -276,6 +281,17 @@ function ReportPage() {
     })),
     { value: "other", label: "Other", detail: "Not in the list — describe it" },
   ];
+  // Only the live version: drafts never reach the report form.
+  const policyOpts: ComboOption[] = [
+    { value: "none", label: "I'm not sure", detail: "HR will match it to the right section" },
+    ...(coc.data?.sections ?? []).map((s) => ({
+      value: s.id,
+      label: policyLabel(s),
+      ...(s.content ? { detail: s.content.slice(0, 90) } : {}),
+      keywords: s.content.slice(0, 300),
+    })),
+  ];
+  const policyValid = !!coc.data?.sections.some((s) => s.id === f.policySectionId);
   // Departments follow the location: only that site's departments, or every site's
   // (grouped) when the reporter cannot remember where it happened. "Other" is always last.
   const unknownLocation = f.locationId === "unknown";
@@ -422,6 +438,7 @@ function ReportPage() {
       departmentId: f.departmentId,
       description: f.description.trim(),
       approverId: f.approverId,
+      ...(policyValid ? { policySectionId: f.policySectionId } : {}),
       evidenceLinks: f.evidenceLinks.filter((link) => link.trim()).map((link) => link.trim()),
       ...(f.categoryId === "other" ? { categoryOther: f.categoryOther.trim() } : {}),
       ...(f.subcategory === "Other" ? { subcategoryOther: f.subcategoryOther.trim() } : {}),
@@ -608,6 +625,29 @@ function ReportPage() {
                 />
               </Field>
             )}
+
+            <Field
+              label="Policy concerned"
+              htmlFor="policy"
+              hint={
+                coc.data
+                  ? "The Code of Conduct section this goes against, if you know it."
+                  : "No Code of Conduct is published yet. HR will match the policy."
+              }
+            >
+              <Combobox
+                id="policy"
+                disabled={!coc.data}
+                value={policyValid || f.policySectionId === "none" ? f.policySectionId : ""}
+                onChange={(v) => set("policySectionId", v)}
+                placeholder={
+                  coc.isPending ? "Loading the Code of Conduct…" : "Choose a section (optional)"
+                }
+                searchPlaceholder="Search by number, title or words…"
+                empty="No section matches."
+                options={policyOpts}
+              />
+            </Field>
 
             <Field
               label="How do you know about this? *"

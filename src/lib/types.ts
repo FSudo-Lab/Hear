@@ -165,6 +165,8 @@ export interface ReportInput {
   description: string;
   approverId: string;
   evidenceLinks?: string[];
+  /** Section id from the published Code of Conduct; omitted when the reporter is not sure. */
+  policySectionId?: string;
 }
 
 export const DESCRIPTION_MIN = 50;
@@ -227,6 +229,8 @@ export interface CaseView extends CaseSummary {
   incidentDateTo: string | null;
   explanationLapsed: boolean;
   resolutionSummary: string | null;
+  /** Code of Conduct section snapshotted when the report was filed; later versions do not change it. */
+  policy: PolicyRef | null;
   participants: PersonRef[];
   permissions: CasePermissions;
   documents: CaseDocument[];
@@ -382,6 +386,69 @@ export interface ActivityLogEntry {
   caseCode: string | null;
 }
 
+// ---------- Code of Conduct ----------
+/** One section or subsection. Depth comes from the number: "2" is a section, "2.1" sits under it. */
+export interface CocSection {
+  id: string;
+  number: string;
+  title: string;
+  content: string;
+  /** Set by the AI reader when it could not read this section with confidence. */
+  unsure?: boolean;
+  unsureReason?: string;
+}
+
+export interface CocVersion {
+  version: number;
+  sections: CocSection[];
+  publishedAt: string;
+  publishedByLabel: string;
+}
+
+/** The file a draft was filled from by the AI reader (H-015.3). */
+export interface CocImportSource {
+  fileName: string;
+  mime: string;
+  size: number;
+  importedAt: string;
+  /** Plain text the reader pulled out of the file, shown when the file cannot preview itself. */
+  text: string;
+  warnings: string[];
+}
+
+export interface CocDraft {
+  sections: CocSection[];
+  /** Live version this draft started from; null when nothing was published yet. */
+  basedOnVersion: number | null;
+  updatedAt: string | null;
+  updatedByLabel: string | null;
+  /** false while the draft is an unedited copy of the live version. */
+  dirty: boolean;
+  source: CocImportSource | null;
+}
+
+export interface PolicyRef {
+  sectionId: string;
+  number: string;
+  title: string;
+  version: number;
+}
+
+export const policyLabel = (p: Pick<PolicyRef, "number" | "title">) => `${p.number} - ${p.title}`;
+
+/** Depth of a section number: "3" → 0, "3.1" → 1, "3.1.2" → 2. */
+export const cocDepth = (number: string) => Math.max(0, number.split(".").length - 1);
+
+export const COC_FILE_TYPES: Record<string, string> = {
+  "application/pdf": "PDF",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "DOCX",
+  "image/png": "PNG",
+  "image/jpeg": "JPG",
+};
+export const COC_MAX_MB = 20;
+export const COC_TITLE_MAX = 150;
+export const COC_CONTENT_MAX = 20000;
+
 export interface AssistReply {
   text: string;
   draft?: { kind: DocKind; fields: Record<string, string> };
@@ -481,6 +548,22 @@ export interface HearApi {
   listActivityLog(filter?: ActivityFilter): Promise<ActivityLogEntry[]>;
   getStats(f: { from?: string; to?: string; categoryId?: string }): Promise<Stats>;
   exportCsv(f: CaseFilters): Promise<string>;
+
+  // code of conduct
+  /** The live version every signed-in user sees; null until HR publishes one. */
+  getCodeOfConduct(): Promise<CocVersion | null>;
+  /** HR only. The working copy; starts as a copy of the live version. */
+  getCocDraft(): Promise<CocDraft>;
+  /** HR only. Saves the working copy. Nothing changes for employees until publishCoc(). */
+  saveCocDraft(sections: CocSection[]): Promise<CocDraft>;
+  /** HR only. Throws the draft away and starts again from the live version. */
+  discardCocDraft(): Promise<CocDraft>;
+  /** HR only. Makes the draft the new live version, replacing the current one. */
+  publishCoc(): Promise<CocVersion>;
+  /** HR only. AI reads a PDF, DOCX, PNG or JPG and fills the draft for review; never publishes. */
+  importCocFile(file: File): Promise<CocDraft>;
+  /** HR only. Short-lived object URL of the file the draft was imported from. */
+  openCocSource(): Promise<string>;
 
   // assistant
   assist(caseId: string, prompt: string): Promise<AssistReply>;

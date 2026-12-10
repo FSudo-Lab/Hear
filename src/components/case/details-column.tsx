@@ -1,4 +1,4 @@
-import { CASE_PERSON_ROLE_LABEL } from "@/lib/types";
+import { CASE_PERSON_ROLE_LABEL, policyLabel } from "@/lib/types";
 import { useRef, useState, type ReactNode } from "react";
 import {
   CheckCircle2,
@@ -138,6 +138,14 @@ function Details({ c }: { c: CaseView }) {
         <Info label="Incident date">{dates}</Info>
         <Info label="Location">{c.location}</Info>
         <Info label="Department">{c.department}</Info>
+        {c.policy && (
+          <Info label="Policy concerned" wide>
+            {policyLabel(c.policy)}
+            <span className="ml-1 text-xs text-muted-foreground">
+              (Code of Conduct v{c.policy.version})
+            </span>
+          </Info>
+        )}
         <Info label="How it is known" wide>
           {c.source}
         </Info>

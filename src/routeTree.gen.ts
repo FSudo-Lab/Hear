@@ -22,12 +22,13 @@ import { Route as AppActivityLogRouteImport } from './routes/_app/activity-log'
 import { Route as AppAuditRouteImport } from './routes/_app/audit'
 import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
 import { Route as AppOptionsRouteImport } from './routes/_app/options'
-import { Route as AppPoliciesRouteImport } from './routes/_app/policies'
 import { Route as AppReportRouteImport } from './routes/_app/report'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppStatsRouteImport } from './routes/_app/stats'
 import { Route as AppCasesIndexRouteImport } from './routes/_app/cases/index'
 import { Route as AppCasesCaseIdRouteImport } from './routes/_app/cases/$caseId'
+import { Route as AppPoliciesIndexRouteImport } from './routes/_app/policies/index'
+import { Route as AppPoliciesEditRouteImport } from './routes/_app/policies/edit'
 import { Route as AppSettingsLocationsRouteImport } from './routes/_app/settings_.locations'
 
 const IndexRoute = IndexRouteImport.update({
@@ -94,11 +95,6 @@ const AppOptionsRoute = AppOptionsRouteImport.update({
   path: '/options',
   getParentRoute: () => AppRoute,
 } as any)
-const AppPoliciesRoute = AppPoliciesRouteImport.update({
-  id: '/policies',
-  path: '/policies',
-  getParentRoute: () => AppRoute,
-} as any)
 const AppReportRoute = AppReportRouteImport.update({
   id: '/report',
   path: '/report',
@@ -124,6 +120,16 @@ const AppCasesCaseIdRoute = AppCasesCaseIdRouteImport.update({
   path: '/cases/$caseId',
   getParentRoute: () => AppRoute,
 } as any)
+const AppPoliciesIndexRoute = AppPoliciesIndexRouteImport.update({
+  id: '/policies/',
+  path: '/policies/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPoliciesEditRoute = AppPoliciesEditRouteImport.update({
+  id: '/policies/edit',
+  path: '/policies/edit',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSettingsLocationsRoute = AppSettingsLocationsRouteImport.update({
   id: '/settings_/locations',
   path: '/settings/locations',
@@ -143,13 +149,14 @@ export interface FileRoutesByFullPath {
   '/audit': typeof AppAuditRoute
   '/dashboard': typeof AppDashboardRoute
   '/options': typeof AppOptionsRoute
-  '/policies': typeof AppPoliciesRoute
   '/report': typeof AppReportRoute
   '/settings': typeof AppSettingsRoute
   '/stats': typeof AppStatsRoute
   '/cases/$caseId': typeof AppCasesCaseIdRoute
+  '/policies/edit': typeof AppPoliciesEditRoute
   '/settings/locations': typeof AppSettingsLocationsRoute
   '/cases/': typeof AppCasesIndexRoute
+  '/policies/': typeof AppPoliciesIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -164,13 +171,14 @@ export interface FileRoutesByTo {
   '/audit': typeof AppAuditRoute
   '/dashboard': typeof AppDashboardRoute
   '/options': typeof AppOptionsRoute
-  '/policies': typeof AppPoliciesRoute
   '/report': typeof AppReportRoute
   '/settings': typeof AppSettingsRoute
   '/stats': typeof AppStatsRoute
   '/cases/$caseId': typeof AppCasesCaseIdRoute
+  '/policies/edit': typeof AppPoliciesEditRoute
   '/settings/locations': typeof AppSettingsLocationsRoute
   '/cases': typeof AppCasesIndexRoute
+  '/policies': typeof AppPoliciesIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -187,13 +195,14 @@ export interface FileRoutesById {
   '/_app/audit': typeof AppAuditRoute
   '/_app/dashboard': typeof AppDashboardRoute
   '/_app/options': typeof AppOptionsRoute
-  '/_app/policies': typeof AppPoliciesRoute
   '/_app/report': typeof AppReportRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/stats': typeof AppStatsRoute
   '/_app/cases/$caseId': typeof AppCasesCaseIdRoute
+  '/_app/policies/edit': typeof AppPoliciesEditRoute
   '/_app/settings_/locations': typeof AppSettingsLocationsRoute
   '/_app/cases/': typeof AppCasesIndexRoute
+  '/_app/policies/': typeof AppPoliciesIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -210,13 +219,14 @@ export interface FileRouteTypes {
     | '/audit'
     | '/dashboard'
     | '/options'
-    | '/policies'
     | '/report'
     | '/settings'
     | '/stats'
     | '/cases/$caseId'
+    | '/policies/edit'
     | '/settings/locations'
     | '/cases/'
+    | '/policies/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -231,13 +241,14 @@ export interface FileRouteTypes {
     | '/audit'
     | '/dashboard'
     | '/options'
-    | '/policies'
     | '/report'
     | '/settings'
     | '/stats'
     | '/cases/$caseId'
+    | '/policies/edit'
     | '/settings/locations'
     | '/cases'
+    | '/policies'
   id:
     | '__root__'
     | '/'
@@ -253,13 +264,14 @@ export interface FileRouteTypes {
     | '/_app/audit'
     | '/_app/dashboard'
     | '/_app/options'
-    | '/_app/policies'
     | '/_app/report'
     | '/_app/settings'
     | '/_app/stats'
     | '/_app/cases/$caseId'
+    | '/_app/policies/edit'
     | '/_app/settings_/locations'
     | '/_app/cases/'
+    | '/_app/policies/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -365,13 +377,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppOptionsRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/policies': {
-      id: '/_app/policies'
-      path: '/policies'
-      fullPath: '/policies'
-      preLoaderRoute: typeof AppPoliciesRouteImport
-      parentRoute: typeof AppRoute
-    }
     '/_app/report': {
       id: '/_app/report'
       path: '/report'
@@ -407,6 +412,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppCasesCaseIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/policies/': {
+      id: '/_app/policies/'
+      path: '/policies'
+      fullPath: '/policies/'
+      preLoaderRoute: typeof AppPoliciesIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/policies/edit': {
+      id: '/_app/policies/edit'
+      path: '/policies/edit'
+      fullPath: '/policies/edit'
+      preLoaderRoute: typeof AppPoliciesEditRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/settings_/locations': {
       id: '/_app/settings_/locations'
       path: '/settings/locations'
@@ -424,13 +443,14 @@ interface AppRouteChildren {
   AppAuditRoute: typeof AppAuditRoute
   AppDashboardRoute: typeof AppDashboardRoute
   AppOptionsRoute: typeof AppOptionsRoute
-  AppPoliciesRoute: typeof AppPoliciesRoute
   AppReportRoute: typeof AppReportRoute
   AppSettingsRoute: typeof AppSettingsRoute
   AppStatsRoute: typeof AppStatsRoute
   AppCasesCaseIdRoute: typeof AppCasesCaseIdRoute
+  AppPoliciesEditRoute: typeof AppPoliciesEditRoute
   AppSettingsLocationsRoute: typeof AppSettingsLocationsRoute
   AppCasesIndexRoute: typeof AppCasesIndexRoute
+  AppPoliciesIndexRoute: typeof AppPoliciesIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -440,13 +460,14 @@ const AppRouteChildren: AppRouteChildren = {
   AppAuditRoute: AppAuditRoute,
   AppDashboardRoute: AppDashboardRoute,
   AppOptionsRoute: AppOptionsRoute,
-  AppPoliciesRoute: AppPoliciesRoute,
   AppReportRoute: AppReportRoute,
   AppSettingsRoute: AppSettingsRoute,
   AppStatsRoute: AppStatsRoute,
   AppCasesCaseIdRoute: AppCasesCaseIdRoute,
+  AppPoliciesEditRoute: AppPoliciesEditRoute,
   AppSettingsLocationsRoute: AppSettingsLocationsRoute,
   AppCasesIndexRoute: AppCasesIndexRoute,
+  AppPoliciesIndexRoute: AppPoliciesIndexRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

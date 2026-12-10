@@ -12,7 +12,11 @@ import type {
   Severity,
   CaseStatus,
   Channel,
+  CocImportSource,
+  CocSection,
+  PolicyRef,
 } from "../types";
+import { CODE_OF_CONDUCT } from "../documents";
 
 export interface UserRec {
   id: string;
@@ -63,7 +67,31 @@ export interface CaseRec {
   updatedAt: string;
   closedAt: string | null;
   reporterNameVisibility?: ReporterNameVisibility;
+  /** Code of Conduct section snapshotted at filing; absent on cases filed before H-015. */
+  policy?: PolicyRef | null;
   version: number;
+}
+
+export interface CocVersionRec {
+  version: number;
+  sections: CocSection[];
+  publishedAt: string;
+  publishedById: string;
+}
+
+export interface CocDraftRec {
+  sections: CocSection[];
+  basedOnVersion: number | null;
+  updatedAt: string;
+  updatedById: string;
+  source: (CocImportSource & { blobId: string }) | null;
+}
+
+export interface CocStore {
+  /** Every published version, oldest first; the last one is live. */
+  versions: CocVersionRec[];
+  /** HR's working copy; null means "same as the live version". */
+  draft: CocDraftRec | null;
 }
 
 export interface DocRec {
@@ -168,6 +196,7 @@ export interface DB {
   audit: AuditRec[];
   activities?: ActivityRec[];
   settings?: CompanySettings;
+  coc?: CocStore;
   ref: {
     categories: Category[];
     departments: Department[];
@@ -609,6 +638,32 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
     ],
     activities: [],
     settings: { reporterNameVisibility: "hidden" },
+    coc: seedCoc(daysAgo(60)),
     ref: R,
   };
+}
+
+/** Demo Code of Conduct, published once by the seeded HR officer. */
+export function seedCoc(publishedAt: string): CocStore {
+  const parents: Record<string, string> = {
+    "1": "Respect and dignity",
+    "2": "Health and safety",
+    "3": "Integrity",
+    "4": "Conflicts of interest",
+    "5": "Confidentiality",
+    "6": "Attendance and conduct",
+    "7": "Speaking up",
+  };
+  const sections: CocSection[] = [];
+  for (const [n, title] of Object.entries(parents)) {
+    sections.push({ id: `coc${n}`, number: n, title, content: "" });
+    for (const s of CODE_OF_CONDUCT.filter((c) => c.section.split(".")[0] === n))
+      sections.push({
+        id: `coc${s.section.replace(".", "_")}`,
+        number: s.section,
+        title: s.title,
+        content: s.text,
+      });
+  }
+  return { versions: [{ version: 1, sections, publishedAt, publishedById: "u_hr" }], draft: null };
 }
