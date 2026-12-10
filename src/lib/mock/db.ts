@@ -27,6 +27,7 @@ export interface UserRec {
   departmentId: string | null;
   position: string;
   approverNumber: number | null;
+  approverTagged?: boolean;
   active: boolean;
   createdAt: string;
   passwordHash: string;

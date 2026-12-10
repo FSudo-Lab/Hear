@@ -477,6 +477,8 @@ export interface HearApi {
 
   // people & accounts
   listPeople(): Promise<PersonRef[]>;
+  listApproverTags(): Promise<{ person: PersonRef; tagged: boolean }[]>;
+  setApproverTag(id: string, tagged: boolean): Promise<void>;
   listApprovers(): Promise<PersonRef[]>;
   listAccounts(q: AccountQuery): Promise<{ rows: Profile[]; total: number }>;
   inviteUser(input: {
