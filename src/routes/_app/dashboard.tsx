@@ -268,7 +268,7 @@ function Dashboard() {
                   to: "/options",
                   icon: ListChecks,
                   title: "Report options",
-                  copy: "Categories, departments and locations",
+                  copy: "Categories, sources and positions",
                 },
                 {
                   to: "/audit",

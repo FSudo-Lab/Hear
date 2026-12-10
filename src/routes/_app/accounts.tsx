@@ -12,6 +12,7 @@ import {
   Search,
   UserPlus,
 } from "lucide-react";
+import { DepartmentName, DepartmentSelect } from "@/components/department-select";
 import { ConfirmButton } from "@/components/confirm";
 import { PageHeader, Panel } from "@/components/app-shell";
 import { useRun } from "@/components/case/use-run";
@@ -271,7 +272,7 @@ function AccountsList({
                 </span>
               </p>
               <p className="hidden truncate text-sm text-muted-foreground md:block">
-                {p.departmentId ? <DeptName id={p.departmentId} /> : "—"}
+                {p.departmentId ? <DepartmentName id={p.departmentId} /> : "—"}
               </p>
               <div className="col-start-2 row-start-1 flex items-center justify-end gap-1 md:col-start-auto md:row-start-auto">
                 <span
@@ -337,11 +338,6 @@ function AccountsList({
   );
 }
 
-function DeptName({ id }: { id: string }) {
-  const ref = useHear(["ref", "all"], (api) => api.getReferenceData(true));
-  return <>{ref.data?.departments.find((d) => d.id === id)?.name ?? "—"}</>;
-}
-
 function EditDialog({ p, me, onClose }: { p: Profile; me: Profile; onClose: () => void }) {
   const ref = useHear(["ref"], (api) => api.getReferenceData());
   const [name, setName] = useState(p.name);
@@ -391,19 +387,7 @@ function EditDialog({ p, me, onClose }: { p: Profile; me: Profile; onClose: () =
             </select>
           </Field>
           <Field label="Department" htmlFor="ed-dep">
-            <select
-              id="ed-dep"
-              className={cn(inputClass, "hear-select")}
-              value={dep}
-              onChange={(e) => setDep(e.target.value)}
-            >
-              <option value="">None</option>
-              {ref.data?.departments.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
+            <DepartmentSelect id="ed-dep" value={dep} onChange={setDep} />
           </Field>
           <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
             <Button type="submit" className="rounded-xl" disabled={busy}>
@@ -520,7 +504,6 @@ function InviteDialog({
   onClose: () => void;
   onSent: () => void;
 }) {
-  const ref = useHear(["ref"], (api) => api.getReferenceData());
   const roles: Role[] =
     me.role === "admin" ? ["hr", "approver", "employee"] : ["employee", "approver"];
   const [name, setName] = useState("");
@@ -598,19 +581,7 @@ function InviteDialog({
               </Field>
             )}
             <Field label="Department" htmlFor="inv-dep">
-              <select
-                id="inv-dep"
-                className={cn(inputClass, "hear-select")}
-                value={dep}
-                onChange={(e) => setDep(e.target.value)}
-              >
-                <option value="">None</option>
-                {ref.data?.departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
+              <DepartmentSelect id="inv-dep" value={dep} onChange={setDep} />
             </Field>
             <Button
               type="submit"
@@ -697,19 +668,7 @@ function ApproverDialog({ onClose }: { onClose: () => void }) {
               </select>
             </Field>
             <Field label="Department" htmlFor="ap-dep">
-              <select
-                id="ap-dep"
-                className={cn(inputClass, "hear-select")}
-                value={dep}
-                onChange={(e) => setDep(e.target.value)}
-              >
-                <option value="">None</option>
-                {ref.data?.departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
+              <DepartmentSelect id="ap-dep" value={dep} onChange={setDep} />
             </Field>
             <Button
               type="submit"

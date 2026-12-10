@@ -17,7 +17,18 @@ export type ComboOption = {
   detail?: string;
   keywords?: string;
   disabled?: boolean;
+  /** Options sharing a group are listed under that heading, in first-seen order. */
+  group?: string;
 };
+
+function byGroup(options: ComboOption[]) {
+  const groups = new Map<string, ComboOption[]>();
+  for (const o of options) {
+    const k = o.group ?? "";
+    groups.set(k, [...(groups.get(k) ?? []), o]);
+  }
+  return [...groups];
+}
 
 /**
  * The menu is portaled, so it stays on screen while the page moves and can cover the header.
@@ -125,23 +136,25 @@ export function Combobox({
           <CommandInput placeholder={searchPlaceholder ?? "Search…"} className="h-11" />
           <CommandList>
             <CommandEmpty>{empty}</CommandEmpty>
-            <CommandGroup>
-              {options.map((o) => (
-                <CommandItem
-                  key={o.value}
-                  value={o.value}
-                  keywords={[o.label, o.detail ?? "", o.keywords ?? ""]}
-                  disabled={o.disabled ?? false}
-                  onSelect={() => {
-                    onChange(o.value);
-                    setOpen(false);
-                  }}
-                  className="gap-2 py-2"
-                >
-                  <OptionRow o={o} selected={o.value === value} />
-                </CommandItem>
-              ))}
-            </CommandGroup>
+            {byGroup(options).map(([group, items]) => (
+              <CommandGroup key={group} {...(group ? { heading: group } : {})}>
+                {items.map((o) => (
+                  <CommandItem
+                    key={o.value}
+                    value={o.value}
+                    keywords={[o.label, o.detail ?? "", o.keywords ?? "", o.group ?? ""]}
+                    disabled={o.disabled ?? false}
+                    onSelect={() => {
+                      onChange(o.value);
+                      setOpen(false);
+                    }}
+                    className="gap-2 py-2"
+                  >
+                    <OptionRow o={o} selected={o.value === value} />
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            ))}
           </CommandList>
           {footer}
         </Command>

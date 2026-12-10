@@ -12,11 +12,11 @@ const descriptions = {
   "/cases":
     "Search for a case by code or category. Use the filters to narrow the list, then open a result to review the case.",
   "/accounts": "Use Invite to send an invitation to an employee or approver.",
-  "/options":
-    "Choose a tab to manage the categories, departments or other options people see on report forms.",
+  "/options": "Choose a tab to manage the categories and other options people see on report forms.",
   "/audit": "Enter an action or a person's name here to find matching changes in the audit log.",
   "/stats": "Choose a date range here to update the case counts and charts below.",
-  "/activity-log": "Filter by actor, search, or pick a date range, then open any entry to inspect its details.",
+  "/activity-log":
+    "Filter by actor, search, or pick a date range, then open any entry to inspect its details.",
   "/activity": "Use this field to find a recent update by action or case code.",
   "/policies":
     "Switch between the Code of Conduct and the Sanction Table to look up a rule or its penalty.",
