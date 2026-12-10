@@ -1,0 +1,141 @@
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { DocumentSheet } from "@/components/case/document-sheet";
+import { PAPER_SIZES, formatEffectivity } from "@/lib/documents";
+import type { CaseView } from "@/lib/types";
+
+const baseCase: CaseView = {
+  id: "c_nod",
+  code: "HEAR-26-NOD1",
+  status: "nod_review",
+  category: "Misconduct",
+  subcategory: "Attendance",
+  severity: "low",
+  department: "Operations",
+  accusedName: "Leo Garcia",
+  relation: "approver",
+  incidentDate: "2026-12-01",
+  createdAt: "2026-12-02T08:00:00.000Z",
+  updatedAt: "2026-12-02T09:00:00.000Z",
+  nteDueAt: null,
+  needsMyAction: false,
+  reporter: { id: "u_rep", name: "Ethan Cruz" },
+  accused: {
+    id: "u_acc",
+    userCode: "EMP-003",
+    name: "Leo Garcia",
+    role: "employee",
+    department: "Operations",
+    position: "Supervisor",
+  },
+  involved: [],
+  people: [],
+  approver: {
+    id: "u_app",
+    userCode: "APR-001",
+    name: "Paula Lim",
+    role: "approver",
+    department: null,
+    position: "Approver 1",
+  },
+  assignedHr: {
+    id: "u_hr",
+    userCode: "HR-001",
+    name: "Hannah Reyes",
+    role: "hr",
+    department: "HR",
+    position: "HR Officer",
+  },
+  description: "Details.",
+  source: "Direct report",
+  location: "Makati",
+  incidentDateTo: null,
+  explanationLapsed: false,
+  resolutionSummary: null,
+  participants: [],
+  permissions: {
+    viewReporter: true,
+    viewEvidence: true,
+    uploadEvidence: false,
+    viewPrivateChat: false,
+    viewGroupChat: true,
+    postGroupChat: false,
+    manageParticipants: false,
+    decideReport: false,
+    draftNte: false,
+    decideDocument: false,
+    submitExplanation: false,
+    proceedWithoutExplanation: false,
+    draftNod: false,
+    useAssistant: false,
+  },
+  documents: [],
+  log: [],
+  version: 1,
+};
+
+describe("Document format, paper size, and NOD effectivity", () => {
+  it("formats NOD effectivity values cleanly", () => {
+    expect(formatEffectivity("Effective immediately")).toBe("Effective immediately");
+    expect(formatEffectivity("Effective on 2026-12-15")).toBe("Effective on December 15, 2026");
+    expect(formatEffectivity("Effective on ")).toBe("");
+    expect(formatEffectivity("")).toBe("");
+  });
+
+  it("renders NOD with selected paper size, effectivity text, and approver full name", () => {
+    const { container, rerender } = render(
+      <DocumentSheet
+        kind="nod"
+        fields={{
+          to: "Leo Garcia",
+          from: "Hannah Reyes",
+          fromPosition: "HR Officer",
+          date: "2026-12-10",
+          caseCode: "HEAR-26-NOD1",
+          subject: "Notice of Decision",
+          findings: "Found liable.",
+          penalty: "1-day suspension",
+          effectivity: "Effective immediately",
+        }}
+        approval={{
+          byLabel: "You",
+          at: "2026-12-10T10:00:00.000Z",
+          decision: "approved",
+          remarks: "",
+          signature: null,
+        }}
+        caseView={baseCase}
+      />,
+    );
+
+    const article = container.querySelector("article")!;
+    expect(article.style.maxWidth).toBe(`${PAPER_SIZES.a4.widthPx}px`);
+    expect(article.style.minHeight).toBe(`${PAPER_SIZES.a4.minHeightPx}px`);
+    expect(screen.getByText("Effective immediately")).toBeInTheDocument();
+    expect(screen.getByText("Paula Lim")).toBeInTheDocument();
+    expect(screen.queryByText("You")).not.toBeInTheDocument();
+
+    rerender(
+      <DocumentSheet
+        kind="nod"
+        paperSize="legal"
+        fields={{
+          to: "Leo Garcia",
+          from: "Hannah Reyes",
+          fromPosition: "HR Officer",
+          date: "2026-12-10",
+          caseCode: "HEAR-26-NOD1",
+          subject: "Notice of Decision",
+          findings: "Found liable.",
+          penalty: "1-day suspension",
+          effectivity: "Effective on 2026-12-20",
+        }}
+        caseView={baseCase}
+      />,
+    );
+
+    expect(article.style.maxWidth).toBe(`${PAPER_SIZES.legal.widthPx}px`);
+    expect(article.style.minHeight).toBe(`${PAPER_SIZES.legal.minHeightPx}px`);
+    expect(screen.getByText("Effective on December 20, 2026")).toBeInTheDocument();
+  });
+});

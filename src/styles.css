@@ -132,20 +132,58 @@ select.hear-select {
 .app-ui h1, .app-ui h2, .app-ui h3 { font-family: inherit; letter-spacing: normal; }
 .app-ui .font-display { font-family: inherit; }
 
-/* Print only the document being viewed. */
+/* Print only the document being viewed, flowing across multiple pages as needed. */
 @media print {
-  body * { visibility: hidden !important; }
-  .print-area, .print-area * { visibility: visible !important; }
-  .print-area { position: absolute !important; inset: 0 !important; height: auto !important; overflow: visible !important; background: #fff !important; padding: 0 !important; }
-  .print-area .doc-sheet { box-shadow: none !important; max-width: none !important; }
-  .print-area .print-frame,
-  .print-area .print-frame-clip,
-  .print-area .print-page {
+  @page {
+    margin: 12mm;
+  }
+  html,
+  body,
+  body[data-scroll-locked] {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
     position: static !important;
-    width: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+  body:has(> .print-only) > :not(.print-only) {
+    display: none !important;
+  }
+  body > .print-only {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
     height: auto !important;
     overflow: visible !important;
-    transform: none !important;
+    background: #fff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  body > .print-only .doc-sheet {
+    box-shadow: none !important;
+    max-width: none !important;
+    width: 100% !important;
+    margin: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  body > .print-only .doc-sheet > div {
+    padding: 0 !important;
+  }
+  body:not(:has(> .print-only)) * { visibility: hidden !important; }
+  body:not(:has(> .print-only)) .print-area,
+  body:not(:has(> .print-only)) .print-area * { visibility: visible !important; }
+  body:not(:has(> .print-only)) .print-area {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+    padding: 0 !important;
   }
 }
 

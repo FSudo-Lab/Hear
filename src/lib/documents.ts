@@ -270,8 +270,32 @@ function numberWord(n: number) {
   );
 }
 
+export type PaperSize = "a4" | "letter" | "legal";
+
+export const PAPER_SIZES: Record<
+  PaperSize,
+  { label: string; cssSize: string; widthPx: number; minHeightPx: number }
+> = {
+  a4: { label: "A4", cssSize: "A4", widthPx: 794, minHeightPx: 1123 },
+  letter: { label: "Letter", cssSize: "letter", widthPx: 816, minHeightPx: 1056 },
+  legal: { label: "Legal", cssSize: "legal", widthPx: 816, minHeightPx: 1344 },
+};
+
+export const DEFAULT_PAPER_SIZE: PaperSize = "a4";
+
 export function formatDocDate(iso: string) {
   if (!iso) return "";
   const d = new Date(iso.length === 10 ? iso + "T00:00:00" : iso);
   return d.toLocaleDateString("en-PH", { year: "numeric", month: "long", day: "numeric" });
+}
+
+export function formatEffectivity(raw: string) {
+  const v = raw.trim();
+  if (!v) return "";
+  if (v === "Effective immediately") return "Effective immediately";
+  if (v.startsWith("Effective on")) {
+    const datePart = v.slice("Effective on".length).trim();
+    return datePart ? `Effective on ${formatDocDate(datePart)}` : "";
+  }
+  return v;
 }
