@@ -203,7 +203,10 @@ export function defaultFields(
 ): Record<string, string> {
   const accused = c.accused;
   const accusedPos = [accused.position, accused.department].filter(Boolean).join(", ");
-  const policy = guessPolicy(c.category);
+  // The section the reporter chose when filing (kept even after the Code of Conduct changes).
+  const policy = c.policy
+    ? `Code of Conduct, Section ${c.policy.number} — ${c.policy.title}`
+    : guessPolicy(c.category);
   if (kind === "nte") {
     return {
       to: accused.name,
