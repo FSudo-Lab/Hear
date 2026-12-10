@@ -74,9 +74,13 @@ export interface RefItem {
 export interface Category extends RefItem {
   subcategories: string[];
 }
+/** A department exists at exactly one location; the same name may repeat across locations. */
+export interface Department extends RefItem {
+  locationId: string;
+}
 export interface ReferenceData {
   categories: Category[];
-  departments: RefItem[];
+  departments: Department[];
   locations: RefItem[];
   sources: RefItem[];
   positions: RefItem[];
@@ -499,7 +503,11 @@ export interface HearApi {
 
   // reference data
   getReferenceData(includeInactive?: boolean): Promise<ReferenceData>;
-  saveRefItem(kind: RefKind, item: Partial<Category> & { name: string }): Promise<void>;
+  /** Locations and departments are HR only; a new department needs its locationId. */
+  saveRefItem(
+    kind: RefKind,
+    item: Partial<Category> & Partial<Pick<Department, "locationId">> & { name: string },
+  ): Promise<void>;
   setRefActive(kind: RefKind, id: string, active: boolean): Promise<void>;
   listAudit(): Promise<AuditEntry[]>;
 

@@ -18,6 +18,8 @@ import type {
   AuditEntry,
   CaseDocument,
   CasePerson,
+  Category,
+  Department,
   CaseFilters,
   CasePermissions,
   CaseStatus,
@@ -41,6 +43,7 @@ import type {
   Profile,
   PublicTrack,
   ReferenceData,
+  RefItem,
   RefKind,
   Relation,
   ReportInput,
@@ -68,6 +71,7 @@ import {
   defaultPrefs,
   hashPassword,
   seedCoc,
+  migrateDepartments,
   seedDb,
   type Audience,
   type CaseRec,
@@ -82,6 +86,7 @@ import { cocPublishProblem } from "../coc";
 import { getBlob, putBlob } from "./blobs";
 import { assistReply } from "./assist";
 import { normalizeEvidenceUrl } from "../evidence";
+import { deptLabel, isDeptUsable } from "../departments";
 
 export interface KV {
   get(k: string): string | null;
@@ -146,7 +151,11 @@ export function createLocalApi(
   let seeding: Promise<DB> | null = null;
   async function load(): Promise<DB> {
     const raw = store.get(DB_KEY);
-    if (raw) return JSON.parse(raw) as DB;
+    if (raw) {
+      const db = JSON.parse(raw) as DB;
+      if (migrateDepartments(db)) store.set(DB_KEY, JSON.stringify(db));
+      return db;
+    }
     seeding ??= seedDb(now()).then((d) => {
       store.set(DB_KEY, JSON.stringify(d));
       return d;
@@ -271,6 +280,13 @@ export function createLocalApi(
     c.departmentId === "other"
       ? c.departmentOther || "Other"
       : (depName(db, c.departmentId) ?? "Unknown");
+  /** "Location · Department", so same-named departments at different sites stay apart. */
+  const caseDeptLabel = (db: DB, c: CaseRec) => {
+    const d = db.ref.departments.find((x) => x.id === c.departmentId);
+    if (d) return deptLabel(db.ref, d);
+    const loc = db.ref.locations.find((l) => l.id === c.locationId)?.name;
+    return loc ? `${loc} · ${caseDept(db, c)}` : caseDept(db, c);
+  };
   const noticeIssued = (c: CaseRec) => STATUS_STAGE[c.status] >= 4 && c.status !== "rejected";
   const companyReporterVisibility = (db: DB): ReporterNameVisibility =>
     db.settings?.reporterNameVisibility ?? "hidden";
@@ -940,7 +956,10 @@ export function createLocalApi(
         includeInactive ? xs : xs.filter((x) => x.active);
       return {
         categories: f(db.ref.categories),
-        departments: f(db.ref.departments),
+        // A turned-off location hides its departments too.
+        departments: includeInactive
+          ? db.ref.departments
+          : db.ref.departments.filter((d) => isDeptUsable(db.ref, d)),
         locations: f(db.ref.locations),
         sources: f(db.ref.sources),
         positions: f(db.ref.positions),
@@ -950,30 +969,55 @@ export function createLocalApi(
     async saveRefItem(kind, item) {
       const db = await load();
       const u = me(db);
-      need(
-        u.role === "admin" || (u.role === "hr" && kind === "positions"),
-        "Only the System Admin can change report options.",
+      needRefAccess(u, kind);
+      const list: RefItem[] = db.ref[kind];
+      const name = item.name.trim().replace(/\s+/g, " ");
+      const place = kind === "locations" || kind === "departments";
+      need(name.length > 0, place ? `Enter a ${kindLabel(kind)} name.` : "Enter a name.");
+      need(place || name.length >= 2, "Enter a name.");
+      const existing = item.id ? list.find((y) => y.id === item.id) : undefined;
+      if (item.id && !existing) throw new HearError("Item not found.");
+      // Department names only need to be unique within their own location.
+      const locationId =
+        kind === "departments"
+          ? ((existing as Department | undefined)?.locationId ?? item.locationId ?? "")
+          : "";
+      const loc = db.ref.locations.find((l) => l.id === locationId);
+      if (kind === "departments") need(loc, "Choose the location this department belongs to.");
+      const peers =
+        kind === "departments"
+          ? db.ref.departments.filter((d) => d.locationId === locationId)
+          : list;
+      const same = peers.find(
+        (x) => x.name.toLowerCase() === name.toLowerCase() && x.id !== item.id,
       );
-      const list = db.ref[kind];
-      const name = item.name.trim();
-      need(name.length >= 2, "Enter a name.");
+      const where = kind === "departments" ? ` at ${loc!.name}` : "";
+      // Adding the name of a turned-off item turns it back on instead of duplicating it.
+      if (same && place && !item.id && !same.active) {
+        same.active = true;
+        audit(db, u.id, `Reactivated ${kindLabel(kind)} "${same.name}"${where}`);
+        commit(db);
+        return;
+      }
       need(
-        !list.some((x) => x.name.toLowerCase() === name.toLowerCase() && x.id !== item.id),
-        `"${name}" already exists.`,
+        !same,
+        same?.active === false
+          ? `"${same.name}"${where} already exists but is turned off. Turn it back on instead.`
+          : `"${name}" already exists${where}.`,
       );
-      if (item.id) {
-        const x = list.find((y) => y.id === item.id);
-        if (!x) throw new HearError("Item not found.");
-        const old = x.name;
-        x.name = name;
-        if ("subcategories" in x && item.subcategories) x.subcategories = clean(item.subcategories);
-        audit(db, u.id, `Renamed ${kindLabel(kind)} "${old}" to "${name}"`);
+      if (existing) {
+        const old = existing.name;
+        existing.name = name;
+        if ("subcategories" in existing && item.subcategories)
+          (existing as Category).subcategories = clean(item.subcategories);
+        audit(db, u.id, `Renamed ${kindLabel(kind)} "${old}" to "${name}"${where}`);
       } else {
         const it = { id: uid(kind.slice(0, 3)), name, active: true };
         if (kind === "categories")
           db.ref.categories.push({ ...it, subcategories: clean(item.subcategories ?? []) });
+        else if (kind === "departments") db.ref.departments.push({ ...it, locationId });
         else db.ref[kind].push(it);
-        audit(db, u.id, `Added ${kindLabel(kind)} "${name}"`);
+        audit(db, u.id, `Added ${kindLabel(kind)} "${name}"${where}`);
       }
       commit(db);
     },
@@ -981,14 +1025,16 @@ export function createLocalApi(
     async setRefActive(kind, id, active) {
       const db = await load();
       const u = me(db);
-      need(
-        u.role === "admin" || (u.role === "hr" && kind === "positions"),
-        "Only the System Admin can change report options.",
-      );
-      const x = db.ref[kind].find((y) => y.id === id);
+      needRefAccess(u, kind);
+      const x = (db.ref[kind] as RefItem[]).find((y) => y.id === id);
       if (!x) throw new HearError("Item not found.");
       x.active = active; // deactivate, never delete: old cases keep their labels
-      audit(db, u.id, `${active ? "Reactivated" : "Deactivated"} ${kindLabel(kind)} "${x.name}"`);
+      const d = kind === "departments" ? (x as Department) : null;
+      audit(
+        db,
+        u.id,
+        `${active ? "Reactivated" : "Deactivated"} ${kindLabel(kind)} "${d ? deptLabel(db.ref, d) : x.name}"`,
+      );
       commit(db);
     },
 
@@ -1102,11 +1148,14 @@ export function createLocalApi(
       );
       if (input.departmentId === "other")
         need((input.departmentOther ?? "").trim().length >= 2, "Enter the department name.");
-      else
+      else {
+        const dep = db.ref.departments.find((s) => s.id === input.departmentId);
+        need(dep && isDeptUsable(db.ref, dep), "Choose a department.");
         need(
-          db.ref.departments.some((s) => s.id === input.departmentId && s.active),
-          "Choose a department.",
+          input.locationId === "unknown" || dep!.locationId === input.locationId,
+          "Choose a department at the location you picked.",
         );
+      }
       const today = new Date(now()).toISOString().slice(0, 10);
       need(/^\d{4}-\d{2}-\d{2}$/.test(input.incidentDateFrom), "Enter the incident date.");
       need(input.incidentDateFrom <= today, "The incident date cannot be in the future.");
@@ -2061,7 +2110,7 @@ export function createLocalApi(
         total: cs.length,
         byStatus: count((c) => STATUS_LABEL[c.status]),
         byCategory: count((c) => caseCategory(db, c)),
-        byDepartment: count((c) => caseDept(db, c)),
+        byDepartment: count((c) => caseDeptLabel(db, c)),
         byMonth: [...months].map(([k, value]) => ({
           label: new Date(k + "-01T00:00:00").toLocaleDateString("en-PH", { month: "short" }),
           value,
@@ -2336,6 +2385,17 @@ export function createLocalApi(
   }
 
   return api;
+}
+
+/**
+ * Locations and their departments belong to HR; positions to HR or the System Admin;
+ * other report options to the System Admin.
+ */
+function needRefAccess(u: { role: string }, kind: RefKind) {
+  if (kind === "locations" || kind === "departments") {
+    if (u.role !== "hr") throw new HearError("Only HR can manage locations and departments.");
+  } else if (!(u.role === "admin" || (u.role === "hr" && kind === "positions")))
+    throw new HearError("Only the System Admin can change report options.");
 }
 
 const clean = (xs: string[]) => [

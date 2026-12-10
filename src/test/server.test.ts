@@ -704,3 +704,112 @@ describe("eSignature", () => {
 });
 
 export type _ = HearApi;
+
+describe("HR locations and departments", () => {
+  it("only HR can manage locations and departments", async () => {
+    const admin = await as("admin@demo.com");
+    await expect(admin.saveRefItem("locations", { name: "Iloilo branch" })).rejects.toThrow(
+      /Only HR/,
+    );
+    await expect(admin.setRefActive("departments", "dep1", false)).rejects.toThrow(/Only HR/);
+    const ethan = await as("ethan@demo.com");
+    await expect(
+      ethan.saveRefItem("departments", { name: "Sales", locationId: "loc1" }),
+    ).rejects.toThrow(/Only HR/);
+
+    const hr = await as("hr@demo.com");
+    await hr.saveRefItem("locations", { name: "  Iloilo   branch " });
+    const loc = (await hr.getReferenceData()).locations.find((l) => l.name === "Iloilo branch")!;
+    await hr.saveRefItem("locations", { id: loc.id, name: "Iloilo office" });
+    await hr.saveRefItem("departments", { name: "Sales", locationId: loc.id });
+    const sales = (await hr.getReferenceData()).departments.filter((d) => d.name === "Sales");
+    expect(sales.map((d) => d.locationId)).toContain(loc.id);
+    expect(sales.length).toBeGreaterThan(1); // the same name lives at other locations too
+  });
+
+  it("rejects empty names, duplicate locations and duplicate departments within a location", async () => {
+    const hr = await as("hr@demo.com");
+    await expect(hr.saveRefItem("locations", { name: "   " })).rejects.toThrow(/location name/);
+    await expect(hr.saveRefItem("locations", { name: "cebu BRANCH" })).rejects.toThrow(
+      /already exists/,
+    );
+    await expect(hr.saveRefItem("locations", { id: "loc2", name: "Cebu branch" })).rejects.toThrow(
+      /already exists/,
+    );
+    await expect(hr.saveRefItem("departments", { name: " ", locationId: "loc1" })).rejects.toThrow(
+      /department name/,
+    );
+    await expect(
+      hr.saveRefItem("departments", { name: "finance", locationId: "loc1" }),
+    ).rejects.toThrow(/already exists at Head office, Makati/);
+    await expect(hr.saveRefItem("departments", { name: "Finance" })).rejects.toThrow(
+      /Choose the location/,
+    );
+  });
+
+  it("only accepts a department from the chosen location, or any when the location is unknown", async () => {
+    const ethan = await as("ethan@demo.com");
+    // dep16 is Operations at the Laguna warehouse (loc5), not at the head office (loc1)
+    await expect(
+      ethan.submitReport(report({ locationId: "loc1", departmentId: "dep16" }), []),
+    ).rejects.toThrow(/department at the location/);
+    await ethan.submitReport(report({ locationId: "loc5", departmentId: "dep16" }), []);
+    await ethan.submitReport(report({ locationId: "unknown", departmentId: "dep16" }), []);
+    await ethan.submitReport(
+      report({ locationId: "loc5", departmentId: "other", departmentOther: "Security" }),
+      [],
+    );
+  });
+
+  it("turning off hides from forms, keeps old reports, and never deletes", async () => {
+    const ethan = await as("ethan@demo.com");
+    const filed = await ethan.submitReport(
+      report({ locationId: "loc4", departmentId: "dep14" }),
+      [],
+    );
+    const hr = await as("hr@demo.com");
+    await hr.setRefActive("locations", "loc4", false);
+    const form = await hr.getReferenceData();
+    expect(form.locations.map((l) => l.id)).not.toContain("loc4");
+    // its departments disappear with it, even though they are still switched on themselves
+    expect(form.departments.some((d) => d.locationId === "loc4")).toBe(false);
+    const all = await hr.getReferenceData(true);
+    expect(all.locations.find((l) => l.id === "loc4")!.active).toBe(false);
+    expect(all.departments.find((d) => d.id === "dep14")!.active).toBe(true);
+
+    const view = await (await as("ethan@demo.com")).getCase(filed.id);
+    expect(view.location).toBe("Davao branch");
+    expect(view.department).toBe("Sales");
+    await expect(
+      (await as("ethan@demo.com")).submitReport(
+        report({ locationId: "loc4", departmentId: "dep14" }),
+        [],
+      ),
+    ).rejects.toThrow();
+
+    await hr.setRefActive("departments", "dep1", false);
+    expect((await hr.getReferenceData()).departments.map((d) => d.id)).not.toContain("dep1");
+    // Adding a turned-off name again turns it back on instead of duplicating it.
+    await hr.saveRefItem("departments", { name: "Sales", locationId: "loc1" });
+    expect((await hr.getReferenceData()).departments.map((d) => d.id)).toContain("dep1");
+  });
+
+  it("stats label departments with their location", async () => {
+    const hr = await as("hr@demo.com");
+    const labels = (await hr.getStats({})).byDepartment.map((d) => d.label);
+    expect(labels).toContain("Warehouse, Laguna · Operations");
+  });
+
+  it("moves departments saved before locations existed under a location", async () => {
+    await (await as("hr@demo.com")).getReferenceData(); // seed
+    const raw = JSON.parse(store.get("hear.db.v1")!);
+    raw.ref.departments = raw.ref.departments
+      .slice(0, 8)
+      .map(({ locationId: _drop, ...d }: { locationId: string }) => d);
+    store.set("hear.db.v1", JSON.stringify(raw));
+    const ref = await (await as("hr@demo.com")).getReferenceData(true);
+    expect(ref.departments.every((d) => !!d.locationId)).toBe(true);
+    expect(ref.departments.find((d) => d.id === "dep2")!.locationId).toBe("loc1");
+    expect(ref.departments.some((d) => d.locationId === "loc5")).toBe(true);
+  });
+});

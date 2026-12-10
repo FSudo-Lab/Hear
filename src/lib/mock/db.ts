@@ -1,6 +1,7 @@
 import type {
   Category,
   CasePerson,
+  Department,
   CompanySettings,
   DocKind,
   DocStatus,
@@ -198,7 +199,7 @@ export interface DB {
   coc?: CocStore;
   ref: {
     categories: Category[];
-    departments: RefItem[];
+    departments: Department[];
     locations: RefItem[];
     sources: RefItem[];
     positions: RefItem[];
@@ -234,16 +235,12 @@ export function seedRef(): DB["ref"] {
       subcategories,
       active: true,
     })),
-    departments: ref("dep", [
-      "Sales",
-      "Finance",
-      "Operations",
-      "Human Resources",
-      "IT",
-      "Legal",
-      "Compliance",
-      "Marketing",
-    ]),
+    departments: SEED_DEPARTMENTS.map(([locationId, name], i) => ({
+      id: `dep${i + 1}`,
+      name,
+      locationId,
+      active: true,
+    })),
     locations: ref("loc", [
       "Head office, Makati",
       "Ortigas branch",
@@ -269,6 +266,57 @@ export function seedRef(): DB["ref"] {
       "Compliance Officer",
     ]),
   };
+}
+
+/**
+ * Each demo location with the departments that exist there. dep1–dep8 keep their old ids
+ * (head office) so people and cases filed before departments had a location still match.
+ */
+export const SEED_DEPARTMENTS: [locationId: string, name: string][] = [
+  ["loc1", "Sales"],
+  ["loc1", "Finance"],
+  ["loc1", "Operations"],
+  ["loc1", "Human Resources"],
+  ["loc1", "IT"],
+  ["loc1", "Legal"],
+  ["loc1", "Compliance"],
+  ["loc1", "Marketing"],
+  ["loc2", "Sales"],
+  ["loc2", "Customer Service"],
+  ["loc3", "Sales"],
+  ["loc3", "Operations"],
+  ["loc3", "Human Resources"],
+  ["loc4", "Sales"],
+  ["loc4", "Operations"],
+  ["loc5", "Operations"],
+  ["loc5", "Logistics"],
+  ["loc6", "IT"],
+  ["loc6", "Customer Service"],
+];
+
+/**
+ * Saved demo data from before departments had a location: put every department under the
+ * first location (the head office in the demo), then add the branch departments from the seed.
+ * Cases keep their departmentId and locationId as they are. Returns true when anything changed.
+ */
+export function migrateDepartments(db: DB): boolean {
+  const legacy = db.ref.departments.filter((d) => !(d as Partial<Department>).locationId);
+  if (legacy.length === 0) return false;
+  if (db.ref.locations.length === 0)
+    db.ref.locations.push({ id: "loc1", name: "Head office", active: true });
+  const home = (db.ref.locations.find((l) => l.active) ?? db.ref.locations[0]!).id;
+  for (const d of legacy) d.locationId = home;
+  SEED_DEPARTMENTS.forEach(([locationId, name], i) => {
+    const id = `dep${i + 1}`;
+    const taken =
+      db.ref.departments.some((d) => d.id === id) ||
+      !db.ref.locations.some((l) => l.id === locationId) ||
+      db.ref.departments.some(
+        (d) => d.locationId === locationId && d.name.toLowerCase() === name.toLowerCase(),
+      );
+    if (!taken) db.ref.departments.push({ id, name, locationId, active: true });
+  });
+  return true;
 }
 
 export async function sha256(text: string): Promise<string> {
@@ -373,7 +421,7 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
     incidentDateFrom: dateOnly(daysAgo(34)),
     incidentDateTo: dateOnly(daysAgo(24)),
     locationId: "loc5",
-    departmentId: "dep3",
+    departmentId: "dep16",
     departmentOther: "",
     description:
       "Between the second and fourth week of last month, three fuel reimbursement claims were filed under the Laguna warehouse cost center for trips that do not appear in the vehicle logbook. The receipts carry the same station and nearly identical times on different dates. I compared them with the gate pass records while preparing the monthly reconciliation.",

@@ -33,6 +33,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { errorText, getApi, useHear, useSession } from "@/lib/hear";
 import { normalizeEvidenceUrl } from "@/lib/evidence";
+import { groupDepartments } from "@/lib/departments";
 import {
   DESCRIPTION_MAX,
   DESCRIPTION_MIN,
@@ -291,6 +292,41 @@ function ReportPage() {
     })),
   ];
   const policyValid = !!coc.data?.sections.some((s) => s.id === f.policySectionId);
+  // Departments follow the location: only that site's departments, or every site's
+  // (grouped) when the reporter cannot remember where it happened. "Other" is always last.
+  const unknownLocation = f.locationId === "unknown";
+  const deptOpts: ComboOption[] =
+    !ref || !f.locationId
+      ? []
+      : [
+          ...(unknownLocation
+            ? groupDepartments(ref).flatMap(({ location, departments }) =>
+                departments.map((d) => ({
+                  value: d.id,
+                  label: d.name,
+                  group: location.name,
+                  keywords: location.name,
+                })),
+              )
+            : ref.departments
+                .filter((d) => d.locationId === f.locationId)
+                .map((d) => ({ value: d.id, label: d.name }))),
+          { value: "other", label: "Other", detail: "Not in the list — type its name" },
+        ];
+  const locationHasNoDepts = !!ref && !!f.locationId && !unknownLocation && deptOpts.length === 1;
+  const staleDept =
+    !!ref &&
+    !!f.departmentId &&
+    f.departmentId !== "other" &&
+    !deptOpts.some((o) => o.value === f.departmentId);
+  // A restored draft may point at a department that was turned off or moved since.
+  useEffect(() => {
+    if (staleDept) setF((s) => ({ ...s, departmentId: "" }));
+  }, [staleDept]);
+  const pickLocation = (v: string) => {
+    if (v !== f.locationId) setF((s) => ({ ...s, departmentId: "", departmentOther: "" }));
+    set("locationId", v);
+  };
   const conflicted = new Set([
     f.accusedId,
     ...f.people.flatMap((p) => (p.employeeId ? [p.employeeId] : [])),
@@ -690,42 +726,57 @@ function ReportPage() {
             </label>
             <div className="grid gap-5 sm:grid-cols-2">
               <Field label="Location *" htmlFor="loc" error={errors.locationId ?? null}>
-                <Combobox
-                  id="loc"
-                  invalid={!!errors.locationId}
-                  value={f.locationId === "unknown" ? "" : f.locationId}
-                  disabled={f.locationId === "unknown"}
-                  onChange={(v) => set("locationId", v)}
-                  placeholder="Choose a location"
-                  searchPlaceholder="Search locations…"
-                  options={(ref?.locations ?? []).map((s) => ({ value: s.id, label: s.name }))}
-                />
+                {ref && ref.locations.length === 0 ? (
+                  <p
+                    id="loc"
+                    role="status"
+                    className="rounded-xl border border-dashed border-border bg-muted px-3 py-2.5 text-sm text-muted-foreground"
+                  >
+                    No locations available. Ask HR to add one in Settings.
+                  </p>
+                ) : (
+                  <Combobox
+                    id="loc"
+                    invalid={!!errors.locationId}
+                    value={f.locationId === "unknown" ? "" : f.locationId}
+                    disabled={f.locationId === "unknown"}
+                    onChange={pickLocation}
+                    placeholder="Choose a location"
+                    searchPlaceholder="Search locations…"
+                    options={(ref?.locations ?? []).map((s) => ({ value: s.id, label: s.name }))}
+                  />
+                )}
                 <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-normal">
                   <input
                     type="checkbox"
                     className="size-4 accent-[var(--primary)]"
                     checked={f.locationId === "unknown"}
-                    onChange={(e) => set("locationId", e.target.checked ? "unknown" : "")}
+                    onChange={(e) => pickLocation(e.target.checked ? "unknown" : "")}
                   />
-                  I can't remember
+                  I don&apos;t remember the location
                 </label>
               </Field>
               <Field
                 label="Department where it happened *"
                 htmlFor="dep"
                 error={errors.departmentId ?? null}
+                hint={
+                  !f.locationId
+                    ? "Choose a location first."
+                    : locationHasNoDepts
+                      ? "No departments set up for this location yet."
+                      : null
+                }
               >
                 <Combobox
                   id="dep"
                   invalid={!!errors.departmentId}
                   value={f.departmentId}
+                  disabled={!f.locationId}
                   onChange={(v) => set("departmentId", v)}
-                  placeholder="Choose a department"
+                  placeholder={f.locationId ? "Choose a department" : "Choose a location first"}
                   searchPlaceholder="Search departments…"
-                  options={[
-                    ...(ref?.departments ?? []).map((s) => ({ value: s.id, label: s.name })),
-                    { value: "other", label: "Other" },
-                  ]}
+                  options={deptOpts}
                 />
               </Field>
             </div>
