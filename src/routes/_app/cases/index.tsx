@@ -17,6 +17,7 @@ import {
   type Relation,
   type Role,
 } from "@/lib/types";
+import { deptLabel, groupDepartments } from "@/lib/departments";
 
 export const Route = createFileRoute("/_app/cases/")({
   validateSearch: validateCaseSearch,
@@ -51,6 +52,7 @@ function CasesPage() {
   const [q, setQ] = useState(search.q ?? "");
   const [showFilters, setShowFilters] = useState(false);
   const refData = useHear(["ref"], (api) => api.getReferenceData());
+  const allRef = useHear(["ref", "all"], (api) => api.getReferenceData(true));
 
   type Patch = { [K in keyof CaseSearch]?: CaseSearch[K] | undefined };
   const setSearch = (patch: Patch) =>
@@ -226,11 +228,17 @@ function CasesPage() {
                 onChange={(e) => setSearch({ departmentId: e.target.value || undefined })}
               >
                 <option value="">All departments</option>
-                {refData.data?.departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
+                {/* Turned-off departments stay here: old cases still use them. */}
+                {allRef.data &&
+                  groupDepartments(allRef.data).map(({ location, departments }) => (
+                    <optgroup key={location.id} label={location.name}>
+                      {departments.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {deptLabel(allRef.data!, d)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
               </select>
             )}
             <select

@@ -1,9 +1,21 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { Eraser, PenLine, Redo2, Save, ShieldCheck, Trash2, Undo2, Upload } from "lucide-react";
+import {
+  ChevronRight,
+  Eraser,
+  MapPin,
+  PenLine,
+  Redo2,
+  Save,
+  ShieldCheck,
+  Trash2,
+  Undo2,
+  Upload,
+} from "lucide-react";
 import { PageHeader, Panel, roleTitle } from "@/components/app-shell";
 import { useCardView } from "@/components/card-view";
 import { ConfirmButton } from "@/components/confirm";
+import { DepartmentSelect } from "@/components/department-select";
 import { TakeTourButton } from "@/components/onboarding";
 import {
   SignaturePad,
@@ -40,6 +52,7 @@ function SettingsPage() {
       />
       <Profile />
       {(me.role === "hr" || me.role === "admin") && <HRSettings />}
+      {me.role === "hr" && <LocationsLink />}
       <Signature />
       <Notifications />
       <Appearance />
@@ -97,19 +110,7 @@ function Profile() {
           </select>
         </Field>
         <Field label="Department" htmlFor="dep">
-          <select
-            id="dep"
-            className={cn(inputClass, "hear-select")}
-            value={dep}
-            onChange={(e) => setDep(e.target.value)}
-          >
-            <option value="">None</option>
-            {ref.data?.departments.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name}
-              </option>
-            ))}
-          </select>
+          <DepartmentSelect id="dep" value={dep} onChange={setDep} />
         </Field>
         <div className="sm:col-span-2">
           <Button type="submit" className="rounded-xl" disabled={busy || !changed}>
@@ -119,6 +120,27 @@ function Profile() {
         </div>
       </form>
     </Panel>
+  );
+}
+
+/** HR only: Locations & Departments has its own page so Settings stays short. */
+function LocationsLink() {
+  return (
+    <Link
+      to="/settings/locations"
+      className="mb-4 flex items-center gap-3 rounded-2xl border border-border bg-card p-4 shadow-sm transition hover:border-brand/40 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-brand/25"
+    >
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-info-soft text-primary">
+        <MapPin className="h-5 w-5" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-semibold">Locations &amp; Departments</span>
+        <span className="block text-sm text-muted-foreground">
+          The sites reporters choose from, and the departments at each one.
+        </span>
+      </span>
+      <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" />
+    </Link>
   );
 }
 
