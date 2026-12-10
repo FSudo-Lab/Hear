@@ -444,7 +444,11 @@ function ReportPage() {
           >
             <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
             <p>
-              <span className="font-semibold">Confidential, not anonymous.</span>{" "}
+              <span className="font-semibold">
+                {reporterVisibility === "shown"
+                  ? "Reporter Visibility Notice."
+                  : "Confidentiality Notice."}
+              </span>{" "}
               <span className="text-muted-foreground">
                 {visibilityNotice} HR and your approver will also see your name.
               </span>
