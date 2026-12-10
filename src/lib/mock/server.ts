@@ -24,7 +24,12 @@ import type {
   CaseSummary,
   CaseView,
   Channel,
+  CocDraft,
+  CocImportSource,
+  CocSection,
+  CocVersion,
   CompanySettings,
+  PolicyRef,
   DashboardCounts,
   DocKind,
   Evidence,
@@ -46,6 +51,8 @@ import type {
 } from "../types";
 import {
   CASE_PERSON_ROLE_LABEL,
+  COC_CONTENT_MAX,
+  COC_TITLE_MAX,
   DESCRIPTION_MAX,
   DESCRIPTION_MIN,
   EVIDENCE_TYPES,
@@ -60,13 +67,18 @@ import {
 import {
   defaultPrefs,
   hashPassword,
+  seedCoc,
   seedDb,
   type Audience,
   type CaseRec,
+  type CocStore,
+  type CocVersionRec,
   type DB,
   type DocRec,
   type UserRec,
 } from "./db";
+import { CocReadError, readCocFile } from "./coc-reader";
+import { cocPublishProblem } from "../coc";
 import { getBlob, putBlob } from "./blobs";
 import { assistReply } from "./assist";
 import { normalizeEvidenceUrl } from "../evidence";
@@ -93,6 +105,7 @@ const OPEN: CaseStatus[] = [
 const SEV_RANK = { critical: 0, high: 1, medium: 2, low: 3 } as const;
 const RATE_PER_HOUR = 3;
 const RATE_PER_DAY = 10;
+const COC_MAX_SECTIONS = 500;
 
 const memKV = (): KV => {
   const m = new Map<string, string>();
@@ -265,6 +278,71 @@ export function createLocalApi(
     c.reporterNameVisibility ?? "hidden";
   const visibilityLabel = (v: ReporterNameVisibility) => (v === "shown" ? "Shown" : "Hidden");
 
+  // ---------- code of conduct ----------
+  /** Workspaces saved before H-015 get the demo Code of Conduct the first time it is read. */
+  const cocStore = (db: DB): CocStore => (db.coc ??= seedCoc(db.audit.at(-1)?.at ?? iso()));
+  const liveCoc = (db: DB) => cocStore(db).versions.at(-1) ?? null;
+  const needCocEditor = (u: UserRec) =>
+    need(u.role === "hr", "Only HR can edit and publish the Code of Conduct.");
+  const toCocVersion = (db: DB, v: CocVersionRec): CocVersion => ({
+    version: v.version,
+    sections: v.sections.map((s) => ({ ...s })),
+    publishedAt: v.publishedAt,
+    publishedByLabel: userById(db, v.publishedById)?.name ?? "HR",
+  });
+  function toCocDraft(db: DB): CocDraft {
+    const { draft } = cocStore(db);
+    const live = liveCoc(db);
+    if (!draft)
+      return {
+        sections: (live?.sections ?? []).map((s) => ({ ...s })),
+        basedOnVersion: live?.version ?? null,
+        updatedAt: null,
+        updatedByLabel: null,
+        dirty: false,
+        source: null,
+      };
+    const { blobId: _blobId, ...source } = draft.source ?? { blobId: "" };
+    return {
+      sections: draft.sections.map((s) => ({ ...s })),
+      basedOnVersion: draft.basedOnVersion,
+      updatedAt: draft.updatedAt,
+      updatedByLabel: userById(db, draft.updatedById)?.name ?? "HR",
+      dirty: true,
+      source: draft.source ? (source as CocImportSource) : null,
+    };
+  }
+  /** Drafts may be unfinished; this only checks shape and size. Publishing checks the rest. */
+  function cleanSections(input: CocSection[]): CocSection[] {
+    need(Array.isArray(input), "The draft could not be saved.");
+    need(
+      input.length <= COC_MAX_SECTIONS,
+      `Keep the Code of Conduct under ${COC_MAX_SECTIONS} sections.`,
+    );
+    const ids = new Set<string>();
+    return input.map((s) => {
+      need(s && typeof s === "object", "The draft could not be saved.");
+      const str = (v: unknown) => (typeof v === "string" ? v : "");
+      let id = /^[\w-]{1,40}$/.test(str(s.id)) ? s.id : "";
+      if (!id || ids.has(id)) id = uid("sec");
+      ids.add(id);
+      const title = str(s.title);
+      const content = str(s.content);
+      need(title.length <= COC_TITLE_MAX, `Keep section titles under ${COC_TITLE_MAX} characters.`);
+      need(
+        content.length <= COC_CONTENT_MAX,
+        `Keep each section under ${COC_CONTENT_MAX} characters.`,
+      );
+      return {
+        id,
+        number: str(s.number).slice(0, 20),
+        title,
+        content,
+        ...(s.unsure ? { unsure: true, unsureReason: str(s.unsureReason).slice(0, 500) } : {}),
+      };
+    });
+  }
+
   /** The single access rule. null = no access at all. Conflicted staff fall through to their personal relation only. */
   function relationOf(c: CaseRec, u: UserRec): Relation | null {
     if (c.reporterId === u.id) return "reporter";
@@ -433,6 +511,7 @@ export function createLocalApi(
       incidentDateTo: c.incidentDateTo,
       explanationLapsed: c.explanationLapsed,
       resolutionSummary: rel === "accused" || rel === "participant" ? null : c.resolutionSummary,
+      policy: staffOrReporter ? (c.policy ?? null) : null,
       participants: c.participantIds.map((id) => {
         const participant = ref(id);
         if (id === c.reporterId && rel === "accused" && visibility === "hidden") {
@@ -1057,6 +1136,23 @@ export function createLocalApi(
       );
       await validateFiles(files);
 
+      // Snapshot the chosen section, so later Code of Conduct versions never change this report.
+      let policy: PolicyRef | null = null;
+      if (input.policySectionId) {
+        const live = liveCoc(db);
+        const sec = live?.sections.find((s) => s.id === input.policySectionId);
+        need(
+          sec,
+          "That Code of Conduct section is no longer published. Choose the policy concerned again.",
+        );
+        policy = {
+          sectionId: sec!.id,
+          number: sec!.number,
+          title: sec!.title,
+          version: live!.version,
+        };
+      }
+
       const links = input.evidenceLinks ?? [];
       need(
         Array.isArray(links) && links.length <= MAX_EVIDENCE_LINKS,
@@ -1102,6 +1198,7 @@ export function createLocalApi(
         updatedAt: iso(),
         closedAt: null,
         reporterNameVisibility: companyReporterVisibility(db),
+        policy,
         version: 1,
       };
       db.cases.push(c);
@@ -2034,6 +2131,129 @@ export function createLocalApi(
       commit(db);
       // Reporter identity is never exported, for any role.
       return [head.map(esc).join(","), ...lines].join("\n");
+    },
+
+    // ----- code of conduct -----
+    async getCodeOfConduct(): Promise<CocVersion | null> {
+      const db = await load();
+      me(db);
+      const live = liveCoc(db);
+      return live ? toCocVersion(db, live) : null;
+    },
+
+    async getCocDraft(): Promise<CocDraft> {
+      const db = await load();
+      needCocEditor(me(db));
+      return toCocDraft(db);
+    },
+
+    async saveCocDraft(sections): Promise<CocDraft> {
+      const db = await load();
+      const u = me(db);
+      needCocEditor(u);
+      const store = cocStore(db);
+      const live = liveCoc(db);
+      store.draft = {
+        sections: cleanSections(sections),
+        basedOnVersion: store.draft?.basedOnVersion ?? live?.version ?? null,
+        updatedAt: iso(),
+        updatedById: u.id,
+        source: store.draft?.source ?? null,
+      };
+      commit(db);
+      return toCocDraft(db);
+    },
+
+    async discardCocDraft(): Promise<CocDraft> {
+      const db = await load();
+      needCocEditor(me(db));
+      const store = cocStore(db);
+      if (store.draft) {
+        store.draft = null;
+        commit(db);
+      }
+      return toCocDraft(db);
+    },
+
+    async publishCoc(): Promise<CocVersion> {
+      const db = await load();
+      const u = me(db);
+      needCocEditor(u);
+      const store = cocStore(db);
+      need(store.draft, "Nothing to publish. Make a change to the draft first.");
+      const sections = store.draft!.sections.map(({ id, number, title, content }) => ({
+        id,
+        number: number.trim(),
+        title: title.trim(),
+        content: content.trim(),
+      }));
+      const problem = cocPublishProblem(sections);
+      need(!problem, problem ?? "");
+      const rec: CocVersionRec = {
+        version: (liveCoc(db)?.version ?? 0) + 1,
+        sections,
+        publishedAt: iso(),
+        publishedById: u.id,
+      };
+      store.versions.push(rec);
+      store.draft = null;
+      audit(
+        db,
+        u.id,
+        `Published Code of Conduct version ${rec.version} (${sections.length} sections)`,
+      );
+      recordActivity(db, u.id, `Published Code of Conduct version ${rec.version}`);
+      commit(db);
+      return toCocVersion(db, rec);
+    },
+
+    async importCocFile(file): Promise<CocDraft> {
+      const db = await load();
+      const u = me(db);
+      needCocEditor(u);
+      const live = liveCoc(db);
+      let read;
+      try {
+        read = await readCocFile(file, () =>
+          (live?.sections ?? seedCoc(iso()).versions[0]!.sections).map(
+            ({ number, title, content }) => ({ number, title, content }),
+          ),
+        );
+      } catch (e) {
+        if (e instanceof CocReadError) throw new HearError(e.message);
+        throw new HearError(`"${file.name}" could not be read. Try another copy of the file.`);
+      }
+      const blobId = uid("coc");
+      await putBlob(blobId, file);
+      const store = cocStore(db);
+      store.draft = {
+        sections: cleanSections(read.sections.map((s) => ({ ...s, id: "" }))),
+        basedOnVersion: live?.version ?? null,
+        updatedAt: iso(),
+        updatedById: u.id,
+        source: {
+          fileName: file.name,
+          mime: file.type || "application/octet-stream",
+          size: file.size,
+          importedAt: iso(),
+          blobId,
+          text: read.text,
+          warnings: read.warnings,
+        },
+      };
+      audit(db, u.id, `Imported a Code of Conduct draft from "${file.name}"`);
+      commit(db);
+      return toCocDraft(db);
+    },
+
+    async openCocSource() {
+      const db = await load();
+      needCocEditor(me(db));
+      const src = cocStore(db).draft?.source;
+      need(src, "This draft was not imported from a file.");
+      const blob = await getBlob(src!.blobId);
+      need(blob, "The original file is no longer stored in this browser.");
+      return URL.createObjectURL(blob!);
     },
 
     async assist(caseId, prompt): Promise<AssistReply> {
