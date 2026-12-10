@@ -162,4 +162,24 @@ describe("NTE Signatories", () => {
     expect(signatories.some((s) => s.label === "Witness")).toBe(false);
     expect(signatories.some((s) => s.label === "Other person involved")).toBe(false);
   });
+
+  it("displays the approver's full name instead of 'You' when viewed by the approver", () => {
+    const caseView = makeCaseView();
+    const signatories = buildNteSignatories({
+      caseView,
+      fields: { from: "Clara Lim", fromPosition: "HR Manager" },
+      signature: null,
+      approval: {
+        byLabel: "You",
+        at: "2026-12-04T11:00:00.000Z",
+        decision: "approved",
+        remarks: "",
+        signature: null,
+      },
+    });
+
+    const approver = signatories.find((s) => s.label === "Approved by (Approver)");
+    expect(approver?.name).toBe("Paula Reyes");
+    expect(approver?.name).not.toBe("You");
+  });
 });

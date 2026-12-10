@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { CheckCircle2, CircleAlert, Eye, PenLine, Printer, Save, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,19 +15,39 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { DocumentSheet } from "@/components/case/document-sheet";
+import { PillSelect } from "@/components/case/pill-select";
 import { useRun } from "@/components/case/use-run";
 import { inputClass } from "@/components/form-bits";
 import { cn } from "@/lib/utils";
 import { getApi, useSession } from "@/lib/hear";
-import { DOC_FIELDS, defaultFields } from "@/lib/documents";
+import {
+  DEFAULT_PAPER_SIZE,
+  DOC_FIELDS,
+  PAPER_SIZES,
+  type PaperSize,
+  defaultFields,
+} from "@/lib/documents";
 import { DOC_LABEL, type CaseView, type DocKind } from "@/lib/types";
 
 /** Same required fields the server checks on submit. */
 const REQUIRED: Record<DocKind, string[]> = {
-  nte: ["to", "subject", "allegations", "policy", "instructions"],
-  explanation: ["body"],
-  nod: ["to", "subject", "findings", "penalty", "resolutionSummary"],
+  nte: ["to", "date", "subject", "allegations", "policy", "instructions"],
+  explanation: ["date", "body"],
+  nod: ["to", "date", "subject", "findings", "penalty", "effectivity", "resolutionSummary"],
 };
+
+function parseEffectivity(raw: string | undefined): {
+  mode: "" | "immediately" | "specific_date";
+  date: string;
+} {
+  const v = (raw ?? "").trim();
+  if (!v) return { mode: "", date: "" };
+  if (v === "Effective immediately") return { mode: "immediately", date: "" };
+  if (v.startsWith("Effective on")) {
+    return { mode: "specific_date", date: v.slice("Effective on".length).trim() };
+  }
+  return { mode: "", date: "" };
+}
 
 /** Where an editor should start: my open draft, else the last returned version, else a fresh template. */
 export function startingFields(c: CaseView, kind: DocKind, me: { name: string; position: string }) {
@@ -77,10 +98,16 @@ export function DocumentEditor({
   };
   const [sign, setSign] = useState(me.hasSignature);
   const [pane, setPane] = useState<"edit" | "preview">("edit");
+  const [paperSize, setPaperSize] = useState<PaperSize>(DEFAULT_PAPER_SIZE);
   const [tried, setTried] = useState(false);
   const { run, busy } = useRun();
   const defs = DOC_FIELDS[kind];
-  const missing = REQUIRED[kind].filter((k) => !(fields[k] ?? "").trim());
+  const eff = parseEffectivity(fields["effectivity"]);
+  const effDateMissing = kind === "nod" && eff.mode === "specific_date" && !eff.date;
+  const missing = [
+    ...REQUIRED[kind].filter((k) => !(fields[k] ?? "").trim()),
+    ...(effDateMissing ? ["effectivity"] : []),
+  ];
   const label = DOC_LABEL[kind];
   const isExplanation = kind === "explanation";
   const set = (k: string, v: string) => setFields((f) => ({ ...f, [k]: v }));
@@ -191,6 +218,41 @@ export function DocumentEditor({
                         readOnly
                         className={cn(inputClass, "bg-muted font-mono text-muted-foreground")}
                       />
+                    ) : kind === "nod" && d.key === "effectivity" ? (
+                      <div className="space-y-2">
+                        <PillSelect
+                          id={id}
+                          ariaLabel="Effectivity"
+                          value={eff.mode}
+                          onChange={(next) => {
+                            if (next === "immediately") set("effectivity", "Effective immediately");
+                            else if (next === "specific_date")
+                              set("effectivity", eff.date ? `Effective on ${eff.date}` : "Effective on ");
+                          }}
+                          options={[
+                            { value: "immediately", label: "Immediately" },
+                            { value: "specific_date", label: "On a specific date" },
+                          ]}
+                          invalid={err && !eff.mode}
+                          className="h-11 w-full px-3 text-sm"
+                        />
+                        {eff.mode === "specific_date" && (
+                          <input
+                            type="date"
+                            aria-label="Effectivity date"
+                            required
+                            value={eff.date}
+                            onChange={(e) =>
+                              set(
+                                "effectivity",
+                                e.target.value ? `Effective on ${e.target.value}` : "Effective on ",
+                              )
+                            }
+                            aria-invalid={err || undefined}
+                            className={cn(inputClass, err && "border-destructive")}
+                          />
+                        )}
+                      </div>
                     ) : d.options ? (
                       <select
                         id={id}
@@ -238,7 +300,11 @@ export function DocumentEditor({
                     )}
                     {err && (
                       <p className="text-xs font-medium text-destructive">
-                        Fill this in before submitting.
+                        {d.key === "effectivity"
+                          ? eff.mode === "specific_date"
+                            ? "Choose an effectivity date before submitting."
+                            : "Choose an effectivity option before submitting."
+                          : "Fill this in before submitting."}
                       </p>
                     )}
                   </div>
@@ -295,6 +361,7 @@ export function DocumentEditor({
               signature={signature}
               approval={null}
               caseView={c}
+              paperSize={paperSize}
             />
           </div>
         </div>
@@ -325,6 +392,16 @@ export function DocumentEditor({
             </p>
           )}
           <div className="ml-auto flex flex-wrap gap-2">
+            <PillSelect
+              ariaLabel="Paper size"
+              value={paperSize}
+              onChange={setPaperSize}
+              options={(Object.keys(PAPER_SIZES) as PaperSize[]).map((k) => ({
+                value: k,
+                label: PAPER_SIZES[k].label,
+              }))}
+              className="h-10 w-24"
+            />
             <Button
               variant="ghost"
               className="rounded-xl"
@@ -384,6 +461,22 @@ export function DocumentEditor({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      {open &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="print-only hidden print:block">
+            <style>{`@media print { @page { size: ${PAPER_SIZES[paperSize].cssSize}; margin: 12mm; } }`}</style>
+            <DocumentSheet
+              kind={kind}
+              fields={fields}
+              signature={signature}
+              approval={null}
+              caseView={c}
+              paperSize={paperSize}
+            />
+          </div>,
+          document.body,
+        )}
     </Dialog>
   );
 }

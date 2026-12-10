@@ -1,6 +1,15 @@
 import { cn } from "@/lib/utils";
 import { HearMark } from "@/components/brand/logo";
-import { DOC_FIELDS, ORG_ADDRESS, ORG_NAME, formatDocDate } from "@/lib/documents";
+import {
+  DEFAULT_PAPER_SIZE,
+  DOC_FIELDS,
+  ORG_ADDRESS,
+  ORG_NAME,
+  PAPER_SIZES,
+  type PaperSize,
+  formatDocDate,
+  formatEffectivity,
+} from "@/lib/documents";
 import {
   CASE_PERSON_ROLE_LABEL,
   DOC_LABEL,
@@ -139,7 +148,13 @@ export function buildNteSignatories({
   }
 
   if (approval || caseView?.approver) {
-    const approverName = approval?.byLabel || caseView?.approver?.name || "";
+    const approverName =
+      caseView?.approver?.name ||
+      (approval?.byLabel && approval.byLabel !== "You"
+        ? approval.byLabel
+        : approval?.signature?.name) ||
+      approval?.byLabel ||
+      "";
     const approverDate = approval?.signature?.signedAt
       ? formatDocDate(approval.signature.signedAt)
       : approval
@@ -170,6 +185,7 @@ export function DocumentSheet({
   signature,
   approval,
   caseView,
+  paperSize = DEFAULT_PAPER_SIZE,
   className,
 }: {
   kind: DocKind;
@@ -177,6 +193,7 @@ export function DocumentSheet({
   signature?: DocSignature | null;
   approval?: DocApproval | null;
   caseView?: CaseView | null;
+  paperSize?: PaperSize;
   className?: string;
 }) {
   const f = (k: string) => fields[k]?.trim() ?? "";
@@ -193,14 +210,326 @@ export function DocumentSheet({
     kind === "nte"
       ? buildNteSignatories({ caseView, fields, signature, approval })
       : null;
+  const paper = PAPER_SIZES[paperSize];
+  const approverDisplayName =
+    caseView?.approver?.name ||
+    (approval?.byLabel && approval.byLabel !== "You"
+      ? approval.byLabel
+      : approval?.signature?.name) ||
+    approval?.byLabel ||
+    "";
+
+  if (kind === "nte" || kind === "nod") {
+    const isNte = kind === "nte";
+    const dateIssued = formatDocDate(f("date")) || "—";
+    const positionDisplay = caseView?.accused?.position || f("toPosition") || "—";
+    const deptDisplay = caseView?.department || "—";
+    const empIdDisplay = caseView?.accused?.userCode || "—";
+    const incidentDates = caseView
+      ? caseView.incidentDateTo
+        ? `${formatDocDate(caseView.incidentDate)} – ${formatDocDate(caseView.incidentDateTo)}`
+        : formatDocDate(caseView.incidentDate)
+      : "";
+    const involvedNames = caseView
+      ? [
+          ...(caseView.people ?? []).map((p) => p.name),
+          ...((caseView.people?.length ?? 0) === 0
+            ? (caseView.involved ?? []).map((p) => p.name)
+            : []),
+        ].filter(Boolean)
+      : [];
+
+    return (
+      <article
+        className={cn(
+          "doc-sheet mx-auto w-full overflow-hidden rounded-lg bg-white text-[#0F2340] shadow-[0_2px_14px_rgb(15_35_64/0.12)] print:min-h-0! print:rounded-none",
+          className,
+        )}
+        style={{
+          fontFamily: "'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif",
+          maxWidth: `${paper.widthPx}px`,
+          minHeight: `${paper.minHeightPx}px`,
+        }}
+      >
+        <header className="flex flex-wrap items-center justify-between gap-4 bg-[#6BA9F3] px-[6%] py-5 text-[#0F2340]">
+          <div className="min-w-0">
+            <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#0F2340]/85">
+              Corporate Human Resources
+            </p>
+            <h2 className="mt-0.5 text-[22px] font-bold leading-tight">{DOC_LABEL[kind]}</h2>
+            <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.08em] text-[#0F2340]/85">
+              {isNte
+                ? "Administrative Due Process — Written Explanation Required"
+                : "Administrative Action"}
+            </p>
+          </div>
+          <div className="text-right">
+            <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-[#0F2340]/85">
+              {isNte ? "Reference No." : "Reference Number"}
+            </p>
+            <p className="mt-1 inline-block rounded-md bg-white/90 px-3 py-1 font-mono text-xs font-semibold text-[#0F2340]">
+              {f("caseCode") || "—"}
+            </p>
+            <p className="mt-1 text-[11px] font-medium text-[#0F2340]">
+              {isNte ? "Date Issued:" : "Issued:"} {dateIssued}
+            </p>
+          </div>
+        </header>
+
+        <div className="space-y-4 px-[6%] py-5">
+          <div className="overflow-hidden rounded-lg border border-[#D6E4F0]">
+            <table className="w-full border-collapse text-[12px] leading-5">
+              <tbody>
+                <tr className="border-b border-[#D6E4F0]">
+                  <td className="w-[18%] bg-[#F7FAFD] px-3 py-2 font-semibold text-[#334763]">
+                    {isNte ? "Full Name" : "To:"}
+                  </td>
+                  <td colSpan={3} className="px-3 py-2 font-bold">
+                    {f("to") || "—"}
+                  </td>
+                </tr>
+                <tr className="border-b border-[#D6E4F0]">
+                  <td className="bg-[#F7FAFD] px-3 py-2 font-semibold text-[#334763]">
+                    Date of Notice:
+                  </td>
+                  <td colSpan={3} className="px-3 py-2">
+                    {dateIssued}
+                  </td>
+                </tr>
+                <tr className="border-b border-[#D6E4F0]">
+                  <td className="bg-[#F7FAFD] px-3 py-2 font-semibold text-[#334763]">Position</td>
+                  <td className="w-[32%] px-3 py-2">{positionDisplay}</td>
+                  <td className="w-[20%] border-l border-[#D6E4F0] bg-[#F7FAFD] px-3 py-2 font-semibold text-[#334763]">
+                    Department / Branch
+                  </td>
+                  <td className="w-[30%] px-3 py-2">{deptDisplay}</td>
+                </tr>
+                <tr className={f("subject") ? "border-b border-[#D6E4F0]" : undefined}>
+                  <td className="bg-[#F7FAFD] px-3 py-2 font-semibold text-[#334763]">
+                    Employee ID
+                  </td>
+                  <td className="px-3 py-2">{empIdDisplay}</td>
+                  <td className="border-l border-[#D6E4F0] bg-[#F7FAFD] px-3 py-2 font-semibold text-[#334763]">
+                    Case no.
+                  </td>
+                  <td className="px-3 py-2">{f("caseCode") || "—"}</td>
+                </tr>
+                {f("subject") && (
+                  <tr>
+                    <td className="bg-[#F7FAFD] px-3 py-2 font-semibold text-[#334763]">Subject</td>
+                    <td colSpan={3} className="px-3 py-2">
+                      {f("subject")}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {isNte ? (
+            <>
+              <DocSectionCard title="Detailed Description of the Incident">
+                {caseView && (
+                  <div className="mb-3 overflow-hidden rounded-lg border border-[#D6E4F0]">
+                    <table className="w-full border-collapse text-[12px] leading-5">
+                      <tbody>
+                        <tr className="border-b border-[#D6E4F0]">
+                          <td className="w-[28%] bg-[#F7FAFD] px-3 py-1.5 font-semibold text-[#334763]">
+                            Date(s) of Incident
+                          </td>
+                          <td className="px-3 py-1.5">{incidentDates || "—"}</td>
+                        </tr>
+                        <tr className="border-b border-[#D6E4F0]">
+                          <td className="bg-[#F7FAFD] px-3 py-1.5 font-semibold text-[#334763]">
+                            Place of Incident
+                          </td>
+                          <td className="px-3 py-1.5">{caseView.location || "—"}</td>
+                        </tr>
+                        <tr>
+                          <td className="bg-[#F7FAFD] px-3 py-1.5 font-semibold text-[#334763]">
+                            Persons Involved
+                          </td>
+                          <td className="px-3 py-1.5">
+                            {involvedNames.length > 0 ? involvedNames.join(", ") : f("to") || "—"}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <p className="mb-1.5 text-[10.5px] font-bold uppercase tracking-[0.08em] text-[#334763]">
+                  Incident Narrative — Background / Assessment / Allegations
+                </p>
+                <div className="rounded-lg bg-[#F5F9FE] p-3 whitespace-pre-wrap">
+                  {f("allegations") || (
+                    <span className="italic text-[#9AA8BA]">Not filled in yet.</span>
+                  )}
+                </div>
+              </DocSectionCard>
+
+              <DocSectionCard title="Alleged Violations — Code of Conduct & Discipline">
+                <p className="whitespace-pre-wrap">
+                  {f("policy") || <span className="italic text-[#9AA8BA]">Not filled in yet.</span>}
+                </p>
+              </DocSectionCard>
+
+              <DocSectionCard title="Directive to Explain & Deadline">
+                <p className="whitespace-pre-wrap">
+                  {f("instructions") || (
+                    <span className="italic text-[#9AA8BA]">Not filled in yet.</span>
+                  )}
+                </p>
+              </DocSectionCard>
+
+              {nteSignatories && (
+                <footer className="pt-4">
+                  <h3 className="mb-3 break-after-avoid text-[11px] font-bold uppercase tracking-[0.08em] text-[#0F2340]">
+                    Signatories
+                  </h3>
+                  <div className="grid grid-cols-2 gap-x-8 gap-y-6 text-[12px] print:flex print:flex-wrap">
+                    {nteSignatories.map((s) => (
+                      <SignatureBlock
+                        key={s.key}
+                        label={s.label}
+                        name={s.name}
+                        role={s.role}
+                        sig={s.sig}
+                        dateSigned={s.dateSigned}
+                        showDateLine
+                        muted={s.muted}
+                        className="print:w-[calc(50%-1rem)]"
+                      />
+                    ))}
+                  </div>
+                </footer>
+              )}
+
+              <section className="break-inside-avoid border-t border-[#D6E4F0] pt-4 text-[11.5px] leading-5">
+                <h3 className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#0F2340]">
+                  Employee Acknowledgment — Received Copy
+                </h3>
+                <p className="mt-1.5 text-[#22354F]">
+                  I hereby acknowledge receipt of this Notice to Explain. I understand that by
+                  signing below I am acknowledging receipt only and not admitting to any of the
+                  allegations.
+                </p>
+                <div className="mt-4 grid grid-cols-3 gap-4">
+                  <div>
+                    <p className="text-[11px] text-[#4B5E78]">Employee Signature over Printed Name</p>
+                    <div className="h-9 border-b border-[#B6C7DA]" />
+                    <p className="mt-1 font-bold italic">{f("to") || "\u00A0"}</p>
+                    <p className="text-[11px] text-[#4B5E78]">Employee</p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-[#4B5E78]">Date Received</p>
+                    <div className="h-9 border-b border-[#B6C7DA]" />
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-[#4B5E78]">Remarks</p>
+                    <div className="mt-1 h-8 rounded-md border border-dashed border-[#C9DAEA]" />
+                  </div>
+                </div>
+                <p className="mt-3 text-[11px] italic text-[#4B5E78]">
+                  Note: If the employee refuses to receive or sign this notice, a notation shall be
+                  made by the HR representative and witnessed by at least one (1) other management
+                  representative. The NTE shall be deemed duly served.
+                </p>
+              </section>
+            </>
+          ) : (
+            <>
+              <DocSectionCard title="Findings & Investigation Results">
+                <p className="whitespace-pre-wrap">
+                  {f("findings") || (
+                    <span className="italic text-[#9AA8BA]">Not filled in yet.</span>
+                  )}
+                </p>
+              </DocSectionCard>
+
+              <DocSectionCard title="Disciplinary Action / Decision">
+                <p className="font-semibold whitespace-pre-wrap">
+                  {f("penalty") || (
+                    <span className="italic font-normal text-[#9AA8BA]">Not filled in yet.</span>
+                  )}
+                </p>
+              </DocSectionCard>
+
+              <DocSectionCard title="Effectivity">
+                <p className="whitespace-pre-wrap">
+                  {formatEffectivity(f("effectivity")) || (
+                    <span className="italic text-[#9AA8BA]">Not filled in yet.</span>
+                  )}
+                </p>
+              </DocSectionCard>
+
+              <footer className="break-inside-avoid pt-3">
+                <h3 className="mb-3 text-[11px] font-bold uppercase tracking-[0.08em] text-[#0F2340]">
+                  Approved By
+                </h3>
+                <div className="grid grid-cols-2 gap-8 text-[12px]">
+                  <SignatureBlock
+                    label="Prepared by"
+                    name={f("from")}
+                    role={f("fromPosition") || "HR Department"}
+                    sig={signature ?? null}
+                    dateSigned={signature?.signedAt ? formatDocDate(signature.signedAt) : null}
+                    showDateLine={!!signature}
+                  />
+                  <SignatureBlock
+                    label={
+                      approval?.decision === "rejected" ? "Returned Management" : "Approved Management"
+                    }
+                    name={approval ? approverDisplayName : ""}
+                    role={approval ? formatDocDate(approval.at) : "Pending approval"}
+                    sig={approval?.signature ?? null}
+                    muted={!approval}
+                  />
+                </div>
+              </footer>
+
+              <section className="break-inside-avoid border-t border-[#D6E4F0] pt-4 text-[11.5px] leading-5">
+                <h3 className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#0F2340]">
+                  Employee Acknowledgment
+                </h3>
+                <p className="mt-1.5 text-[#22354F]">
+                  I hereby acknowledge receipt of this Notice of Decision. I understand its contents
+                  and constraints.
+                </p>
+                <div className="mt-4 grid grid-cols-3 gap-4">
+                  <div>
+                    <p className="text-[11px] text-[#4B5E78]">Employee Signature over Printed Name</p>
+                    <div className="h-9 border-b border-[#B6C7DA]" />
+                    <p className="mt-1 font-bold italic">{f("to") || "\u00A0"}</p>
+                    <p className="text-[11px] text-[#4B5E78]">Employee</p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-[#4B5E78]">Date Received</p>
+                    <div className="h-9 border-b border-[#B6C7DA]" />
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-[#4B5E78]">Remarks</p>
+                    <div className="mt-1 h-8 rounded-md border border-dashed border-[#C9DAEA]" />
+                  </div>
+                </div>
+              </section>
+            </>
+          )}
+        </div>
+      </article>
+    );
+  }
 
   return (
     <article
       className={cn(
-        "doc-sheet mx-auto w-full max-w-[820px] bg-white text-[#0F2340] shadow-[0_2px_14px_rgb(15_35_64/0.12)]",
+        "doc-sheet mx-auto w-full bg-white text-[#0F2340] shadow-[0_2px_14px_rgb(15_35_64/0.12)] print:min-h-0!",
         className,
       )}
-      style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}
+      style={{
+        fontFamily: "Georgia, 'Times New Roman', serif",
+        maxWidth: `${paper.widthPx}px`,
+        minHeight: `${paper.minHeightPx}px`,
+      }}
     >
       <div className="px-[7%] py-[6%]">
         <header className="flex items-center gap-3 border-b-2 border-[#1D6FB8] pb-3">
@@ -242,7 +571,9 @@ export function DocumentSheet({
                 </h3>
               )}
               <p className="whitespace-pre-wrap">
-                {f(d.key) || <span className="italic text-[#9AA8BA]">Not filled in yet.</span>}
+                {(d.key === "effectivity" ? formatEffectivity(f(d.key)) : f(d.key)) || (
+                  <span className="italic text-[#9AA8BA]">Not filled in yet.</span>
+                )}
               </p>
             </section>
           ))}
@@ -250,10 +581,10 @@ export function DocumentSheet({
 
         {nteSignatories ? (
           <footer className="mt-10">
-            <h3 className="mb-4 text-[12px] font-bold uppercase tracking-wider text-[#1D6FB8]">
+            <h3 className="mb-4 break-after-avoid text-[12px] font-bold uppercase tracking-wider text-[#1D6FB8]">
               Signatories
             </h3>
-            <div className="grid grid-cols-2 gap-x-8 gap-y-6 text-[12.5px]">
+            <div className="grid grid-cols-2 gap-x-8 gap-y-6 text-[12.5px] print:flex print:flex-wrap">
               {nteSignatories.map((s) => (
                 <SignatureBlock
                   key={s.key}
@@ -264,6 +595,7 @@ export function DocumentSheet({
                   dateSigned={s.dateSigned}
                   showDateLine
                   muted={s.muted}
+                  className="print:w-[calc(50%-1rem)]"
                 />
               ))}
             </div>
@@ -279,7 +611,7 @@ export function DocumentSheet({
             {kind !== "explanation" && (
               <SignatureBlock
                 label={approval?.decision === "rejected" ? "Returned by" : "Approved by"}
-                name={approval?.byLabel ?? ""}
+                name={approval ? approverDisplayName : ""}
                 role={approval ? formatDocDate(approval.at) : "Pending approval"}
                 sig={approval?.signature ?? null}
                 muted={!approval}
@@ -300,6 +632,7 @@ function SignatureBlock({
   dateSigned,
   showDateLine,
   muted,
+  className,
 }: {
   label: string;
   name: string;
@@ -308,9 +641,10 @@ function SignatureBlock({
   dateSigned?: string | null;
   showDateLine?: boolean;
   muted?: boolean;
+  className?: string;
 }) {
   return (
-    <div className={cn("break-inside-avoid", muted && "opacity-60")}>
+    <div className={cn("break-inside-avoid", muted && "opacity-60", className)}>
       <p className="text-[#4B5E78]">{label}:</p>
       <div className="flex h-14 items-end">
         {sig?.image ? (
@@ -321,7 +655,7 @@ function SignatureBlock({
           />
         ) : null}
       </div>
-      <p className="border-t border-[#0F2340] pt-1 font-bold">{name || "\u00A0"}</p>
+      <p className="border-t border-[#B6C7DA] pt-1 font-bold italic">{name || "\u00A0"}</p>
       <p className="text-[#4B5E78]">{role}</p>
       {showDateLine && (
         <p className="text-[11px] text-[#4B5E78]">
@@ -329,5 +663,16 @@ function SignatureBlock({
         </p>
       )}
     </div>
+  );
+}
+
+function DocSectionCard({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="break-inside-avoid overflow-hidden rounded-xl border border-[#D6E4F0] bg-white">
+      <h3 className="border-b border-[#D6E4F0] bg-[#F0F6FC] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.08em] text-[#0F2340]">
+        {title}
+      </h3>
+      <div className="px-4 py-3 text-[12.5px] leading-6 text-[#0F2340]">{children}</div>
+    </section>
   );
 }
