@@ -52,12 +52,67 @@ function SettingsPage() {
       />
       <Profile />
       {(me.role === "hr" || me.role === "admin") && <HRSettings />}
+      {me.role === "hr" && <ApproverTags />}
       {me.role === "hr" && <LocationsLink />}
       <Signature />
       <Notifications />
       <Appearance />
       <Password />
     </>
+  );
+}
+
+function ApproverTags() {
+  const tags = useHear(["approver-tags"], (api) => api.listApproverTags());
+  const { run, busy } = useRun();
+  const [search, setSearch] = useState("");
+  return (
+    <Panel title="Approver tags">
+      <Field label="Find an employee or HR user" htmlFor="approver-search">
+        <input
+          id="approver-search"
+          className={inputClass}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+      </Field>
+      <ul className="mt-3 max-h-80 overflow-y-auto divide-y">
+        {tags.data
+          ?.filter(({ person }) =>
+            (person.name + " " + person.userCode)
+              .toLowerCase()
+              .includes(search.trim().toLowerCase()),
+          )
+          .map(({ person, tagged }) => (
+            <li key={person.id} className="flex items-center justify-between gap-2 py-2">
+              <span>
+                {person.name}
+                <small className="block text-muted-foreground">{person.userCode}</small>
+              </span>
+              {tagged ? (
+                <ConfirmButton
+                  disabled={busy}
+                  variant="outline"
+                  title={`Remove the Approver tag from ${person.name}?`}
+                  summary="Any pending reports will stay assigned to this approver until reassigned."
+                  confirmLabel="Remove tag"
+                  onConfirm={() => run(() => getApi().setApproverTag(person.id, false))}
+                >
+                  Remove tag
+                </ConfirmButton>
+              ) : (
+                <Button
+                  disabled={busy}
+                  variant="outline"
+                  onClick={() => void run(() => getApi().setApproverTag(person.id, true))}
+                >
+                  Tag as Approver
+                </Button>
+              )}
+            </li>
+          ))}
+      </ul>
+    </Panel>
   );
 }
 

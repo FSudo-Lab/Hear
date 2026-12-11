@@ -504,8 +504,7 @@ function InviteDialog({
   onClose: () => void;
   onSent: () => void;
 }) {
-  const roles: Role[] =
-    me.role === "admin" ? ["hr", "approver", "employee"] : ["employee", "approver"];
+  const roles: Role[] = me.role === "admin" ? ["hr", "employee"] : ["employee", "approver"];
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>(roles[0]!);

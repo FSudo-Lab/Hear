@@ -87,6 +87,42 @@ describe("auth", () => {
   });
 });
 
+describe("Approver tags", () => {
+  it.each([
+    ["mia@demo.com", "u_mia"],
+    ["hr@demo.com", "u_hr"],
+  ])("preserves pending approval for %s after HR removes the tag", async (email, id) => {
+    const hr = await as("hr@demo.com");
+    const reporter = await as("ethan@demo.com");
+    const approver = await as(email);
+    await hr.setApproverTag(id, true);
+    expect((await approver.listApprovers()).map((x) => x.id)).toContain(id);
+    await expect(approver.submitReport(report({ approverId: id }), [])).rejects.toThrow(
+      /part of this report/,
+    );
+    await expect(
+      reporter.submitReport(report({ approverId: id, accusedId: id }), []),
+    ).rejects.toThrow(/part of this report/);
+    const filed = await reporter.submitReport(report({ approverId: id }), []);
+    await hr.setApproverTag(id, false);
+    expect((await reporter.listApprovers()).map((x) => x.id)).not.toContain(id);
+    await expect(reporter.submitReport(report({ approverId: id }), [])).rejects.toThrow(
+      /Choose an approver/,
+    );
+    expect((await approver.getCase(filed.id)).approver.id).toBe(id);
+    await approver.decideReport(filed.id, true, "");
+  });
+
+  it("restricts tagging to HR and allows HR to remove the last tag", async () => {
+    for (const email of ["admin@demo.com", "ethan@demo.com", "approver@demo.com"]) {
+      await expect((await as(email)).setApproverTag("u_mia", true)).rejects.toThrow(/Only HR/);
+    }
+    const hr = await as("hr@demo.com");
+    for (const person of await hr.listApprovers()) await hr.setApproverTag(person.id, false);
+    expect(await hr.listApprovers()).toEqual([]);
+  });
+});
+
 describe("people in this case", () => {
   it("persists employee and external names with each role and keeps them private", async () => {
     const api = await as("ethan@demo.com");
@@ -512,9 +548,9 @@ describe("reporter visibility setting (H-018)", () => {
 
   it("allows only HR and System Admin (Owner) to change the setting and records activity history", async () => {
     const emp = await as("ethan@demo.com");
-    await expect(
-      emp.updateCompanySettings({ reporterNameVisibility: "shown" }),
-    ).rejects.toThrow(/Only HR or the System Admin/);
+    await expect(emp.updateCompanySettings({ reporterNameVisibility: "shown" })).rejects.toThrow(
+      /Only HR or the System Admin/,
+    );
 
     const approver = await as("approver@demo.com");
     await expect(
@@ -534,10 +570,14 @@ describe("reporter visibility setting (H-018)", () => {
 
     const hrLog = await hr.listActivityLog("all");
     const hrChange = hrLog.find((e) =>
-      e.action.includes('Changed "Reporter name visible to reported employee" from Hidden to Shown'),
+      e.action.includes(
+        'Changed "Reporter name visible to reported employee" from Hidden to Shown',
+      ),
     );
     const adminChange = hrLog.find((e) =>
-      e.action.includes('Changed "Reporter name visible to reported employee" from Shown to Hidden'),
+      e.action.includes(
+        'Changed "Reporter name visible to reported employee" from Shown to Hidden',
+      ),
     );
     expect(hrChange).toBeDefined();
     expect(hrChange!.actorLabel).toBe("You");
@@ -549,12 +589,16 @@ describe("reporter visibility setting (H-018)", () => {
     const auditLog = await admin.listAudit();
     expect(
       auditLog.some((a) =>
-        a.action.includes('Changed "Reporter name visible to reported employee" from Hidden to Shown'),
+        a.action.includes(
+          'Changed "Reporter name visible to reported employee" from Hidden to Shown',
+        ),
       ),
     ).toBe(true);
     expect(
       auditLog.some((a) =>
-        a.action.includes('Changed "Reporter name visible to reported employee" from Shown to Hidden'),
+        a.action.includes(
+          'Changed "Reporter name visible to reported employee" from Shown to Hidden',
+        ),
       ),
     ).toBe(true);
   });
@@ -609,11 +653,20 @@ describe("reporter visibility setting (H-018)", () => {
 
     // Other roles are unaffected and always see the reporter's name
     expect((await hr.getCase(hiddenCase.id)).reporter).toEqual({ id: "u_mia", name: "Mia Santos" });
-    expect((await paula.getCase(hiddenCase.id)).reporter).toEqual({ id: "u_mia", name: "Mia Santos" });
-    expect((await mia.getCase(hiddenCase.id)).reporter).toEqual({ id: "u_mia", name: "Mia Santos" });
+    expect((await paula.getCase(hiddenCase.id)).reporter).toEqual({
+      id: "u_mia",
+      name: "Mia Santos",
+    });
+    expect((await mia.getCase(hiddenCase.id)).reporter).toEqual({
+      id: "u_mia",
+      name: "Mia Santos",
+    });
     await hr.addParticipant(hiddenCase.id, "u_ramon");
     const ramon = await as("hr2@demo.com");
-    expect((await ramon.getCase(hiddenCase.id)).reporter).toEqual({ id: "u_mia", name: "Mia Santos" });
+    expect((await ramon.getCase(hiddenCase.id)).reporter).toEqual({
+      id: "u_mia",
+      name: "Mia Santos",
+    });
   });
 });
 

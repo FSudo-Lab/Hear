@@ -328,6 +328,7 @@ function ReportPage() {
     set("locationId", v);
   };
   const conflicted = new Set([
+    me.id,
     f.accusedId,
     ...f.people.flatMap((p) => (p.employeeId ? [p.employeeId] : [])),
   ]);
@@ -405,6 +406,12 @@ function ReportPage() {
     e.preventDefault();
     setServerError(null);
     const errs = validate(f, files);
+    if (
+      f.approverId &&
+      (conflicted.has(f.approverId) || !approvers.data?.some((a) => a.id === f.approverId))
+    ) {
+      errs.approverId = "Choose an eligible approver.";
+    }
     setErrors(errs);
     if (Object.keys(errs).length) {
       requestAnimationFrame(() =>
@@ -1017,9 +1024,13 @@ function ReportPage() {
             <PrivacyNote>
               The approver sees your report and your name while reviewing it.
             </PrivacyNote>
+            {approvers.data?.length === 0 && (
+              <p role="status">No approvers available. Ask HR to assign one in Settings.</p>
+            )}
             <Field label="Approver *" htmlFor="approver" error={errors.approverId ?? null}>
               <Combobox
                 id="approver"
+                disabled={approvers.data?.length === 0}
                 value={f.approverId}
                 invalid={!!errors.approverId}
                 placeholder={approvers.isLoading ? "Loading approvers…" : "Choose an approver"}

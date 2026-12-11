@@ -360,11 +360,16 @@ export function createLocalApi(
   }
 
   /** The single access rule. null = no access at all. Conflicted staff fall through to their personal relation only. */
+  function isTagged(user: UserRec) {
+    return user.approverTagged ?? user.approverNumber != null;
+  }
+
   function relationOf(c: CaseRec, u: UserRec): Relation | null {
     if (c.reporterId === u.id) return "reporter";
     if (c.accusedId === u.id) return noticeIssued(c) ? "accused" : null; // the accused learns of a case only through an approved NTE
     if (u.role === "hr" && !isInvolved(c, u.id)) return "hr";
-    if (u.role === "approver" && !isInvolved(c, u.id)) return "approver";
+    if ((c.approverId === u.id || (u.role === "approver" && isTagged(u))) && !isInvolved(c, u.id))
+      return "approver";
     if (c.participantIds.includes(u.id)) return "participant";
     return null;
   }
@@ -377,7 +382,7 @@ export function createLocalApi(
 
   function permsFor(db: DB, c: CaseRec, u: UserRec, rel: Relation): CasePermissions {
     const closed = c.status === "closed" || c.status === "rejected";
-    const mineToApprove = rel === "approver" && c.approverId === u.id;
+    const mineToApprove = (rel === "approver" || rel === "hr") && c.approverId === u.id;
     const pastDue = !!c.nteDueAt && now() > Date.parse(c.nteDueAt);
     return {
       viewReporter: rel !== "accused" || caseReporterVisibility(c) === "shown",
@@ -787,11 +792,34 @@ export function createLocalApi(
 
     async listApprovers() {
       const db = await load();
-      const u = me(db);
+      me(db);
       return db.users
-        .filter((x) => x.role === "approver" && x.active && x.id !== u.id)
+        .filter((x) => isTagged(x) && x.active)
         .sort((a, b) => (a.approverNumber ?? 0) - (b.approverNumber ?? 0))
         .map((x) => toRef(db, x));
+    },
+
+    async listApproverTags() {
+      const db = await load();
+      need(me(db).role === "hr", "Only HR can manage approver tags.");
+      return db.users
+        .filter((x) => x.active && x.role !== "admin")
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((x) => ({ person: toRef(db, x), tagged: isTagged(x) }));
+    },
+
+    async setApproverTag(id, tagged) {
+      const db = await load();
+      const actor = me(db);
+      need(actor.role === "hr", "Only HR can manage approver tags.");
+      const user = userById(db, id);
+      need(user?.active && user.role !== "admin", "Choose an active employee or HR user.");
+      if (isTagged(user!) === tagged) return;
+      if (tagged && !user!.approverNumber)
+        user!.approverNumber = Math.max(0, ...db.users.map((x) => x.approverNumber ?? 0)) + 1;
+      user!.approverTagged = tagged;
+      audit(db, actor.id, `${tagged ? "Added" : "Removed"} Approver tag: ${user!.name}`);
+      commit(db);
     },
 
     async listAccounts(q: AccountQuery) {
@@ -825,11 +853,7 @@ export function createLocalApi(
       const db = await load();
       const u = me(db);
       const allowed: Role[] =
-        u.role === "admin"
-          ? ["hr", "approver", "employee"]
-          : u.role === "hr"
-            ? ["employee", "approver"]
-            : [];
+        u.role === "admin" ? ["hr", "employee"] : u.role === "hr" ? ["employee", "approver"] : [];
       need(
         allowed.includes(role),
         u.role === "hr"
@@ -873,7 +897,7 @@ export function createLocalApi(
     async createApprover({ name, email, departmentId, position }) {
       const db = await load();
       const u = me(db);
-      need(u.role === "hr" || u.role === "admin", "Only HR can create approver accounts.");
+      need(u.role === "hr", "Only HR can create approver accounts.");
       const em = email.trim().toLowerCase();
       need(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em), "Enter a valid email address.");
       need(
@@ -1175,9 +1199,7 @@ export function createLocalApi(
         desc.length <= DESCRIPTION_MAX,
         `Keep the description under ${DESCRIPTION_MAX} characters.`,
       );
-      const approver = db.users.find(
-        (x) => x.id === input.approverId && x.role === "approver" && x.active,
-      );
+      const approver = db.users.find((x) => x.id === input.approverId && isTagged(x) && x.active);
       need(approver, "Choose an approver from the list.");
       need(
         approver!.id !== u.id && approver!.id !== accused!.id && !involved.includes(approver!.id),
