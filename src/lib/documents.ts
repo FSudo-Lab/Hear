@@ -14,6 +14,35 @@ export interface FieldDef {
   internal?: boolean; // saved with the doc, not printed
 }
 
+export interface NodViolation {
+  article: string;
+  description: string;
+}
+
+export function parseNodViolations(raw: string | undefined): NodViolation[] {
+  if (!raw?.trim()) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      Array.isArray(parsed) &&
+      parsed.every(
+        (item) =>
+          typeof item === "object" &&
+          item !== null &&
+          "article" in item &&
+          typeof item.article === "string" &&
+          "description" in item &&
+          typeof item.description === "string",
+      )
+    ) {
+      return parsed;
+    }
+  } catch {
+    return [{ article: "", description: raw }];
+  }
+  return [{ article: "", description: raw }];
+}
+
 export const CODE_OF_CONDUCT: { section: string; title: string; text: string }[] = [
   {
     section: "1.1",
@@ -181,7 +210,10 @@ export const DOC_FIELDS: Record<DocKind, FieldDef[]> = {
     { key: "fromPosition", label: "Position" },
     { key: "date", label: "Date" },
     { key: "caseCode", label: "Case no.", readonly: true },
+    { key: "employmentStatus", label: "Employment status" },
     { key: "subject", label: "Subject" },
+    { key: "purpose", label: "Statement of purpose", multiline: true },
+    { key: "violations", label: "Code of Conduct violations" },
     { key: "findings", label: "Findings", multiline: true },
     { key: "penalty", label: "Decision", options: PENALTIES },
     { key: "effectivity", label: "Effectivity" },
@@ -232,6 +264,13 @@ export function defaultFields(
     };
   }
   const exp = c.documents.find((d) => d.kind === "explanation" && d.status === "submitted");
+  const nte = [...c.documents].reverse().find((d) => d.kind === "nte" && d.status === "approved");
+  const ntePolicy = nte?.fields["policy"]?.match(/Section\s+(.+?)\s+—\s+(.+)/);
+  const defaultViolations = c.policy
+    ? [{ article: c.policy.number, description: c.policy.title }]
+    : ntePolicy
+      ? [{ article: ntePolicy[1]!.trim(), description: ntePolicy[2]!.trim() }]
+      : [];
   return {
     to: accused.name,
     toPosition: accusedPos,
@@ -239,7 +278,11 @@ export function defaultFields(
     fromPosition: me.position,
     date: today(),
     caseCode: c.code,
+    employmentStatus: "",
     subject: `Notice of Decision: ${c.code}`,
+    purpose:
+      "This Notice of Decision communicates the findings and decision following review of the incident, evidence, and the employee's explanation.",
+    violations: JSON.stringify(defaultViolations),
     findings:
       c.explanationLapsed && !exp
         ? "The employee did not submit a written explanation within the period given in the Notice to Explain. The decision is based on the records available to HR."

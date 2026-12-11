@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { DocumentSheet } from "@/components/case/document-sheet";
-import { PAPER_SIZES, formatEffectivity } from "@/lib/documents";
+import { PAPER_SIZES, defaultFields, formatEffectivity } from "@/lib/documents";
 import type { CaseView } from "@/lib/types";
 
 const baseCase: CaseView = {
@@ -20,6 +20,7 @@ const baseCase: CaseView = {
   nteDueAt: null,
   needsMyAction: false,
   reporter: { id: "u_rep", name: "Ethan Cruz" },
+  reporterNameVisibility: "hidden",
   accused: {
     id: "u_acc",
     userCode: "EMP-003",
@@ -52,6 +53,7 @@ const baseCase: CaseView = {
   incidentDateTo: null,
   explanationLapsed: false,
   resolutionSummary: null,
+  policy: null,
   participants: [],
   permissions: {
     viewReporter: true,
@@ -75,6 +77,34 @@ const baseCase: CaseView = {
 };
 
 describe("Document format, paper size, and NOD effectivity", () => {
+  it("uses the approved NTE policy as the NOD violation when no case snapshot exists", () => {
+    const c: CaseView = {
+      ...baseCase,
+      documents: [
+        {
+          id: "nte-1",
+          caseId: baseCase.id,
+          kind: "nte",
+          version: 1,
+          status: "approved",
+          fields: {
+            policy: "Code of Conduct, Section 3.1 — Honesty and company records",
+          },
+          authorLabel: "HR",
+          createdAt: "2026-12-10T00:00:00.000Z",
+          signature: null,
+          approval: null,
+          aiAssisted: false,
+        },
+      ],
+    };
+
+    const fields = defaultFields("nod", c, { name: "Hannah Reyes", position: "HR Officer" });
+    expect(JSON.parse(fields["violations"]!)).toEqual([
+      { article: "3.1", description: "Honesty and company records" },
+    ]);
+  });
+
   it("formats NOD effectivity values cleanly", () => {
     expect(formatEffectivity("Effective immediately")).toBe("Effective immediately");
     expect(formatEffectivity("Effective on 2026-12-15")).toBe("Effective on December 15, 2026");
@@ -93,6 +123,11 @@ describe("Document format, paper size, and NOD effectivity", () => {
           date: "2026-12-10",
           caseCode: "HEAR-26-NOD1",
           subject: "Notice of Decision",
+          employmentStatus: "Regular",
+          purpose: "This notice communicates the decision after review.",
+          violations: JSON.stringify([
+            { article: "4.2", description: "Approval control exception" },
+          ]),
           findings: "Found liable.",
           penalty: "1-day suspension",
           effectivity: "Effective immediately",
@@ -113,6 +148,15 @@ describe("Document format, paper size, and NOD effectivity", () => {
     expect(article.style.minHeight).toBe(`${PAPER_SIZES.a4.minHeightPx}px`);
     expect(screen.getByText("Effective immediately")).toBeInTheDocument();
     expect(screen.getByText("Paula Lim")).toBeInTheDocument();
+    expect(screen.getByText("Statement of Purpose")).toBeInTheDocument();
+    expect(
+      screen.getByText("This notice communicates the decision after review."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Code of Conduct Violations")).toBeInTheDocument();
+    expect(screen.getByText("Approval control exception")).toBeInTheDocument();
+    expect(screen.getByText("Employment Status")).toBeInTheDocument();
+    expect(screen.getByText("Regular")).toBeInTheDocument();
+    expect(screen.queryByText("Case no.")).not.toBeInTheDocument();
     expect(screen.queryByText("You")).not.toBeInTheDocument();
 
     rerender(
@@ -126,6 +170,7 @@ describe("Document format, paper size, and NOD effectivity", () => {
           date: "2026-12-10",
           caseCode: "HEAR-26-NOD1",
           subject: "Notice of Decision",
+          employmentStatus: "Contract",
           findings: "Found liable.",
           penalty: "1-day suspension",
           effectivity: "Effective on 2026-12-20",

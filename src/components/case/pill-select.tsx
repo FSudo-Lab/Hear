@@ -19,6 +19,7 @@ export function PillSelect<T extends string>({
   placeholder = "Choose…",
   ariaLabel,
   invalid,
+  disabled = false,
   className,
 }: {
   id?: string;
@@ -28,6 +29,7 @@ export function PillSelect<T extends string>({
   placeholder?: string;
   ariaLabel: string;
   invalid?: boolean;
+  disabled?: boolean;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -39,11 +41,12 @@ export function PillSelect<T extends string>({
         <button
           id={id}
           type="button"
+          disabled={disabled}
           aria-label={ariaLabel}
           aria-expanded={open}
           aria-invalid={invalid || undefined}
           className={cn(
-            "flex h-9 shrink-0 cursor-pointer items-center justify-between gap-2 rounded-xl border border-input bg-card px-3 py-1.5 text-left text-xs outline-none transition-shadow focus-visible:border-brand focus-visible:ring-3 focus-visible:ring-brand/25 data-[state=open]:border-brand",
+            "flex h-9 shrink-0 cursor-pointer items-center justify-between gap-2 rounded-xl border border-input bg-card px-3 py-1.5 text-left text-xs outline-none transition-shadow focus-visible:border-brand focus-visible:ring-3 focus-visible:ring-brand/25 data-[state=open]:border-brand disabled:cursor-not-allowed disabled:opacity-60",
             invalid && "border-destructive",
             className,
           )}

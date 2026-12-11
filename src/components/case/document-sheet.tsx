@@ -6,6 +6,7 @@ import {
   ORG_ADDRESS,
   ORG_NAME,
   PAPER_SIZES,
+  parseNodViolations,
   type PaperSize,
   formatDocDate,
   formatEffectivity,
@@ -162,7 +163,8 @@ export function buildNteSignatories({
         : null;
     list.push({
       key: `approver-${caseView?.approver?.id ?? "approver"}`,
-      label: approval?.decision === "rejected" ? "Returned by (Approver)" : "Approved by (Approver)",
+      label:
+        approval?.decision === "rejected" ? "Returned by (Approver)" : "Approved by (Approver)",
       name: approverName,
       role: caseView?.approver?.position || "Approver",
       sig: approval?.signature ?? null,
@@ -207,9 +209,7 @@ export function DocumentSheet({
   );
   const withPos = (k: string) => [f(k), f(`${k}Position`)].filter(Boolean).join(", ");
   const nteSignatories =
-    kind === "nte"
-      ? buildNteSignatories({ caseView, fields, signature, approval })
-      : null;
+    kind === "nte" ? buildNteSignatories({ caseView, fields, signature, approval }) : null;
   const paper = PAPER_SIZES[paperSize];
   const approverDisplayName =
     caseView?.approver?.name ||
@@ -225,6 +225,9 @@ export function DocumentSheet({
     const positionDisplay = caseView?.accused?.position || f("toPosition") || "—";
     const deptDisplay = caseView?.department || "—";
     const empIdDisplay = caseView?.accused?.userCode || "—";
+    const nodViolations = parseNodViolations(f("violations")).filter(
+      (violation) => violation.article.trim() || violation.description.trim(),
+    );
     const incidentDates = caseView
       ? caseView.incidentDateTo
         ? `${formatDocDate(caseView.incidentDate)} – ${formatDocDate(caseView.incidentDateTo)}`
@@ -310,9 +313,11 @@ export function DocumentSheet({
                   </td>
                   <td className="px-3 py-2">{empIdDisplay}</td>
                   <td className="border-l border-[#D6E4F0] bg-[#F7FAFD] px-3 py-2 font-semibold text-[#334763]">
-                    Case no.
+                    {isNte ? "Case no." : "Employment Status"}
                   </td>
-                  <td className="px-3 py-2">{f("caseCode") || "—"}</td>
+                  <td className="px-3 py-2">
+                    {isNte ? f("caseCode") || "—" : f("employmentStatus") || "—"}
+                  </td>
                 </tr>
                 {f("subject") && (
                   <tr>
@@ -415,7 +420,9 @@ export function DocumentSheet({
                 </p>
                 <div className="mt-4 grid grid-cols-3 gap-4">
                   <div>
-                    <p className="text-[11px] text-[#4B5E78]">Employee Signature over Printed Name</p>
+                    <p className="text-[11px] text-[#4B5E78]">
+                      Employee Signature over Printed Name
+                    </p>
                     <div className="h-9 border-b border-[#B6C7DA]" />
                     <p className="mt-1 font-bold italic">{f("to") || "\u00A0"}</p>
                     <p className="text-[11px] text-[#4B5E78]">Employee</p>
@@ -438,12 +445,52 @@ export function DocumentSheet({
             </>
           ) : (
             <>
+              <DocSectionCard title="Statement of Purpose">
+                <p className="whitespace-pre-wrap">
+                  {f("purpose") || (
+                    <span className="italic text-[#9AA8BA]">Not filled in yet.</span>
+                  )}
+                </p>
+              </DocSectionCard>
+
               <DocSectionCard title="Findings & Investigation Results">
                 <p className="whitespace-pre-wrap">
                   {f("findings") || (
                     <span className="italic text-[#9AA8BA]">Not filled in yet.</span>
                   )}
                 </p>
+              </DocSectionCard>
+
+              <DocSectionCard title="Code of Conduct Violations">
+                {nodViolations.length > 0 ? (
+                  <div className="overflow-hidden rounded-lg border border-[#D6E4F0]">
+                    <table className="w-full border-collapse text-[12px] leading-5">
+                      <thead className="bg-[#F5F9FE] text-left text-[10px] font-bold uppercase tracking-[0.06em] text-[#334763]">
+                        <tr>
+                          <th className="w-[28%] border-r border-[#D6E4F0] px-3 py-2">
+                            Code / Section
+                          </th>
+                          <th className="px-3 py-2">Description</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {nodViolations.map((violation, index) => (
+                          <tr
+                            key={`${violation.article}-${index}`}
+                            className="border-t border-[#D6E4F0]"
+                          >
+                            <td className="border-r border-[#D6E4F0] px-3 py-2">
+                              {violation.article || "—"}
+                            </td>
+                            <td className="px-3 py-2">{violation.description || "—"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="italic text-[#9AA8BA]">No violations recorded.</p>
+                )}
               </DocSectionCard>
 
               <DocSectionCard title="Disciplinary Action / Decision">
@@ -477,7 +524,9 @@ export function DocumentSheet({
                   />
                   <SignatureBlock
                     label={
-                      approval?.decision === "rejected" ? "Returned Management" : "Approved Management"
+                      approval?.decision === "rejected"
+                        ? "Returned Management"
+                        : "Approved Management"
                     }
                     name={approval ? approverDisplayName : ""}
                     role={approval ? formatDocDate(approval.at) : "Pending approval"}
@@ -497,7 +546,9 @@ export function DocumentSheet({
                 </p>
                 <div className="mt-4 grid grid-cols-3 gap-4">
                   <div>
-                    <p className="text-[11px] text-[#4B5E78]">Employee Signature over Printed Name</p>
+                    <p className="text-[11px] text-[#4B5E78]">
+                      Employee Signature over Printed Name
+                    </p>
                     <div className="h-9 border-b border-[#B6C7DA]" />
                     <p className="mt-1 font-bold italic">{f("to") || "\u00A0"}</p>
                     <p className="text-[11px] text-[#4B5E78]">Employee</p>
