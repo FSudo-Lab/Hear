@@ -1,7 +1,17 @@
 import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { CheckCircle2, CircleAlert, Eye, PenLine, Printer, Save, Send } from "lucide-react";
+import {
+  CheckCircle2,
+  CircleAlert,
+  Eye,
+  PenLine,
+  Plus,
+  Printer,
+  Save,
+  Send,
+  Trash2,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -19,12 +29,14 @@ import { PillSelect } from "@/components/case/pill-select";
 import { useRun } from "@/components/case/use-run";
 import { inputClass } from "@/components/form-bits";
 import { cn } from "@/lib/utils";
-import { getApi, useSession } from "@/lib/hear";
+import { getApi, useHear, useSession } from "@/lib/hear";
 import {
   DEFAULT_PAPER_SIZE,
   DOC_FIELDS,
   PAPER_SIZES,
+  parseNodViolations,
   type PaperSize,
+  type NodViolation,
   defaultFields,
 } from "@/lib/documents";
 import { DOC_LABEL, type CaseView, type DocKind } from "@/lib/types";
@@ -33,7 +45,16 @@ import { DOC_LABEL, type CaseView, type DocKind } from "@/lib/types";
 const REQUIRED: Record<DocKind, string[]> = {
   nte: ["to", "date", "subject", "allegations", "policy", "instructions"],
   explanation: ["date", "body"],
-  nod: ["to", "date", "subject", "findings", "penalty", "effectivity", "resolutionSummary"],
+  nod: [
+    "to",
+    "date",
+    "employmentStatus",
+    "subject",
+    "findings",
+    "penalty",
+    "effectivity",
+    "resolutionSummary",
+  ],
 };
 
 function parseEffectivity(raw: string | undefined): {
@@ -79,6 +100,7 @@ export function DocumentEditor({
   const { session } = useSession();
   const me = session!.user;
   const signatureImage = session!.signature;
+  const coc = useHear(["coc"], (api) => api.getCodeOfConduct(), kind === "nod");
   const initial = useMemo(
     () =>
       initialFields
@@ -111,6 +133,42 @@ export function DocumentEditor({
   const label = DOC_LABEL[kind];
   const isExplanation = kind === "explanation";
   const set = (k: string, v: string) => setFields((f) => ({ ...f, [k]: v }));
+  const violations = kind === "nod" ? parseNodViolations(fields["violations"]) : [];
+  const violationOptions = (coc.data?.sections ?? []).map((section) => ({
+    value: section.number,
+    label: `${section.number} — ${section.title}`,
+    description: section.title,
+  }));
+  if (
+    kind === "nod" &&
+    c.policy &&
+    !violationOptions.some((option) => option.value === c.policy!.number)
+  )
+    violationOptions.unshift({
+      value: c.policy.number,
+      label: `${c.policy.number} — ${c.policy.title}`,
+      description: c.policy.title,
+    });
+  for (const violation of violations) {
+    if (
+      violation.article &&
+      !violationOptions.some((option) => option.value === violation.article)
+    ) {
+      violationOptions.push({
+        value: violation.article,
+        label: `${violation.article} — ${violation.description || "Existing violation"}`,
+        description: violation.description,
+      });
+    }
+  }
+  const updateViolation = (index: number, update: Partial<NodViolation>) => {
+    setFields((current) => {
+      const updated = parseNodViolations(current["violations"]);
+      if (!updated[index]) return current;
+      updated[index] = { ...updated[index]!, ...update };
+      return { ...current, violations: JSON.stringify(updated) };
+    });
+  };
   const signature =
     sign && signatureImage
       ? { name: me.name, image: signatureImage, signedAt: new Date().toISOString() }
@@ -227,7 +285,10 @@ export function DocumentEditor({
                           onChange={(next) => {
                             if (next === "immediately") set("effectivity", "Effective immediately");
                             else if (next === "specific_date")
-                              set("effectivity", eff.date ? `Effective on ${eff.date}` : "Effective on ");
+                              set(
+                                "effectivity",
+                                eff.date ? `Effective on ${eff.date}` : "Effective on ",
+                              );
                           }}
                           options={[
                             { value: "immediately", label: "Immediately" },
@@ -253,22 +314,127 @@ export function DocumentEditor({
                           />
                         )}
                       </div>
+                    ) : kind === "nod" && d.key === "violations" ? (
+                      <div className="space-y-2">
+                        {violations.length > 0 && (
+                          <div className="overflow-x-auto rounded-lg border border-border">
+                            <table className="w-full min-w-[360px] border-collapse text-sm">
+                              <thead className="bg-muted/60 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                                <tr>
+                                  <th className="p-2 font-semibold">Code / Section</th>
+                                  <th className="p-2 font-semibold">Description</th>
+                                  <th className="w-10 p-2" />
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {violations.map((violation, index) => (
+                                  <tr key={index} className="border-t border-border">
+                                    <td className="p-2">
+                                      <PillSelect
+                                        {...(index === 0 ? { id } : {})}
+                                        ariaLabel={`Violation ${index + 1} code or section`}
+                                        value={violation.article}
+                                        onChange={(article) => {
+                                          const selected = violationOptions.find(
+                                            (option) => option.value === article,
+                                          );
+                                          if (selected)
+                                            updateViolation(index, {
+                                              article,
+                                              description: selected.description,
+                                            });
+                                        }}
+                                        options={violationOptions}
+                                        placeholder={
+                                          coc.isPending
+                                            ? "Loading Code of Conduct…"
+                                            : "Choose a section"
+                                        }
+                                        disabled={violationOptions.length === 0}
+                                        className="h-9 w-full"
+                                      />
+                                    </td>
+                                    <td className="p-2">
+                                      <input
+                                        aria-label={`Violation ${index + 1} description`}
+                                        value={violation.description}
+                                        onChange={(e) =>
+                                          updateViolation(index, {
+                                            description: e.target.value,
+                                          })
+                                        }
+                                        maxLength={500}
+                                        className={cn(inputClass, "h-9")}
+                                      />
+                                    </td>
+                                    <td className="p-2">
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        aria-label={`Remove violation ${index + 1}`}
+                                        onClick={() =>
+                                          set(
+                                            "violations",
+                                            JSON.stringify(
+                                              violations.filter(
+                                                (_, rowIndex) => rowIndex !== index,
+                                              ),
+                                            ),
+                                          )
+                                        }
+                                      >
+                                        <Trash2 className="size-4" />
+                                      </Button>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                        <Button
+                          id={violations.length === 0 ? id : undefined}
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            set(
+                              "violations",
+                              JSON.stringify([...violations, { article: "", description: "" }]),
+                            )
+                          }
+                        >
+                          <Plus className="size-4" />
+                          Add violation
+                        </Button>
+                        {coc.isError && (
+                          <p role="alert" className="text-xs text-destructive">
+                            Could not load Code of Conduct sections. Try again before submitting.
+                          </p>
+                        )}
+                        {coc.isSuccess && !coc.data && (
+                          <p className="text-xs text-muted-foreground">
+                            No Code of Conduct is published. Only sections already recorded on this
+                            case are available.
+                          </p>
+                        )}
+                      </div>
                     ) : d.options ? (
-                      <select
+                      <PillSelect
                         id={id}
                         value={fields[d.key] ?? ""}
-                        onChange={(e) => set(d.key, e.target.value)}
-                        aria-invalid={err || undefined}
-                        className={cn(inputClass, "hear-select", err && "border-destructive")}
-                      >
-                        <option value="">Choose…</option>
-                        {d.options.map((o) => (
-                          <option key={o}>{o}</option>
-                        ))}
-                        {fields[d.key] && !d.options.includes(fields[d.key]!) && (
-                          <option>{fields[d.key]}</option>
-                        )}
-                      </select>
+                        onChange={(value) => set(d.key, value)}
+                        ariaLabel={d.label}
+                        invalid={err}
+                        options={[
+                          ...d.options.map((option) => ({ value: option, label: option })),
+                          ...(fields[d.key] && !d.options.includes(fields[d.key]!)
+                            ? [{ value: fields[d.key]!, label: fields[d.key]! }]
+                            : []),
+                        ]}
+                        className="h-11 w-full px-3 text-sm"
+                      />
                     ) : d.multiline ? (
                       <textarea
                         id={id}

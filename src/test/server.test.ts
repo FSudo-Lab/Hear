@@ -494,12 +494,21 @@ describe("full workflow", () => {
       { body: "I disagree with the claims." },
       { submit: true },
     );
+    await expect(
+      hr.saveDocument(
+        "c2",
+        "nod",
+        { to: "Ethan", subject: "NOD", findings: "Found liable.", penalty: "Written warning" },
+        { submit: true },
+      ),
+    ).rejects.toThrow(/Employment status/);
     await hr.saveDocument(
       "c2",
       "nod",
       {
         to: "Ethan",
         subject: "NOD",
+        employmentStatus: "Regular",
         findings: "Found liable.",
         penalty: "Written warning",
         resolutionSummary: "Warning issued.",

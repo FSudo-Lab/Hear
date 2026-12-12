@@ -1459,13 +1459,13 @@ export function createLocalApi(
       const required: Record<DocKind, string[]> = {
         nte: ["to", "subject", "allegations", "policy", "instructions"],
         explanation: ["body"],
-        nod: ["to", "subject", "findings", "penalty", "resolutionSummary"],
+        nod: ["to", "subject", "employmentStatus", "findings", "penalty", "resolutionSummary"],
       };
       if (submit) {
         for (const k of required[kind])
           need(
             (fields[k] ?? "").trim().length > 0,
-            `Fill in "${k === "resolutionSummary" ? "Resolution summary" : k[0]!.toUpperCase() + k.slice(1)}" before submitting.`,
+            `Fill in "${k === "resolutionSummary" ? "Resolution summary" : k === "employmentStatus" ? "Employment status" : k[0]!.toUpperCase() + k.slice(1)}" before submitting.`,
           );
         if (kind === "nod" && (fields["effectivity"] ?? "").trim() === "Effective on")
           need(false, "Choose an effectivity date before submitting.");
