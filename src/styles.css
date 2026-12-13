@@ -117,6 +117,68 @@
   .no-print { display: none !important; }
 }
 
+.doc-inline-edit {
+  min-height: 1.5em;
+  border: 1px solid transparent;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.doc-inline-edit:hover,
+.doc-inline-edit:focus {
+  background: rgb(58 155 220 / 0.08);
+  border-color: rgb(58 155 220 / 0.55);
+}
+.doc-inline-edit:empty::before {
+  content: attr(data-placeholder);
+  color: #9aa8ba;
+  font-style: italic;
+  pointer-events: none;
+}
+.doc-required-empty,
+.doc-inline-edit.doc-required-empty {
+  border: 1.5px solid #d84c4c !important;
+  background: rgb(216 76 76 / 0.06) !important;
+}
+.doc-textarea {
+  border: 1px solid transparent;
+  min-height: 2.5em;
+}
+.doc-textarea:hover,
+.doc-textarea:focus {
+  border-color: rgb(58 155 220 / 0.55);
+  background: rgb(58 155 220 / 0.08);
+}
+.doc-date-input {
+  border: 1px solid transparent;
+}
+.doc-date-input:hover,
+.doc-date-input:focus {
+  border-color: rgb(58 155 220 / 0.55);
+  background: rgb(58 155 220 / 0.08);
+}
+
+@media print {
+  .doc-inline-edit,
+  .doc-inline-edit:hover,
+  .doc-inline-edit:focus,
+  .doc-textarea,
+  .doc-textarea:hover,
+  .doc-textarea:focus,
+  .doc-date-input,
+  .doc-date-input:hover,
+  .doc-date-input:focus {
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+  .doc-inline-edit:empty::before {
+    content: "";
+  }
+  .doc-required-empty {
+    border: 0 !important;
+    background: transparent !important;
+  }
+}
+
 /* Native select with the brand chevron (keeps the OS picker on phones). */
 select.hear-select {
   appearance: none;

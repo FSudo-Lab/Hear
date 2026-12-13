@@ -77,6 +77,45 @@ const baseCase: CaseView = {
 };
 
 describe("Document format, paper size, and NOD effectivity", () => {
+  it("renders editable fields in one document page with required and internal states", () => {
+    let changedKey = "";
+    let changedValue = "";
+    const { container } = render(
+      <DocumentSheet
+        kind="nte"
+        fields={{
+          to: "",
+          toPosition: "",
+          date: "",
+          caseCode: "HEAR-26-NTE1",
+          subject: "",
+          allegations: "",
+          policy: "",
+          instructions: "",
+        }}
+        caseView={baseCase}
+        editable
+        tried
+        requiredKeys={["to", "date", "subject", "allegations", "policy", "instructions"]}
+        onFieldChange={(key, value) => {
+          changedKey = key;
+          changedValue = value;
+        }}
+      />,
+    );
+
+    expect(container.querySelectorAll("article")).toHaveLength(1);
+    expect(
+      container.querySelector('[data-placeholder="Click to add recipient"]'),
+    ).not.toBeNull();
+    expect(container.querySelector("[aria-invalid='true']")).toBeInTheDocument();
+
+    const editableTo = container.querySelector('[data-placeholder="Click to add recipient"]');
+    expect(editableTo).not.toBeNull();
+    editableTo!.dispatchEvent(new InputEvent("input", { bubbles: true, data: "Leo Garcia" }));
+    expect(changedKey).toBe("to");
+  });
+
   it("uses the approved NTE policy as the NOD violation when no case snapshot exists", () => {
     const c: CaseView = {
       ...baseCase,

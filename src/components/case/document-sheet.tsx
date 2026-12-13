@@ -1,10 +1,12 @@
 import { cn } from "@/lib/utils";
 import { HearMark } from "@/components/brand/logo";
+import { PillSelect } from "@/components/case/pill-select";
 import {
   DEFAULT_PAPER_SIZE,
   DOC_FIELDS,
   ORG_ADDRESS,
   ORG_NAME,
+  PENALTIES,
   PAPER_SIZES,
   parseNodViolations,
   type PaperSize,
@@ -189,6 +191,12 @@ export function DocumentSheet({
   caseView,
   paperSize = DEFAULT_PAPER_SIZE,
   className,
+  editable = false,
+  onFieldChange,
+  requiredKeys = [],
+  tried = false,
+  violationOptions = [],
+  onViolationsChange,
 }: {
   kind: DocKind;
   fields: Record<string, string>;
@@ -197,6 +205,12 @@ export function DocumentSheet({
   caseView?: CaseView | null;
   paperSize?: PaperSize;
   className?: string;
+  editable?: boolean;
+  onFieldChange?: (key: string, value: string) => void;
+  requiredKeys?: string[];
+  tried?: boolean;
+  violationOptions?: Array<{ value: string; label: string; description: string }>;
+  onViolationsChange?: (violations: NodViolation[]) => void;
 }) {
   const f = (k: string) => fields[k]?.trim() ?? "";
   const defs = DOC_FIELDS[kind];
@@ -274,7 +288,21 @@ export function DocumentSheet({
               {f("caseCode") || "—"}
             </p>
             <p className="mt-1 text-[11px] font-medium text-[#0F2340]">
-              {isNte ? "Date Issued:" : "Issued:"} {dateIssued}
+              {isNte ? "Date Issued:" : "Issued:"}{" "}
+              {editable ? (
+                <input
+                  type="date"
+                  value={f("date")}
+                  onChange={(event) => onFieldChange?.("date", event.target.value)}
+                  aria-invalid={(tried && requiredKeys.includes("date") && !f("date")) || undefined}
+                  className={cn(
+                    "doc-date-input rounded bg-white/80 px-1 py-0.5",
+                    tried && requiredKeys.includes("date") && !f("date") && "doc-required-empty",
+                  )}
+                />
+              ) : (
+                dateIssued
+              )}
             </p>
           </div>
         </header>
@@ -288,7 +316,13 @@ export function DocumentSheet({
                     {isNte ? "Full Name" : "To:"}
                   </td>
                   <td colSpan={3} className="px-3 py-2 font-bold">
-                    {f("to") || "—"}
+                    <InlineEdit
+                      editable={editable}
+                      value={f("to")}
+                      placeholder="Click to add recipient"
+                      invalid={tried && requiredKeys.includes("to") && !f("to")}
+                      onChange={(value) => onFieldChange?.("to", value)}
+                    />
                   </td>
                 </tr>
                 <tr className="border-b border-[#D6E4F0]">
@@ -301,7 +335,14 @@ export function DocumentSheet({
                 </tr>
                 <tr className="border-b border-[#D6E4F0]">
                   <td className="bg-[#F7FAFD] px-3 py-2 font-semibold text-[#334763]">Position</td>
-                  <td className="w-[32%] px-3 py-2">{positionDisplay}</td>
+                  <td className="w-[32%] px-3 py-2">
+                    <InlineEdit
+                      editable={editable}
+                      value={f("toPosition") || positionDisplay}
+                      placeholder="Click to add position"
+                      onChange={(value) => onFieldChange?.("toPosition", value)}
+                    />
+                  </td>
                   <td className="w-[20%] border-l border-[#D6E4F0] bg-[#F7FAFD] px-3 py-2 font-semibold text-[#334763]">
                     Department / Branch
                   </td>
@@ -316,14 +357,32 @@ export function DocumentSheet({
                     {isNte ? "Case no." : "Employment Status"}
                   </td>
                   <td className="px-3 py-2">
-                    {isNte ? f("caseCode") || "—" : f("employmentStatus") || "—"}
+                    {isNte ? (
+                      f("caseCode") || "—"
+                    ) : editable ? (
+                      <InlineEdit
+                        editable
+                        value={f("employmentStatus")}
+                        placeholder="Click to add employment status"
+                        invalid={tried && requiredKeys.includes("employmentStatus") && !f("employmentStatus")}
+                        onChange={(value) => onFieldChange?.("employmentStatus", value)}
+                      />
+                    ) : (
+                      f("employmentStatus") || "—"
+                    )}
                   </td>
                 </tr>
                 {f("subject") && (
                   <tr>
                     <td className="bg-[#F7FAFD] px-3 py-2 font-semibold text-[#334763]">Subject</td>
                     <td colSpan={3} className="px-3 py-2">
-                      {f("subject")}
+                        <InlineEdit
+                          editable={editable}
+                          value={f("subject")}
+                          placeholder="Click to add subject"
+                          invalid={tried && requiredKeys.includes("subject") && !f("subject")}
+                          onChange={(value) => onFieldChange?.("subject", value)}
+                        />
                     </td>
                   </tr>
                 )}
@@ -366,24 +425,47 @@ export function DocumentSheet({
                   Incident Narrative — Background / Assessment / Allegations
                 </p>
                 <div className="rounded-lg bg-[#F5F9FE] p-3 whitespace-pre-wrap">
-                  {f("allegations") || (
-                    <span className="italic text-[#9AA8BA]">Not filled in yet.</span>
-                  )}
+                  <InlineEdit
+                    editable={editable}
+                    value={f("allegations")}
+                    placeholder="Click to add allegations"
+                    invalid={tried && requiredKeys.includes("allegations") && !f("allegations")}
+                    multiline
+                    onChange={(value) => onFieldChange?.("allegations", value)}
+                  />
                 </div>
               </DocSectionCard>
 
               <DocSectionCard title="Alleged Violations — Code of Conduct & Discipline">
-                <p className="whitespace-pre-wrap">
-                  {f("policy") || <span className="italic text-[#9AA8BA]">Not filled in yet.</span>}
-                </p>
+                {editable ? (
+                  <textarea
+                    value={f("policy")}
+                    onChange={(event) => onFieldChange?.("policy", event.target.value)}
+                    placeholder="Click to add policy concerned"
+                    aria-invalid={(tried && requiredKeys.includes("policy") && !f("policy")) || undefined}
+                    className={cn(
+                      "doc-textarea w-full resize-none rounded-md bg-[#F5F9FE] p-2 text-[12.5px] leading-6 outline-none",
+                      tried && requiredKeys.includes("policy") && !f("policy") && "doc-required-empty",
+                    )}
+                  />
+                ) : (
+                  <p className="whitespace-pre-wrap">
+                    {f("policy") || <span className="italic text-[#9AA8BA]">Not filled in yet.</span>}
+                  </p>
+                )}
               </DocSectionCard>
 
               <DocSectionCard title="Directive to Explain & Deadline">
-                <p className="whitespace-pre-wrap">
-                  {f("instructions") || (
-                    <span className="italic text-[#9AA8BA]">Not filled in yet.</span>
-                  )}
-                </p>
+                <div className="whitespace-pre-wrap">
+                  <InlineEdit
+                    editable={editable}
+                    value={f("instructions")}
+                    placeholder="Click to add instructions"
+                    invalid={tried && requiredKeys.includes("instructions") && !f("instructions")}
+                    multiline
+                    onChange={(value) => onFieldChange?.("instructions", value)}
+                  />
+                </div>
               </DocSectionCard>
 
               {nteSignatories && (
@@ -447,24 +529,34 @@ export function DocumentSheet({
             <>
               <DocSectionCard title="Statement of Purpose">
                 <p className="whitespace-pre-wrap">
-                  {f("purpose") || (
-                    <span className="italic text-[#9AA8BA]">Not filled in yet.</span>
-                  )}
+                  <InlineEdit
+                    editable={editable}
+                    value={f("purpose")}
+                    placeholder="Click to add statement of purpose"
+                    multiline
+                    onChange={(value) => onFieldChange?.("purpose", value)}
+                  />
                 </p>
               </DocSectionCard>
 
               <DocSectionCard title="Findings & Investigation Results">
                 <p className="whitespace-pre-wrap">
-                  {f("findings") || (
-                    <span className="italic text-[#9AA8BA]">Not filled in yet.</span>
-                  )}
+                  <InlineEdit
+                    editable={editable}
+                    value={f("findings")}
+                    placeholder="Click to add findings"
+                    invalid={tried && requiredKeys.includes("findings") && !f("findings")}
+                    multiline
+                    onChange={(value) => onFieldChange?.("findings", value)}
+                  />
                 </p>
               </DocSectionCard>
 
               <DocSectionCard title="Code of Conduct Violations">
                 {nodViolations.length > 0 ? (
-                  <div className="overflow-hidden rounded-lg border border-[#D6E4F0]">
-                    <table className="w-full border-collapse text-[12px] leading-5">
+                  <div className="space-y-2">
+                    <div className="overflow-hidden rounded-lg border border-[#D6E4F0]">
+                      <table className="w-full border-collapse text-[12px] leading-5">
                       <thead className="bg-[#F5F9FE] text-left text-[10px] font-bold uppercase tracking-[0.06em] text-[#334763]">
                         <tr>
                           <th className="w-[28%] border-r border-[#D6E4F0] px-3 py-2">
@@ -480,33 +572,131 @@ export function DocumentSheet({
                             className="border-t border-[#D6E4F0]"
                           >
                             <td className="border-r border-[#D6E4F0] px-3 py-2">
-                              {violation.article || "—"}
+                              {editable ? (
+                                <PillSelect
+                                  ariaLabel={`Violation ${index + 1} code or section`}
+                                  value={violation.article}
+                                  placeholder="Choose section"
+                                  onChange={(article) => {
+                                    const selected = violationOptions.find(
+                                      (option) => option.value === article,
+                                    );
+                                    const next = [...nodViolations];
+                                    next[index] = {
+                                      article,
+                                      description:
+                                        selected?.description ||
+                                        next[index]?.description ||
+                                        "",
+                                    };
+                                    onViolationsChange?.(next);
+                                  }}
+                                  options={violationOptions.map((option) => ({
+                                    value: option.value,
+                                    label: option.label,
+                                  }))}
+                                  className="h-9 w-full min-w-44 rounded-lg border-[#D6E4F0] bg-white px-2 py-1 text-[12px]"
+                                />
+                              ) : (
+                                violation.article || "—"
+                              )}
                             </td>
-                            <td className="px-3 py-2">{violation.description || "—"}</td>
+                            <td className="px-3 py-2">
+                              {editable ? (
+                                <textarea
+                                  value={violation.description}
+                                  onChange={(event) => {
+                                    const next = [...nodViolations];
+                                    next[index] = {
+                                      article: next[index]?.article || "",
+                                      description: event.target.value,
+                                    };
+                                    onViolationsChange?.(next);
+                                  }}
+                                  placeholder="Click to add violation description"
+                                  className="doc-textarea w-full resize-none rounded border border-transparent p-1 leading-5 outline-none"
+                                />
+                              ) : (
+                                violation.description || "—"
+                              )}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
+                    {editable && (
+                      <button
+                        type="button"
+                        className="rounded-lg border border-[#D6E4F0] bg-[#F5F9FE] px-3 py-1.5 text-xs font-semibold text-[#1D6FB8] hover:bg-[#ECF4FC]"
+                        onClick={() =>
+                          onViolationsChange?.([
+                            ...nodViolations,
+                            { article: "", description: "" },
+                          ])
+                        }
+                      >
+                        + Add violation
+                      </button>
+                    )}
+                  </div>
                 ) : (
-                  <p className="italic text-[#9AA8BA]">No violations recorded.</p>
+                  editable ? (
+                    <div className="space-y-2">
+                      <p className="italic text-[#9AA8BA]">No violations recorded.</p>
+                      <button
+                        type="button"
+                        className="rounded-lg border border-[#D6E4F0] bg-[#F5F9FE] px-3 py-1.5 text-xs font-semibold text-[#1D6FB8] hover:bg-[#ECF4FC]"
+                        onClick={() =>
+                          onViolationsChange?.([{ article: "", description: "" }])
+                        }
+                      >
+                        + Add violation
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="italic text-[#9AA8BA]">No violations recorded.</p>
+                  )
                 )}
               </DocSectionCard>
 
               <DocSectionCard title="Disciplinary Action / Decision">
-                <p className="font-semibold whitespace-pre-wrap">
-                  {f("penalty") || (
-                    <span className="italic font-normal text-[#9AA8BA]">Not filled in yet.</span>
-                  )}
-                </p>
+                {editable ? (
+                  <PillSelect
+                    ariaLabel="Decision or penalty"
+                    value={f("penalty")}
+                    placeholder="Choose decision / penalty"
+                    invalid={tried && requiredKeys.includes("penalty") && !f("penalty")}
+                    onChange={(value) => onFieldChange?.("penalty", value)}
+                    options={PENALTIES.map((penalty) => ({ value: penalty, label: penalty }))}
+                    className={cn(
+                      "h-10 w-full rounded-lg border-[#D6E4F0] bg-[#F5F9FE] px-3 py-2 text-[12.5px] font-semibold",
+                      tried && requiredKeys.includes("penalty") && !f("penalty") && "doc-required-empty",
+                    )}
+                  />
+                ) : (
+                  <p className="font-semibold whitespace-pre-wrap">
+                    {f("penalty") || (
+                      <span className="italic font-normal text-[#9AA8BA]">Not filled in yet.</span>
+                    )}
+                  </p>
+                )}
               </DocSectionCard>
 
               <DocSectionCard title="Effectivity">
-                <p className="whitespace-pre-wrap">
-                  {formatEffectivity(f("effectivity")) || (
-                    <span className="italic text-[#9AA8BA]">Not filled in yet.</span>
-                  )}
-                </p>
+                {editable ? (
+                  <EffectivityEdit
+                    value={f("effectivity")}
+                    invalid={tried && requiredKeys.includes("effectivity") && !f("effectivity")}
+                    onChange={(value) => onFieldChange?.("effectivity", value)}
+                  />
+                ) : (
+                  <p className="whitespace-pre-wrap">
+                    {formatEffectivity(f("effectivity")) || (
+                      <span className="italic text-[#9AA8BA]">Not filled in yet.</span>
+                    )}
+                  </p>
+                )}
               </DocSectionCard>
 
               <footer className="break-inside-avoid pt-3">
@@ -601,11 +791,39 @@ export function DocumentSheet({
               <tr key={d.key} className="align-top">
                 <td className="w-24 pr-3 font-bold">{d.label}:</td>
                 <td>
-                  {d.key === "to" || d.key === "from"
-                    ? withPos(d.key)
-                    : d.key === "date"
-                      ? formatDocDate(f("date"))
-                      : f(d.key) || <span className="text-[#9AA8BA]">—</span>}
+                  {d.key === "date" && editable ? (
+                    <input
+                      type="date"
+                      value={f("date")}
+                      onChange={(event) => onFieldChange?.("date", event.target.value)}
+                      className="doc-date-input rounded border border-[#D6E4F0] px-2 py-1"
+                    />
+                  ) : d.key === "to" || d.key === "from" ? (
+                    editable ? (
+                      <InlineEdit
+                        editable
+                        value={f(d.key)}
+                        placeholder={`Click to add ${d.label.toLowerCase()}`}
+                        invalid={tried && requiredKeys.includes(d.key) && !f(d.key)}
+                        onChange={(value) => onFieldChange?.(d.key, value)}
+                      />
+                    ) : (
+                      withPos(d.key)
+                    )
+                  ) : d.key === "date" ? (
+                    formatDocDate(f("date"))
+                  ) : editable ? (
+                    <InlineEdit
+                      editable
+                      value={f(d.key)}
+                      placeholder={`Click to add ${d.label.toLowerCase()}`}
+                      invalid={tried && requiredKeys.includes(d.key) && !f(d.key)}
+                      multiline={d.multiline}
+                      onChange={(value) => onFieldChange?.(d.key, value)}
+                    />
+                  ) : (
+                    f(d.key) || <span className="text-[#9AA8BA]">—</span>
+                  )}
                 </td>
               </tr>
             ))}
@@ -622,8 +840,19 @@ export function DocumentSheet({
                 </h3>
               )}
               <p className="whitespace-pre-wrap">
-                {(d.key === "effectivity" ? formatEffectivity(f(d.key)) : f(d.key)) || (
-                  <span className="italic text-[#9AA8BA]">Not filled in yet.</span>
+                {editable ? (
+                  <InlineEdit
+                    editable
+                    value={f(d.key)}
+                    placeholder={`Click to add ${d.label.toLowerCase()}`}
+                    invalid={tried && requiredKeys.includes(d.key) && !f(d.key)}
+                    multiline
+                    onChange={(value) => onFieldChange?.(d.key, value)}
+                  />
+                ) : (
+                  (d.key === "effectivity" ? formatEffectivity(f(d.key)) : f(d.key)) || (
+                    <span className="italic text-[#9AA8BA]">Not filled in yet.</span>
+                  )
                 )}
               </p>
             </section>
@@ -714,6 +943,96 @@ function SignatureBlock({
         </p>
       )}
     </div>
+  );
+}
+
+function EffectivityEdit({
+  value,
+  invalid,
+  onChange,
+}: {
+  value: string;
+  invalid?: boolean;
+  onChange: (value: string) => void;
+}) {
+  const mode = value === "Effective immediately"
+    ? "immediately"
+    : value.startsWith("Effective on")
+      ? "specific"
+      : "";
+  const date = mode === "specific" ? value.slice("Effective on".length).trim() : "";
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <PillSelect
+        ariaLabel="Effectivity"
+        value={mode}
+        placeholder="Choose effectivity"
+        invalid={invalid}
+        onChange={(next) => {
+          if (next === "immediately") onChange("Effective immediately");
+          else if (next === "specific") onChange("Effective on ");
+          else onChange("");
+        }}
+        options={[
+          { value: "immediately", label: "Immediately" },
+          { value: "specific", label: "On a specific date" },
+        ]}
+        className="h-10 min-w-44 rounded-lg border-[#D6E4F0] bg-[#F5F9FE] px-3 py-2 text-[12.5px]"
+      />
+      {mode === "specific" && (
+        <input
+          type="date"
+          value={date}
+          onChange={(event) => onChange(event.target.value ? `Effective on ${event.target.value}` : "Effective on ")}
+          aria-label="Effectivity date"
+          aria-invalid={invalid || undefined}
+          className={cn("doc-date-input rounded-md border border-[#D6E4F0] px-3 py-2", invalid && "doc-required-empty")}
+        />
+      )}
+    </div>
+  );
+}
+
+function InlineEdit({
+  editable,
+  value,
+  placeholder,
+  onChange,
+  invalid,
+  multiline,
+  className,
+}: {
+  editable: boolean;
+  value: string;
+  placeholder: string;
+  onChange?: (value: string) => void;
+  invalid?: boolean;
+  multiline?: boolean;
+  className?: string;
+}) {
+  if (!editable) {
+    return <>{value || <span className="italic text-[#9AA8BA]">{placeholder}</span>}</>;
+  }
+  return (
+    <span
+      role="textbox"
+      aria-multiline={multiline || undefined}
+      aria-invalid={invalid || undefined}
+      contentEditable
+      suppressContentEditableWarning
+      spellCheck
+      data-placeholder={placeholder}
+      className={cn(
+        "doc-inline-edit relative min-h-[1.5em] rounded-[3px] outline-none",
+        multiline ? "block min-w-full whitespace-pre-wrap" : "inline-block min-w-[5ch]",
+        invalid && "doc-required-empty",
+        className,
+      )}
+      onInput={(event) => onChange?.(event.currentTarget.innerText)}
+      onBlur={(event) => onChange?.(event.currentTarget.innerText)}
+    >
+      {value}
+    </span>
   );
 }
 
