@@ -89,11 +89,12 @@ describe("HR activity log", () => {
     expect(employee.some((e) => e.action === "Updated profile details")).toBe(true);
     expect(employee.some((e) => e.action === "Report filed")).toBe(true);
 
-    expect(all.some((e) => e.actorRole === "approver")).toBe(true);
+    // Approver is a privilege (H-020): approvers' actions carry their account type plus the flag.
+    expect(all.some((e) => e.actorIsApprover)).toBe(true);
     expect(approver.length).toBeGreaterThan(0);
-    expect(approver.every((e) => e.actorRole === "approver")).toBe(true);
-    expect(mine.some((e) => e.actorRole === "approver")).toBe(false);
-    expect(employee.some((e) => e.actorRole === "approver")).toBe(false);
+    expect(approver.every((e) => e.actorIsApprover)).toBe(true);
+    expect(approver.every((e) => e.actorRole !== "admin")).toBe(true);
+    expect(mine.some((e) => e.actorIsApprover)).toBe(false);
   });
 
   it("respects conflict of interest when an HR officer is reported", async () => {

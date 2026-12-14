@@ -75,54 +75,157 @@ describe("auth", () => {
     });
     expect(s2.user.role).toBe("hr");
   });
-  it("HR cannot invite HR; approvers get automatic numbers", async () => {
+  it("HR invites employees only and can give the Approver privilege with the invitation", async () => {
     const hr = await as("hr@demo.com");
     await expect(
       hr.inviteUser({ name: "X", email: "x@demo.com", role: "hr", departmentId: null }),
-    ).rejects.toThrow(/employees and approvers/);
-    const { profile } = await hr.createApprover({
+    ).rejects.toThrow(/employees only/);
+    const inv = await hr.inviteUser({
       name: "Third Approver",
       email: "a3@demo.com",
+      role: "employee",
       departmentId: null,
-      position: "",
+      giveApprover: true,
     });
-    expect(profile.approverNumber).toBe(3);
+    expect(inv.giveApprover).toBe(true);
+    const s = await anon().signUp({
+      name: "Third Approver",
+      email: "a3@demo.com",
+      password: "longpassword",
+      inviteToken: inv.token,
+      acceptTerms: true,
+    });
+    expect(s.user.role).toBe("employee");
+    expect(s.user.isApprover).toBe(true);
+    expect(s.user.approverNumber).toBe(3);
+    expect(s.user.userCode).toMatch(/^EMP-/);
+    const admin = await as("admin@demo.com");
+    await expect(
+      admin.inviteUser({
+        name: "Y",
+        email: "y@demo.com",
+        role: "employee",
+        departmentId: null,
+        giveApprover: true,
+      }),
+    ).rejects.toThrow(/Only HR can give the Approver privilege/);
   });
 });
 
-describe("Approver tags", () => {
+describe("Approver privilege (H-020)", () => {
+  it("is no longer an account type: demo approvers are Employees with the privilege", async () => {
+    const paula = await as("approver@demo.com");
+    const me = (await paula.getSession())!.user;
+    expect(me.role).toBe("employee");
+    expect(me.isApprover).toBe(true);
+    expect(me.approverNumber).toBe(1);
+    expect(me.userCode).toBe("APR-0001");
+    const hr = await as("hr@demo.com");
+    const { rows } = await hr.listAccounts({ approversOnly: true, pageSize: 50 });
+    expect(rows.map((r) => r.id).sort()).toEqual(["u_dante", "u_paula"]);
+    expect(rows.every((r) => r.role === "employee" && r.isApprover)).toBe(true);
+    const roles = new Set(
+      (await (await as("admin@demo.com")).listAccounts({ pageSize: 50 })).rows.map((r) => r.role),
+    );
+    expect([...roles].sort()).toEqual(["admin", "employee", "hr"]);
+  });
+
   it.each([
     ["mia@demo.com", "u_mia"],
     ["hr@demo.com", "u_hr"],
-  ])("preserves pending approval for %s after HR removes the tag", async (email, id) => {
+  ])("HR switches it for %s; turning it off removes them from pending items", async (email, id) => {
     const hr = await as("hr@demo.com");
     const reporter = await as("ethan@demo.com");
     const approver = await as(email);
-    await hr.setApproverTag(id, true);
+    await hr.setApproverPrivilege(id, true);
+    expect((await approver.getSession())!.user.isApprover).toBe(true);
     expect((await approver.listApprovers()).map((x) => x.id)).toContain(id);
     await expect(approver.submitReport(report({ approverId: id }), [])).rejects.toThrow(
       /part of this report/,
     );
-    await expect(
-      reporter.submitReport(report({ approverId: id, accusedId: id }), []),
-    ).rejects.toThrow(/part of this report/);
     const filed = await reporter.submitReport(report({ approverId: id }), []);
-    await hr.setApproverTag(id, false);
+    expect(await hr.countPendingApprovals(id)).toBe(1);
+    await hr.setApproverPrivilege(id, false);
     expect((await reporter.listApprovers()).map((x) => x.id)).not.toContain(id);
     await expect(reporter.submitReport(report({ approverId: id }), [])).rejects.toThrow(
       /Choose an approver/,
     );
+    // They keep seeing the case and its history but can no longer decide on it.
     expect((await approver.getCase(filed.id)).approver.id).toBe(id);
-    await approver.decideReport(filed.id, true, "");
+    await expect(approver.decideReport(filed.id, true, "")).rejects.toThrow(/approver chosen/);
   });
 
-  it("restricts tagging to HR and allows HR to remove the last tag", async () => {
+  it("keeps the same number when turned off and on again, and never gives one to an admin", async () => {
+    const hr = await as("hr@demo.com");
+    await hr.setApproverPrivilege("u_mia", true);
+    const first = (await hr.listApproverPrivileges()).find((x) => x.person.id === "u_mia")!;
+    expect(first.person.approverNumber).toBe(3);
+    await hr.setApproverPrivilege("u_mia", false);
+    await hr.setApproverPrivilege("u_leo", true);
+    await hr.setApproverPrivilege("u_mia", true);
+    const list = await hr.listApproverPrivileges();
+    expect(list.find((x) => x.person.id === "u_mia")!.person.approverNumber).toBe(3);
+    expect(list.find((x) => x.person.id === "u_leo")!.person.approverNumber).toBe(4);
+    expect(list.some((x) => x.person.id === "u_admin")).toBe(false);
+    await expect(hr.setApproverPrivilege("u_admin", true)).rejects.toThrow(
+      /System Admin accounts cannot be approvers/,
+    );
+  });
+
+  it("only HR can change it, and every change is in the audit log", async () => {
     for (const email of ["admin@demo.com", "ethan@demo.com", "approver@demo.com"]) {
-      await expect((await as(email)).setApproverTag("u_mia", true)).rejects.toThrow(/Only HR/);
+      await expect((await as(email)).setApproverPrivilege("u_mia", true)).rejects.toThrow(
+        /Only HR/,
+      );
     }
     const hr = await as("hr@demo.com");
-    for (const person of await hr.listApprovers()) await hr.setApproverTag(person.id, false);
+    await hr.setApproverPrivilege("u_mia", true);
+    await hr.setApproverPrivilege("u_mia", false);
+    const audit = await (await as("admin@demo.com")).listAudit();
+    expect(audit[0]!.action).toBe("Turned off the Approver privilege for Mia Santos (EMP-0002)");
+    expect(audit[0]!.actorLabel).toMatch(/Hannah Reyes/);
+    expect(audit[1]!.action).toBe(
+      "Turned on the Approver privilege for Mia Santos (EMP-0002) as Approver 3",
+    );
+    for (const person of await hr.listApprovers()) await hr.setApproverPrivilege(person.id, false);
     expect(await hr.listApprovers()).toEqual([]);
+  });
+
+  it("approvers see only the cases they were chosen to approve", async () => {
+    const dante = await as("approver2@demo.com");
+    const paula = await as("approver@demo.com");
+    const danteCases = (await dante.listCases({})).filter((c) => c.relation === "approver");
+    const paulaCases = (await paula.listCases({})).filter((c) => c.relation === "approver");
+    expect(paulaCases.length).toBeGreaterThan(0);
+    for (const c of danteCases) expect(paulaCases.some((p) => p.id === c.id)).toBe(false);
+    await expect(dante.getCase("c2")).rejects.toThrow(/do not have access/);
+  });
+
+  it("upgrades saved demo data that still has approver accounts and invitations", async () => {
+    await as("hr@demo.com"); // seeds the store
+    const raw = JSON.parse(store.get("hear.db.v1")!);
+    const paula = raw.users.find((u: { id: string }) => u.id === "u_paula");
+    paula.role = "approver";
+    delete paula.approverTagged;
+    raw.invitations.push({
+      id: "inv_old",
+      email: "old@demo.com",
+      name: "Old Invite",
+      role: "approver",
+      departmentId: null,
+      token: "oldtoken",
+      invitedById: "u_hr",
+      createdAt: new Date(clock).toISOString(),
+      acceptedAt: null,
+    });
+    store.set("hear.db.v1", JSON.stringify(raw));
+    const hr = await as("hr@demo.com");
+    const p = (await hr.listAccounts({ q: "APR-0001" })).rows[0]!;
+    expect(p.role).toBe("employee");
+    expect(p.isApprover).toBe(true);
+    const inv = (await hr.listInvitations()).find((i) => i.email === "old@demo.com")!;
+    expect(inv.role).toBe("employee");
+    expect(inv.giveApprover).toBe(true);
   });
 });
 
@@ -446,7 +549,8 @@ describe("conflict of interest", () => {
   });
   it("only the chosen approver can decide, and only once", async () => {
     const dante = await as("approver2@demo.com");
-    await expect(dante.decideReport("c2", true, "")).rejects.toThrow(/chosen for this report/);
+    // H-020: approvers only reach the cases they were chosen for, so Dante cannot even open c2.
+    await expect(dante.decideReport("c2", true, "")).rejects.toThrow(/do not have access/);
     const paula = await as("approver@demo.com");
     await expect(paula.decideReport("c2", false, "no")).rejects.toThrow(/reason/);
     await paula.decideReport("c2", true, "");
@@ -913,7 +1017,9 @@ describe("Terms and Conditions", () => {
     const same = await hr.publishTerms(current.sections);
     expect(same.version).toBe(current.version);
     const published = await hr.publishTerms(
-      current.sections.map((s, i) => (i === 0 ? { ...s, body: `${s.body} Updated wording for review.` } : s)),
+      current.sections.map((s, i) =>
+        i === 0 ? { ...s, body: `${s.body} Updated wording for review.` } : s,
+      ),
     );
     expect(published.version).toBe(current.version + 1);
     const ethan = await as("ethan@demo.com");

@@ -24,7 +24,12 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { cn } from "@/lib/utils";
 import { errorText, getApi, useHear, useSession } from "@/lib/hear";
 import { dayLabel, fmtDate, fmtDateTime, initials } from "@/lib/format";
-import { DOC_LABEL, type ActivityFilter, type ActivityLogEntry, type CaseDocument } from "@/lib/types";
+import {
+  DOC_LABEL,
+  type ActivityFilter,
+  type ActivityLogEntry,
+  type CaseDocument,
+} from "@/lib/types";
 
 export const Route = createFileRoute("/_app/activity-log")({
   head: () => ({ meta: [{ title: "Activity log — Hear" }] }),
@@ -45,7 +50,6 @@ const FILTERS: { value: ActivityFilter; label: string }[] = [
 const ROLE_BADGE: Record<ActivityLogEntry["actorRole"], string> = {
   hr: "HR",
   employee: "Employee",
-  approver: "Approver",
   admin: "System Admin",
   system: "System",
 };
@@ -67,11 +71,7 @@ function ActivityLogPage() {
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<ActivityLogEntry | null>(null);
 
-  const activity = useHear(
-    ["activity-log", filter],
-    (api) => api.listActivityLog(filter),
-    isHr,
-  );
+  const activity = useHear(["activity-log", filter], (api) => api.listActivityLog(filter), isHr);
 
   const rows = useMemo(() => {
     const t = q.trim().toLowerCase();
@@ -96,9 +96,7 @@ function ActivityLogPage() {
       <>
         <PageHeader title="Activity log" />
         <Panel>
-          <p className="text-sm text-muted-foreground">
-            Only HR can view the activity log.
-          </p>
+          <p className="text-sm text-muted-foreground">Only HR can view the activity log.</p>
         </Panel>
       </>
     );
@@ -423,7 +421,10 @@ function DatePickerField({
           <CalendarIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-auto rounded-2xl border-border bg-card p-0 shadow-lg">
+      <PopoverContent
+        align="start"
+        className="w-auto rounded-2xl border-border bg-card p-0 shadow-lg"
+      >
         <Calendar
           mode="single"
           selected={selected}
@@ -785,7 +786,9 @@ function ActivityDetailDialog({
                             <span
                               className={cn(
                                 "min-w-0",
-                                isCurrent ? "font-semibold text-foreground" : "text-muted-foreground",
+                                isCurrent
+                                  ? "font-semibold text-foreground"
+                                  : "text-muted-foreground",
                               )}
                             >
                               {t.action}
