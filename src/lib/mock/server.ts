@@ -2288,11 +2288,7 @@ export function createLocalApi(
       const live = liveCoc(db);
       let read;
       try {
-        read = await readCocFile(file, () =>
-          (live?.sections ?? seedCoc(iso()).versions[0]!.sections).map(
-            ({ number, title, content }) => ({ number, title, content }),
-          ),
-        );
+        read = await readCocFile(file);
       } catch (e) {
         if (e instanceof CocReadError) throw new HearError(e.message);
         throw new HearError(`"${file.name}" could not be read. Try another copy of the file.`);

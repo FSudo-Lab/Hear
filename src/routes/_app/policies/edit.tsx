@@ -711,16 +711,24 @@ function SectionCard({
           <Plus className="h-4 w-4" />
           Add subsection
         </Button>
-        <Button
+        <ConfirmButton
           size="sm"
           variant="ghost"
           className="ml-auto rounded-lg text-destructive hover:bg-destructive/10 hover:text-destructive"
-          onClick={onRemove}
           aria-label={`Delete ${label}`}
+          title={`Delete ${depth > 0 ? "sub" : ""}section ${s.number.trim() || index + 1}?`}
+          summary="It is removed from this draft along with its text. Its subsections, if any, are kept."
+          details={[
+            { label: "Number", value: s.number.trim() || "(no number)" },
+            { label: "Title", value: s.title.trim() || "(no title)" },
+          ]}
+          confirmLabel="Delete"
+          tone="danger"
+          onConfirm={onRemove}
         >
           <Trash2 className="h-4 w-4" />
           Delete
-        </Button>
+        </ConfirmButton>
       </div>
     </li>
   );
