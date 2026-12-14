@@ -15,8 +15,10 @@ import type {
   CocImportSource,
   CocSection,
   PolicyRef,
+  TermsSection,
 } from "../types";
 import { CODE_OF_CONDUCT } from "../documents";
+import { SUGGESTED_TERMS } from "../terms";
 
 export interface UserRec {
   id: string;
@@ -34,6 +36,9 @@ export interface UserRec {
   signature: string | null;
   notificationPrefs: NotificationPrefs;
   resetToken: string | null;
+  /** Absent on accounts created before terms were added. */
+  termsAcceptedVersion?: number | null;
+  termsAcceptedAt?: string | null;
 }
 
 export interface CaseRec {
@@ -70,6 +75,9 @@ export interface CaseRec {
   reporterNameVisibility?: ReporterNameVisibility;
   /** Code of Conduct section snapshotted at filing; absent on cases filed before H-015. */
   policy?: PolicyRef | null;
+  /** Terms version the reporter acknowledged when filing. */
+  termsVersion?: number;
+  termsAcceptedAt?: string;
   version: number;
 }
 
@@ -183,6 +191,18 @@ export interface ActivityRec {
   audience?: Audience;
 }
 
+export interface TermsVersionRec {
+  version: number;
+  sections: TermsSection[];
+  publishedAt: string;
+  publishedById: string | null;
+}
+
+export interface TermsStore {
+  current: TermsVersionRec;
+  history: TermsVersionRec[];
+}
+
 export interface DB {
   schema: 1;
   rev: number;
@@ -197,6 +217,7 @@ export interface DB {
   audit: AuditRec[];
   activities?: ActivityRec[];
   settings?: CompanySettings;
+  terms?: TermsStore;
   coc?: CocStore;
   ref: {
     categories: Category[];
@@ -365,6 +386,8 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
     signature: null,
     notificationPrefs: defaultPrefs(),
     resetToken: null,
+    termsAcceptedVersion: 1,
+    termsAcceptedAt: daysAgo(60),
   });
 
   const users = [
@@ -639,8 +662,22 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
     ],
     activities: [],
     settings: { reporterNameVisibility: "hidden" },
+    terms: seedTerms(daysAgo(60)),
     coc: seedCoc(daysAgo(60)),
     ref: R,
+  };
+}
+
+/** Suggested terms, version 1, published with the demo workspace. */
+export function seedTerms(publishedAt: string): TermsStore {
+  return {
+    current: {
+      version: 1,
+      sections: SUGGESTED_TERMS.map((s) => ({ ...s })),
+      publishedAt,
+      publishedById: null,
+    },
+    history: [],
   };
 }
 

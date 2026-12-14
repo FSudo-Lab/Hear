@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { ArrowRight, MailCheck } from "lucide-react";
 import { PublicShell } from "@/components/public-header";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { FormError, PasswordInput, TextInput } from "@/components/form-bits";
 import { errorText, getApi, useSession } from "@/lib/hear";
 import { ROLE_LABEL, type Invitation } from "@/lib/types";
@@ -30,6 +31,7 @@ function SignUp() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [agreed, setAgreed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -52,9 +54,19 @@ function SignUp() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    if (!agreed) {
+      setError("Read and agree to the Terms and Conditions before creating an account.");
+      return;
+    }
     setBusy(true);
     try {
-      await getApi().signUp({ name, email, password, ...(inv ? { inviteToken: inv.token } : {}) });
+      await getApi().signUp({
+        name,
+        email,
+        password,
+        acceptTerms: true,
+        ...(inv ? { inviteToken: inv.token } : {}),
+      });
       await refresh();
       await navigate({ to: "/dashboard" });
     } catch (err) {
@@ -112,9 +124,27 @@ function SignUp() {
           onChange={(e) => setPassword(e.target.value)}
           hint="At least 8 characters."
         />
+        <label className="flex items-start gap-3 text-sm">
+          <Checkbox
+            id="agree-terms"
+            checked={agreed}
+            onCheckedChange={(v) => setAgreed(v === true)}
+            className="mt-0.5"
+          />
+          <span>
+            I have read and agree to the{" "}
+            <Link
+              to="/terms"
+              className="font-semibold text-primary hover:underline"
+              onClick={(e) => e.stopPropagation()}
+            >
+              Terms and Conditions
+            </Link>
+          </span>
+        </label>
         <Button
           type="submit"
-          disabled={busy || inv === undefined}
+          disabled={busy || inv === undefined || !agreed}
           className="h-11 w-full text-base"
         >
           {busy ? "Creating account…" : inv ? "Accept invitation" : "Create account"}

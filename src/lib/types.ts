@@ -29,6 +29,8 @@ export interface Profile {
   createdAt: string;
   hasSignature: boolean;
   notificationPrefs: NotificationPrefs;
+  /** Null until this account accepts the current terms. */
+  termsAcceptance: TermsAcceptance | null;
 }
 
 export interface NotificationPrefs {
@@ -56,6 +58,25 @@ export type ReporterNameVisibility = "hidden" | "shown";
 
 export interface CompanySettings {
   reporterNameVisibility: ReporterNameVisibility;
+}
+
+export interface TermsSection {
+  id: string;
+  title: string;
+  body: string;
+}
+
+export interface TermsVersion {
+  version: number;
+  sections: TermsSection[];
+  publishedAt: string;
+  publishedByLabel: string;
+}
+
+/** The terms version this account accepted, and when. */
+export interface TermsAcceptance {
+  version: number;
+  acceptedAt: string;
 }
 
 export interface Session {
@@ -167,6 +188,8 @@ export interface ReportInput {
   evidenceLinks?: string[];
   /** Section id from the published Code of Conduct; omitted when the reporter is not sure. */
   policySectionId?: string;
+  /** Reporter ticked the truthfulness and terms acknowledgement. */
+  termsAccepted: boolean;
 }
 
 export const DESCRIPTION_MIN = 50;
@@ -464,6 +487,8 @@ export interface HearApi {
     email: string;
     password: string;
     inviteToken?: string;
+    /** Required. The new account accepts the terms version published at sign-up. */
+    acceptTerms: boolean;
   }): Promise<Session>;
   signOut(): Promise<void>;
   getInvitation(token: string): Promise<Invitation | null>;
@@ -502,6 +527,13 @@ export interface HearApi {
   // company settings
   getCompanySettings(): Promise<CompanySettings>;
   updateCompanySettings(patch: Partial<CompanySettings>): Promise<CompanySettings>;
+
+  /** The published terms. Readable without signing in. */
+  getTerms(): Promise<TermsVersion>;
+  /** Records that the signed-in user accepts the current version. */
+  acceptTerms(): Promise<Session>;
+  /** HR or System Admin. Publishes a new version when the text changed. */
+  publishTerms(sections: TermsSection[]): Promise<TermsVersion>;
 
   // reference data
   getReferenceData(includeInactive?: boolean): Promise<ReferenceData>;

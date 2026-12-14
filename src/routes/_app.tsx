@@ -1,6 +1,7 @@
 import { createFileRoute, Outlet, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { AppShell } from "@/components/app-shell";
+import { TermsGate } from "@/components/terms-gate";
 import { HearMark } from "@/components/brand/logo";
 import { useSession } from "@/lib/hear";
 
@@ -22,6 +23,7 @@ function AppLayout() {
   return (
     <AppShell>
       <Outlet />
+      <TermsGate />
     </AppShell>
   );
 }

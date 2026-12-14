@@ -31,6 +31,7 @@ const report = (over: Partial<ReportInput> = {}): ReportInput => ({
   departmentId: "dep3",
   description: "x".repeat(60),
   approverId: "u_paula",
+  termsAccepted: true,
   ...over,
 });
 const sec = (number: string, title = `T${number}`, content = "Text"): CocSection => ({
