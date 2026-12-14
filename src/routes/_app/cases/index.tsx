@@ -17,7 +17,6 @@ import {
   type Relation,
   type Role,
 } from "@/lib/types";
-import { deptLabel, groupDepartments } from "@/lib/departments";
 
 export const Route = createFileRoute("/_app/cases/")({
   validateSearch: validateCaseSearch,
@@ -231,16 +230,11 @@ function CasesPage() {
               >
                 <option value="">All departments</option>
                 {/* Turned-off departments stay here: old cases still use them. */}
-                {allRef.data &&
-                  groupDepartments(allRef.data).map(({ location, departments }) => (
-                    <optgroup key={location.id} label={location.name}>
-                      {departments.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {deptLabel(allRef.data!, d)}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
+                {allRef.data?.departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
               </select>
             )}
             <select
