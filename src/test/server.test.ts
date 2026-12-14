@@ -74,11 +74,26 @@ describe("auth", () => {
     });
     expect(s2.user.role).toBe("hr");
   });
-  it("HR invites employees only and can give the Approver privilege with the invitation", async () => {
+  it("HR invites HR and employees and can give the Approver privilege with the invitation", async () => {
     const hr = await as("hr@demo.com");
+    const hrInvite = await hr.inviteUser({
+      name: "New HR Officer",
+      email: "x@demo.com",
+      role: "hr",
+      departmentId: null,
+    });
+    expect(hrInvite.role).toBe("hr");
+    const signedUp = await anon().signUp({
+      name: "New HR Officer",
+      email: "x@demo.com",
+      password: "longpassword",
+      inviteToken: hrInvite.token,
+      acceptTerms: true,
+    });
+    expect(signedUp.user.role).toBe("hr");
     await expect(
-      hr.inviteUser({ name: "X", email: "x@demo.com", role: "hr", departmentId: null }),
-    ).rejects.toThrow(/employees only/);
+      hr.inviteUser({ name: "Z", email: "z@demo.com", role: "admin", departmentId: null }),
+    ).rejects.toThrow(/cannot send invitations/);
     const inv = await hr.inviteUser({
       name: "Third Approver",
       email: "a3@demo.com",

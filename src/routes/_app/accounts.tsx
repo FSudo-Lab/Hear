@@ -64,7 +64,7 @@ function AccountsPage() {
         description={
           me.role === "admin"
             ? "Invite HR officers and manage every account in the workplace."
-            : "Invite employees, manage their accounts and switch the Approver privilege."
+            : "Invite employees and HR, manage their accounts and switch the Approver privilege."
         }
         actions={
           <>
@@ -537,7 +537,8 @@ function InviteDialog({
   onClose: () => void;
   onSent: () => void;
 }) {
-  const roles: Role[] = me.role === "admin" ? ["hr", "employee"] : ["employee"];
+  // The System Admin and HR both invite Employees and HR (H-020.1).
+  const roles: Role[] = me.role === "admin" ? ["hr", "employee"] : ["employee", "hr"];
   const [giveApprover, setGiveApprover] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -548,13 +549,7 @@ function InviteDialog({
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="app-ui max-w-md rounded-2xl">
-        <DialogTitle>
-          {sent
-            ? "Invitation created"
-            : me.role === "admin"
-              ? "Invite an HR officer"
-              : "Invite someone"}
-        </DialogTitle>
+        <DialogTitle>{sent ? "Invitation created" : "Invite someone"}</DialogTitle>
         <DialogDescription>
           {sent
             ? "Demo mode: no email is sent. Share this link with them — it works once, for that email only."
