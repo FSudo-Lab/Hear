@@ -34,6 +34,7 @@ const report = (over: Partial<ReportInput> = {}): ReportInput => ({
   departmentId: "dep3",
   description: "x".repeat(60),
   approverId: "u_paula",
+  termsAccepted: true,
   ...over,
 });
 
@@ -54,6 +55,7 @@ describe("auth", () => {
       name: "New Person",
       email: "new@demo.com",
       password: "longpassword",
+      acceptTerms: true,
     });
     expect(s.user.role).toBe("employee");
     expect(s.user.userCode).toMatch(/^EMP-\d{4}$/);
@@ -69,6 +71,7 @@ describe("auth", () => {
       email: "nina@demo.com",
       password: "longpassword",
       inviteToken: inv.token,
+      acceptTerms: true,
     });
     expect(s2.user.role).toBe("hr");
   });
@@ -873,5 +876,63 @@ describe("HR locations and departments", () => {
     expect(ref.departments.every((d) => !!d.locationId)).toBe(true);
     expect(ref.departments.find((d) => d.id === "dep2")!.locationId).toBe("loc1");
     expect(ref.departments.some((d) => d.locationId === "loc5")).toBe(true);
+  });
+});
+
+describe("Terms and Conditions", () => {
+  it("is public, required at sign-up, and recorded with the version", async () => {
+    const anonApi = anon();
+    const terms = await anonApi.getTerms();
+    expect(terms.version).toBe(1);
+    expect(terms.sections.length).toBeGreaterThan(0);
+    await expect(
+      anonApi.signUp({
+        name: "No Terms",
+        email: "noterms@demo.com",
+        password: "longpassword",
+        acceptTerms: false,
+      }),
+    ).rejects.toThrow(/Terms and Conditions/);
+    const created = await anonApi.signUp({
+      name: "With Terms",
+      email: "withterms@demo.com",
+      password: "longpassword",
+      acceptTerms: true,
+    });
+    expect(created.user.termsAcceptance).toMatchObject({ version: 1 });
+    expect(created.user.termsAcceptance?.acceptedAt).toBeTruthy();
+  });
+
+  it("lets HR publish a new version and asks the user to accept it", async () => {
+    const employee = await as("ethan@demo.com");
+    await expect(employee.publishTerms([{ id: "x", title: "Too", body: "short" }])).rejects.toThrow(
+      /Only HR or the System Admin/,
+    );
+    const hr = await as("hr@demo.com");
+    const current = await hr.getTerms();
+    const same = await hr.publishTerms(current.sections);
+    expect(same.version).toBe(current.version);
+    const published = await hr.publishTerms(
+      current.sections.map((s, i) => (i === 0 ? { ...s, body: `${s.body} Updated wording for review.` } : s)),
+    );
+    expect(published.version).toBe(current.version + 1);
+    const ethan = await as("ethan@demo.com");
+    expect((await ethan.getSession())?.user.termsAcceptance?.version).toBe(1);
+    const accepted = await ethan.acceptTerms();
+    expect(accepted.user.termsAcceptance?.version).toBe(published.version);
+  });
+
+  it("records the terms acknowledgement on a filed report", async () => {
+    const ethan = await as("ethan@demo.com");
+    await expect(ethan.submitReport(report({ termsAccepted: false }), [])).rejects.toThrow(
+      /Terms and Conditions/,
+    );
+    const filed = await ethan.submitReport(report(), []);
+    const raw = JSON.parse(store.get("hear.db.v1")!) as {
+      cases: { id: string; termsVersion?: number; termsAcceptedAt?: string }[];
+    };
+    const saved = raw.cases.find((c) => c.id === filed.id);
+    expect(saved?.termsVersion).toBe(1);
+    expect(saved?.termsAcceptedAt).toBeTruthy();
   });
 });

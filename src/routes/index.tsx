@@ -134,7 +134,12 @@ function Landing() {
       <footer className="border-t border-border bg-card">
         <div className="flex w-full flex-col gap-3 px-4 py-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
           <HearLogo className="h-6" />
-          <span>Demo workspace: data stays in this browser. Not for real reports.</span>
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Link to="/terms" className="font-semibold text-primary hover:underline">
+              Terms and Conditions
+            </Link>
+            <span>Demo workspace: data stays in this browser. Not for real reports.</span>
+          </span>
         </div>
       </footer>
     </div>

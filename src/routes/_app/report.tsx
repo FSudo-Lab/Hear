@@ -27,6 +27,7 @@ import { Field, FormError, inputClass } from "@/components/form-bits";
 import { CasePeopleFields, type CasePersonDraft } from "@/components/case-people-fields";
 import { DatePicker } from "@/components/date-picker";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { DraftStatus, UnsavedGuard, useDraft } from "@/components/unsaved";
 import { PrivacyNote } from "@/components/privacy-note";
 import { toast } from "sonner";
@@ -97,6 +98,7 @@ const EMPTY: Form = {
   approverId: "",
   evidenceLinks: [],
   policySectionId: "",
+  termsAck: false,
 };
 type Errors = Partial<Record<keyof Form | "files", string>>;
 
@@ -145,6 +147,9 @@ function validate(f: Form, files: File[]): Errors {
     e.description = `Write at least ${DESCRIPTION_MIN} characters (${DESCRIPTION_MIN - len} more).`;
   else if (len > DESCRIPTION_MAX) e.description = `Keep it under ${DESCRIPTION_MAX} characters.`;
   if (!f.approverId) e.approverId = "Choose an approver.";
+  if (!f.termsAck)
+    e.termsAck =
+      "Confirm this report is true to the best of your knowledge and agree to the Terms and Conditions.";
   if (files.length > MAX_FILES) e.files = `Attach up to ${MAX_FILES} files.`;
   if (f.evidenceLinks.length > MAX_EVIDENCE_LINKS)
     e.evidenceLinks = `Attach up to ${MAX_EVIDENCE_LINKS} evidence links.`;
@@ -357,6 +362,7 @@ function ReportPage() {
         categoryId: "",
         subcategory: "",
         subcategoryOther: "",
+        termsAck: false,
       });
       toast("Your draft was restored. Choose a category to continue.", {
         action: { label: "Start over", onClick: () => setF(EMPTY) },
@@ -447,6 +453,7 @@ function ReportPage() {
       approverId: f.approverId,
       ...(policyValid ? { policySectionId: f.policySectionId } : {}),
       evidenceLinks: f.evidenceLinks.filter((link) => link.trim()).map((link) => link.trim()),
+      termsAccepted: true,
       ...(f.categoryId === "other" ? { categoryOther: f.categoryOther.trim() } : {}),
       ...(f.subcategory === "Other" ? { subcategoryOther: f.subcategoryOther.trim() } : {}),
       ...(f.multiDay && f.incidentDateTo ? { incidentDateTo: f.incidentDateTo } : {}),
@@ -1053,7 +1060,30 @@ function ReportPage() {
             </Field>
           </Section>
 
-          <div className="flex flex-col-reverse gap-3 border-t border-border pt-6 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-2 border-t border-border pt-6">
+            <label className="flex items-start gap-3 text-sm">
+              <Checkbox
+                id="terms-ack"
+                checked={f.termsAck}
+                onCheckedChange={(v) => set("termsAck", v === true)}
+                aria-invalid={!!errors.termsAck}
+                className="mt-0.5"
+              />
+              <span>
+                I confirm this report is true to the best of my knowledge and I agree to the{" "}
+                <Link to="/terms" className="font-semibold text-primary hover:underline">
+                  Terms and Conditions
+                </Link>
+              </span>
+            </label>
+            {errors.termsAck && (
+              <p id="terms-ack-error" data-invalid className="text-xs font-medium text-destructive">
+                {errors.termsAck}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1">
               <p className="text-xs font-medium text-foreground">{visibilityNotice}</p>
               <p className="text-xs text-muted-foreground">
@@ -1061,7 +1091,7 @@ function ReportPage() {
               </p>
               <DraftStatus savedAt={draft.savedAt} dirty={dirty} />
             </div>
-            <Button type="submit" disabled={busy} className="h-11 rounded-xl px-6">
+            <Button type="submit" disabled={busy || !f.termsAck} className="h-11 rounded-xl px-6">
               {busy ? "Submitting…" : "Submit report"}
               <Send />
             </Button>

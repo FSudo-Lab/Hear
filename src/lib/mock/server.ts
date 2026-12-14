@@ -32,6 +32,8 @@ import type {
   CocVersion,
   CompanySettings,
   PolicyRef,
+  TermsSection,
+  TermsVersion,
   DashboardCounts,
   DocKind,
   Evidence,
@@ -71,6 +73,7 @@ import {
   defaultPrefs,
   hashPassword,
   seedCoc,
+  seedTerms,
   migrateDepartments,
   seedDb,
   type Audience,
@@ -154,6 +157,10 @@ export function createLocalApi(
     if (raw) {
       const db = JSON.parse(raw) as DB;
       if (migrateDepartments(db)) store.set(DB_KEY, JSON.stringify(db));
+      if (!db.terms) {
+        db.terms = seedTerms(new Date(now()).toISOString());
+        store.set(DB_KEY, JSON.stringify(db));
+      }
       return db;
     }
     seeding ??= seedDb(now()).then((d) => {
@@ -201,6 +208,10 @@ export function createLocalApi(
     createdAt: u.createdAt,
     hasSignature: !!u.signature,
     notificationPrefs: u.notificationPrefs,
+    termsAcceptance:
+      u.termsAcceptedVersion != null && u.termsAcceptedAt
+        ? { version: u.termsAcceptedVersion, acceptedAt: u.termsAcceptedAt }
+        : null,
   });
   const toRef = (db: DB, u: UserRec): PersonRef => ({
     id: u.id,
@@ -662,9 +673,13 @@ export function createLocalApi(
       return { user: toProfile(u!), signature: u!.signature } satisfies Session;
     },
 
-    async signUp({ name, email, password, inviteToken }) {
+    async signUp({ name, email, password, inviteToken, acceptTerms }) {
       const db = await load();
       const em = email.trim().toLowerCase();
+      need(
+        acceptTerms === true,
+        "Read and agree to the Terms and Conditions before creating an account.",
+      );
       need(name.trim().length >= 2, "Enter your full name.");
       need(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em), "Enter a valid work email.");
       need(password.length >= 8, "Use at least 8 characters for your password.");
@@ -693,10 +708,13 @@ export function createLocalApi(
         password,
       );
       if (inv) inv.acceptedAt = iso();
+      const terms = db.terms!.current;
+      u.termsAcceptedVersion = terms.version;
+      u.termsAcceptedAt = iso();
       audit(
         db,
         u.id,
-        `${u.name} (${u.userCode}) created an account${inv ? " from an invitation" : ""}`,
+        `${u.name} (${u.userCode}) created an account${inv ? " from an invitation" : ""} and accepted Terms and Conditions version ${terms.version}`,
       );
       commit(db);
       sess.set(SESSION_KEY, u.id);
@@ -973,6 +991,51 @@ export function createLocalApi(
       return { reporterNameVisibility: next };
     },
 
+    async getTerms() {
+      const db = await load();
+      return toTerms(db, db.terms!.current);
+    },
+
+    async acceptTerms() {
+      const db = await load();
+      const u = me(db);
+      const current = db.terms!.current;
+      if (u.termsAcceptedVersion !== current.version) {
+        u.termsAcceptedVersion = current.version;
+        u.termsAcceptedAt = iso();
+        audit(db, u.id, `Accepted Terms and Conditions version ${current.version}`);
+        commit(db);
+      }
+      return { user: toProfile(u), signature: u.signature };
+    },
+
+    async publishTerms(sections) {
+      const db = await load();
+      const u = me(db);
+      need(
+        u.role === "hr" || u.role === "admin",
+        "Only HR or the System Admin can publish the Terms and Conditions.",
+      );
+      const nextSections = cleanTerms(sections);
+      const current = db.terms!.current;
+      const same =
+        nextSections.length === current.sections.length &&
+        nextSections.every(
+          (s, i) => s.title === current.sections[i]?.title && s.body === current.sections[i]?.body,
+        );
+      if (same) return toTerms(db, current);
+      const published = {
+        version: current.version + 1,
+        sections: nextSections,
+        publishedAt: iso(),
+        publishedById: u.id,
+      };
+      db.terms = { current: published, history: [...db.terms!.history, current] };
+      audit(db, u.id, `Published Terms and Conditions version ${published.version}`);
+      commit(db);
+      return toTerms(db, published);
+    },
+
     // ----- reference data -----
     async getReferenceData(includeInactive = false): Promise<ReferenceData> {
       const db = await load();
@@ -1081,6 +1144,10 @@ export function createLocalApi(
       need(
         u.role !== "admin",
         "System Admin accounts cannot file reports. Use a personal account.",
+      );
+      need(
+        input.termsAccepted === true,
+        "Confirm this report is true and agree to the Terms and Conditions before submitting.",
       );
       // rate limit (anti-spam)
       const mine = db.cases
@@ -1270,6 +1337,8 @@ export function createLocalApi(
         closedAt: null,
         reporterNameVisibility: companyReporterVisibility(db),
         policy,
+        termsVersion: db.terms!.current.version,
+        termsAcceptedAt: iso(),
         version: 1,
       };
       db.cases.push(c);
@@ -2396,6 +2465,13 @@ export function createLocalApi(
     return u;
   }
 
+  const toTerms = (db: DB, v: NonNullable<DB["terms"]>["current"]): TermsVersion => ({
+    version: v.version,
+    sections: v.sections.map((s) => ({ ...s })),
+    publishedAt: v.publishedAt,
+    publishedByLabel: v.publishedById ? (userById(db, v.publishedById)?.name ?? "—") : "Hear",
+  });
+
   function toInvitation(db: DB, i: DB["invitations"][number]): Invitation {
     return {
       id: i.id,
@@ -2421,6 +2497,25 @@ function needRefAccess(u: { role: string }, kind: RefKind) {
     if (u.role !== "hr") throw new HearError("Only HR can manage locations and departments.");
   } else if (!(u.role === "admin" || (u.role === "hr" && kind === "positions")))
     throw new HearError("Only the System Admin can change report options.");
+}
+
+function cleanTerms(sections: TermsSection[]): TermsSection[] {
+  if (!Array.isArray(sections) || sections.length === 0)
+    throw new HearError("Add at least one section.");
+  if (sections.length > 12) throw new HearError("Keep the terms to 12 sections or fewer.");
+  const used = new Set<string>();
+  return sections.map((section, index) => {
+    const title = section.title?.trim() ?? "";
+    const body = section.body?.trim() ?? "";
+    if (title.length < 3 || title.length > 150)
+      throw new HearError("Each section title needs 3 to 150 characters.");
+    if (body.length < 20 || body.length > 8000)
+      throw new HearError("Each section needs 20 to 8,000 characters.");
+    let id = (section.id ?? "").trim().toLowerCase();
+    if (!/^[a-z0-9-]{1,40}$/.test(id) || used.has(id)) id = `section-${index + 1}`;
+    used.add(id);
+    return { id, title, body };
+  });
 }
 
 const clean = (xs: string[]) => [

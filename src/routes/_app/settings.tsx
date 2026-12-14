@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
+import { TermsSettings } from "@/components/terms-settings";
 import { getApi, useHear, useSession } from "@/lib/hear";
 import type { NotificationPrefs, ReporterNameVisibility } from "@/lib/types";
 
@@ -51,6 +52,7 @@ function SettingsPage() {
         description={`${me.email} · ${roleTitle(me)} · ${me.userCode}`}
       />
       <Profile />
+      <TermsSettings />
       {(me.role === "hr" || me.role === "admin") && <HRSettings />}
       {me.role === "hr" && <ApproverTags />}
       {me.role === "hr" && <LocationsLink />}
