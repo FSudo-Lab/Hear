@@ -35,9 +35,11 @@ const baseCase: CaseView = {
     id: "u_app",
     userCode: "APR-001",
     name: "Paula Lim",
-    role: "approver",
+    role: "employee",
     department: null,
     position: "Approver 1",
+    isApprover: true,
+    approverNumber: 1,
   },
   assignedHr: {
     id: "u_hr",
@@ -78,6 +80,77 @@ const baseCase: CaseView = {
 };
 
 describe("Document format, paper size, and NOD effectivity", () => {
+  it("uses the employee profile for notice position and leaves employment status blank", () => {
+    const nteFields = defaultFields("nte", baseCase, {
+      name: "Hannah Reyes",
+      position: "HR Officer",
+    });
+    const nodFields = defaultFields("nod", baseCase, {
+      name: "Hannah Reyes",
+      position: "HR Officer",
+    });
+
+    expect(nteFields["toPosition"]).toBe("Supervisor");
+    expect(nteFields["timeOfIncident"]).toBe("");
+    expect(nteFields["supportingEvidence"]).toBe("");
+    expect(nodFields["toPosition"]).toBe("Supervisor");
+    expect(nodFields["employmentStatus"]).toBe("");
+
+    const { container, rerender } = render(
+      <DocumentSheet
+        kind="nte"
+        fields={{ toPosition: "Position from old draft" }}
+        caseView={baseCase}
+        editable
+      />,
+    );
+    expect(screen.getByText("Position").nextElementSibling).toHaveTextContent("Supervisor");
+    expect(container.querySelector('[data-placeholder="Click to add position"]')).toBeNull();
+    expect(screen.queryByText("Position from old draft")).not.toBeInTheDocument();
+
+    rerender(
+      <DocumentSheet
+        kind="nod"
+        fields={{ toPosition: "Position from old draft" }}
+        caseView={baseCase}
+        editable
+      />,
+    );
+    expect(screen.getByText("Position").nextElementSibling).toHaveTextContent("Supervisor");
+    expect(container.querySelector('[data-placeholder="Click to add position"]')).toBeNull();
+    expect(screen.queryByText("Position from old draft")).not.toBeInTheDocument();
+  });
+
+  it("includes the NTE purpose, incident time, allegations table, and response sections", () => {
+    const { container } = render(
+      <DocumentSheet
+        kind="nte"
+        fields={{ timeOfIncident: "", supportingEvidence: "" }}
+        caseView={baseCase}
+      />,
+    );
+
+    expect(screen.getByText("Statement of Purpose")).toBeInTheDocument();
+    expect(screen.getByText("Detailed Description of the Incident")).toBeInTheDocument();
+    expect(screen.getByText("Time of Incident")).toBeInTheDocument();
+    expect(screen.getAllByText("Not specified")).toHaveLength(3);
+    expect(screen.getByText("Alleged violation")).toBeInTheDocument();
+    expect(screen.getByText("Specific facts and details")).toBeInTheDocument();
+    expect(
+      screen.getByText("Incident Narrative — Background, Sequence, and Context").nextElementSibling,
+    ).toHaveTextContent("Not specified");
+    const factsCell = screen
+      .getByText("Specific facts and details")
+      .closest("table")
+      ?.querySelector("tbody tr td:nth-child(2)");
+    expect(factsCell).toHaveTextContent("Not specified");
+    expect(screen.getByText("Supporting Evidence on Record")).toBeInTheDocument();
+    expect(screen.getByText("Notice of Possible Disciplinary Action")).toBeInTheDocument();
+    expect(screen.getByText("Opportunity to Be Heard")).toBeInTheDocument();
+    expect(screen.getByText("Closing Statement")).toBeInTheDocument();
+    expect(container.querySelector(".doc-inline-placeholder")).not.toBeNull();
+  });
+
   it("renders editable fields in one document page with required and internal states", () => {
     let changedKey = "";
     let changedValue = "";
@@ -106,10 +179,9 @@ describe("Document format, paper size, and NOD effectivity", () => {
     );
 
     expect(container.querySelectorAll("article")).toHaveLength(1);
-    expect(
-      container.querySelector('[data-placeholder="Click to add recipient"]'),
-    ).not.toBeNull();
+    expect(container.querySelector('[data-placeholder="Click to add recipient"]')).not.toBeNull();
     expect(container.querySelector("[aria-invalid='true']")).toBeInTheDocument();
+    expect(container.querySelectorAll('[data-print-empty="Not specified"]')).toHaveLength(2);
 
     const editableTo = container.querySelector('[data-placeholder="Click to add recipient"]');
     expect(editableTo).not.toBeNull();

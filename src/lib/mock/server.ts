@@ -19,7 +19,6 @@ import type {
   CaseDocument,
   CasePerson,
   Category,
-  Department,
   CaseFilters,
   CaseInvitePreview,
   CaseInviteResult,
@@ -62,6 +61,7 @@ import type {
 import {
   CASE_PERSON_ROLE_LABEL,
   CASE_INVITE_ROLE_LABEL,
+  ROLE_LABEL,
   COC_CONTENT_MAX,
   COC_TITLE_MAX,
   DESCRIPTION_MAX,
@@ -80,6 +80,7 @@ import {
   hashPassword,
   seedCoc,
   seedTerms,
+  migrateApproverRole,
   migrateDepartments,
   seedDb,
   type Audience,
@@ -95,7 +96,6 @@ import { cocPublishProblem } from "../coc";
 import { getBlob, putBlob } from "./blobs";
 import { assistReply } from "./assist";
 import { normalizeEvidenceUrl } from "../evidence";
-import { deptLabel, isDeptUsable } from "../departments";
 
 export interface KV {
   get(k: string): string | null;
@@ -184,7 +184,9 @@ export function createLocalApi(
     const raw = store.get(DB_KEY);
     if (raw) {
       const db = JSON.parse(raw) as DB;
-      if (migrateDepartments(db)) store.set(DB_KEY, JSON.stringify(db));
+      const movedDepartments = migrateDepartments(db);
+      const movedApprovers = migrateApproverRole(db);
+      if (movedDepartments || movedApprovers) store.set(DB_KEY, JSON.stringify(db));
       if (!db.terms) {
         db.terms = seedTerms(new Date(now()).toISOString());
         store.set(DB_KEY, JSON.stringify(db));
@@ -231,6 +233,7 @@ export function createLocalApi(
     role: u.role,
     departmentId: u.departmentId,
     position: u.position,
+    isApprover: isTagged(u),
     approverNumber: u.approverNumber,
     active: u.active,
     createdAt: u.createdAt,
@@ -249,6 +252,7 @@ export function createLocalApi(
     role: u.role,
     department: depName(db, u.departmentId),
     position: u.position,
+    isApprover: isTagged(u),
     approverNumber: u.approverNumber,
   });
   const audit = (db: DB, actorId: string, action: string) =>
@@ -320,13 +324,6 @@ export function createLocalApi(
     c.departmentId === "other"
       ? c.departmentOther || "Other"
       : (depName(db, c.departmentId) ?? "Unknown");
-  /** "Location · Department", so same-named departments at different sites stay apart. */
-  const caseDeptLabel = (db: DB, c: CaseRec) => {
-    const d = db.ref.departments.find((x) => x.id === c.departmentId);
-    if (d) return deptLabel(db.ref, d);
-    const loc = db.ref.locations.find((l) => l.id === c.locationId)?.name;
-    return loc ? `${loc} · ${caseDept(db, c)}` : caseDept(db, c);
-  };
   const noticeIssued = (c: CaseRec) => STATUS_STAGE[c.status] >= 4 && c.status !== "rejected";
   const companyReporterVisibility = (db: DB): ReporterNameVisibility =>
     db.settings?.reporterNameVisibility ?? "hidden";
@@ -400,16 +397,30 @@ export function createLocalApi(
   }
 
   /** The single access rule. null = no access at all. Conflicted staff fall through to their personal relation only. */
+  /** Holds the Approver privilege (H-020). System Admin accounts never do. */
   function isTagged(user: UserRec) {
-    return user.approverTagged ?? user.approverNumber != null;
+    return user.role !== "admin" && (user.approverTagged ?? user.approverNumber != null);
+  }
+
+  /** Reports and notices waiting for this person's decision as the chosen approver. */
+  function pendingApprovalsFor(db: DB, userId: string) {
+    const reports = db.cases.filter(
+      (c) => c.approverId === userId && c.status === "pending_approval",
+    ).length;
+    const notices = db.docs.filter(
+      (d) =>
+        d.status === "pending_approval" &&
+        db.cases.some((c) => c.id === d.caseId && c.approverId === userId),
+    ).length;
+    return reports + notices;
   }
 
   function relationOf(c: CaseRec, u: UserRec): Relation | null {
     if (c.reporterId === u.id) return "reporter";
     if (c.accusedId === u.id) return noticeIssued(c) ? "accused" : null; // the accused learns of a case only through an approved NTE
     if (u.role === "hr" && !isInvolved(c, u.id)) return "hr";
-    if ((c.approverId === u.id || (u.role === "approver" && isTagged(u))) && !isInvolved(c, u.id))
-      return "approver";
+    // Approvers see the cases they were chosen to approve, nothing more.
+    if (c.approverId === u.id && !isInvolved(c, u.id)) return "approver";
     if (c.participantIds.includes(u.id)) return "participant";
     return null;
   }
@@ -422,7 +433,9 @@ export function createLocalApi(
 
   function permsFor(db: DB, c: CaseRec, u: UserRec, rel: Relation): CasePermissions {
     const closed = c.status === "closed" || c.status === "rejected";
-    const mineToApprove = (rel === "approver" || rel === "hr") && c.approverId === u.id;
+    // Turning the privilege off removes the person from the items still waiting for them.
+    const mineToApprove =
+      (rel === "approver" || rel === "hr") && c.approverId === u.id && isTagged(u);
     const pastDue = !!c.nteDueAt && now() > Date.parse(c.nteDueAt);
     return {
       viewReporter: rel !== "accused" || caseReporterVisibility(c) === "shown",
@@ -751,6 +764,7 @@ export function createLocalApi(
           position: role === "hr" ? "HR Officer" : "Associate",
         },
         password,
+        !!inv?.giveApprover && role !== "admin",
       );
       if (inv) inv.acceptedAt = iso();
       const terms = db.terms!.current;
@@ -883,26 +897,39 @@ export function createLocalApi(
         .map((x) => toRef(db, x));
     },
 
-    async listApproverTags() {
+    async listApproverPrivileges() {
       const db = await load();
-      need(me(db).role === "hr", "Only HR can manage approver tags.");
+      need(me(db).role === "hr", "Only HR can change the Approver privilege.");
       return db.users
         .filter((x) => x.active && x.role !== "admin")
         .sort((a, b) => a.name.localeCompare(b.name))
-        .map((x) => ({ person: toRef(db, x), tagged: isTagged(x) }));
+        .map((x) => ({ person: toRef(db, x), isApprover: isTagged(x) }));
     },
 
-    async setApproverTag(id, tagged) {
+    async countPendingApprovals(id) {
+      const db = await load();
+      need(me(db).role === "hr", "Only HR can change the Approver privilege.");
+      return pendingApprovalsFor(db, id);
+    },
+
+    async setApproverPrivilege(id, on) {
       const db = await load();
       const actor = me(db);
-      need(actor.role === "hr", "Only HR can manage approver tags.");
+      need(actor.role === "hr", "Only HR can change the Approver privilege.");
       const user = userById(db, id);
-      need(user?.active && user.role !== "admin", "Choose an active employee or HR user.");
-      if (isTagged(user!) === tagged) return;
-      if (tagged && !user!.approverNumber)
+      need(user, "Account not found.");
+      need(user!.role !== "admin", "System Admin accounts cannot be approvers.");
+      need(user!.active, "Reactivate this account before changing the Approver privilege.");
+      if (isTagged(user!) === on) return;
+      // The number is assigned once and kept, so turning it off and on again keeps it.
+      if (on && !user!.approverNumber)
         user!.approverNumber = Math.max(0, ...db.users.map((x) => x.approverNumber ?? 0)) + 1;
-      user!.approverTagged = tagged;
-      audit(db, actor.id, `${tagged ? "Added" : "Removed"} Approver tag: ${user!.name}`);
+      user!.approverTagged = on;
+      audit(
+        db,
+        actor.id,
+        `Turned ${on ? "on" : "off"} the Approver privilege for ${user!.name} (${user!.userCode})${on ? ` as Approver ${user!.approverNumber}` : ""}`,
+      );
       commit(db);
     },
 
@@ -915,9 +942,10 @@ export function createLocalApi(
         (x) =>
           (!term || [x.name, x.email, x.userCode].some((s) => s.toLowerCase().includes(term))) &&
           (!q.role || q.role === "all" || x.role === q.role) &&
+          (!q.approversOnly || isTagged(x)) &&
           (!q.status || q.status === "all" || (q.status === "active") === x.active),
       );
-      const order: Record<Role, number> = { admin: 0, hr: 1, approver: 2, employee: 3 };
+      const order: Record<Role, number> = { admin: 0, hr: 1, employee: 2 };
       rows.sort((a, b) =>
         q.sort === "newest"
           ? b.createdAt.localeCompare(a.createdAt)
@@ -933,17 +961,12 @@ export function createLocalApi(
       };
     },
 
-    async inviteUser({ name, email, role, departmentId }) {
+    async inviteUser({ name, email, role, departmentId, giveApprover = false }) {
       const db = await load();
       const u = me(db);
-      const allowed: Role[] =
-        u.role === "admin" ? ["hr", "employee"] : u.role === "hr" ? ["employee", "approver"] : [];
-      need(
-        allowed.includes(role),
-        u.role === "hr"
-          ? "HR can invite employees and approvers only."
-          : "You cannot send invitations.",
-      );
+      const allowed: Role[] = u.role === "admin" || u.role === "hr" ? ["hr", "employee"] : [];
+      need(allowed.includes(role), "You cannot send invitations.");
+      need(!giveApprover || u.role === "hr", "Only HR can give the Approver privilege.");
       const em = email.trim().toLowerCase();
       need(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em), "Enter a valid email address.");
       need(name.trim().length >= 2, "Enter the person's full name.");
@@ -953,7 +976,7 @@ export function createLocalApi(
       );
       const pending = db.invitations.find((x) => x.email === em && !x.acceptedAt);
       const tempPassword = `Hear-${rand(6)}`;
-      const position = role === "hr" ? "HR Officer" : role === "approver" ? "Approver" : "Associate";
+      const position = role === "hr" ? "HR Officer" : "Associate";
       const person = await newUser(
         db,
         {
@@ -964,18 +987,21 @@ export function createLocalApi(
           position,
         },
         tempPassword,
+        giveApprover && role !== "admin",
       );
       person.mustChangePassword = true;
       if (pending) {
         pending.acceptedAt = iso();
         pending.name = person.name;
         pending.role = role;
+        pending.giveApprover = giveApprover;
       } else {
         db.invitations.unshift({
           id: uid("inv"),
           email: em,
           name: person.name,
           role,
+          giveApprover,
           departmentId,
           token: rand(20),
           invitedById: u.id,
@@ -983,7 +1009,11 @@ export function createLocalApi(
           acceptedAt: iso(),
         });
       }
-      audit(db, u.id, `Invited ${em} as ${role}`);
+      audit(
+        db,
+        u.id,
+        `Invited ${em} as ${ROLE_LABEL[role]}${giveApprover ? " with the Approver privilege" : ""}`,
+      );
       commit(db);
       return { profile: toProfile(person), tempPassword };
     },
@@ -995,41 +1025,12 @@ export function createLocalApi(
       return db.invitations.map((i) => toInvitation(db, i));
     },
 
-    async createApprover({ name, email, departmentId, position }) {
-      const db = await load();
-      const u = me(db);
-      need(u.role === "hr", "Only HR can create approver accounts.");
-      const em = email.trim().toLowerCase();
-      need(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em), "Enter a valid email address.");
-      need(
-        !db.users.some((x) => x.email.toLowerCase() === em),
-        "Someone already has an account with this email.",
-      );
-      const tempPassword = `Hear-${rand(6)}`;
-      const a = await newUser(
-        db,
-        {
-          name: name.trim(),
-          email: em,
-          role: "approver",
-          departmentId,
-          position: position || "Approver",
-        },
-        tempPassword,
-      );
-      audit(db, u.id, `Created approver ${a.name} (${a.userCode}) as Approver ${a.approverNumber}`);
-      commit(db);
-      return { profile: toProfile(a), tempPassword };
-    },
-
     async updateAccount(id, patch) {
       const db = await load();
       const u = me(db);
       const t = db.users.find((x) => x.id === id);
       need(t, "Account not found.");
-      const canEdit =
-        u.role === "admin" ||
-        (u.role === "hr" && (t!.role === "employee" || t!.role === "approver"));
+      const canEdit = u.role === "admin" || (u.role === "hr" && t!.role === "employee");
       need(canEdit, "You cannot edit this account.");
       need(!(patch.active === false && t!.id === u.id), "You cannot deactivate your own account.");
       Object.assign(t!, patch);
@@ -1126,10 +1127,7 @@ export function createLocalApi(
         includeInactive ? xs : xs.filter((x) => x.active);
       return {
         categories: f(db.ref.categories),
-        // A turned-off location hides its departments too.
-        departments: includeInactive
-          ? db.ref.departments
-          : db.ref.departments.filter((d) => isDeptUsable(db.ref, d)),
+        departments: f(db.ref.departments),
         locations: f(db.ref.locations),
         sources: f(db.ref.sources),
         positions: f(db.ref.positions),
@@ -1147,47 +1145,27 @@ export function createLocalApi(
       need(place || name.length >= 2, "Enter a name.");
       const existing = item.id ? list.find((y) => y.id === item.id) : undefined;
       if (item.id && !existing) throw new HearError("Item not found.");
-      // Department names only need to be unique within their own location.
-      const locationId =
-        kind === "departments"
-          ? ((existing as Department | undefined)?.locationId ?? item.locationId ?? "")
-          : "";
-      const loc = db.ref.locations.find((l) => l.id === locationId);
-      if (kind === "departments") need(loc, "Choose the location this department belongs to.");
-      const peers =
-        kind === "departments"
-          ? db.ref.departments.filter((d) => d.locationId === locationId)
-          : list;
-      const same = peers.find(
+      const same = list.find(
         (x) => x.name.toLowerCase() === name.toLowerCase() && x.id !== item.id,
       );
-      const where = kind === "departments" ? ` at ${loc!.name}` : "";
-      // Adding the name of a turned-off item turns it back on instead of duplicating it.
-      if (same && place && !item.id && !same.active) {
-        same.active = true;
-        audit(db, u.id, `Reactivated ${kindLabel(kind)} "${same.name}"${where}`);
-        commit(db);
-        return;
-      }
       need(
         !same,
         same?.active === false
-          ? `"${same.name}"${where} already exists but is turned off. Turn it back on instead.`
-          : `"${name}" already exists${where}.`,
+          ? `"${same.name}" already exists but is turned off. Turn it back on instead.`
+          : `"${name}" already exists.`,
       );
       if (existing) {
         const old = existing.name;
         existing.name = name;
         if ("subcategories" in existing && item.subcategories)
           (existing as Category).subcategories = clean(item.subcategories);
-        audit(db, u.id, `Renamed ${kindLabel(kind)} "${old}" to "${name}"${where}`);
+        audit(db, u.id, `Renamed ${kindLabel(kind)} "${old}" to "${name}"`);
       } else {
         const it = { id: uid(kind.slice(0, 3)), name, active: true };
         if (kind === "categories")
           db.ref.categories.push({ ...it, subcategories: clean(item.subcategories ?? []) });
-        else if (kind === "departments") db.ref.departments.push({ ...it, locationId });
         else db.ref[kind].push(it);
-        audit(db, u.id, `Added ${kindLabel(kind)} "${name}"${where}`);
+        audit(db, u.id, `Added ${kindLabel(kind)} "${name}"`);
       }
       commit(db);
     },
@@ -1199,12 +1177,7 @@ export function createLocalApi(
       const x = (db.ref[kind] as RefItem[]).find((y) => y.id === id);
       if (!x) throw new HearError("Item not found.");
       x.active = active; // deactivate, never delete: old cases keep their labels
-      const d = kind === "departments" ? (x as Department) : null;
-      audit(
-        db,
-        u.id,
-        `${active ? "Reactivated" : "Deactivated"} ${kindLabel(kind)} "${d ? deptLabel(db.ref, d) : x.name}"`,
-      );
+      audit(db, u.id, `${active ? "Reactivated" : "Deactivated"} ${kindLabel(kind)} "${x.name}"`);
       commit(db);
     },
 
@@ -1324,11 +1297,7 @@ export function createLocalApi(
         need((input.departmentOther ?? "").trim().length >= 2, "Enter the department name.");
       else {
         const dep = db.ref.departments.find((s) => s.id === input.departmentId);
-        need(dep && isDeptUsable(db.ref, dep), "Choose a department.");
-        need(
-          input.locationId === "unknown" || dep!.locationId === input.locationId,
-          "Choose a department at the location you picked.",
-        );
+        need(dep?.active, "Choose a department.");
       }
       const today = new Date(now()).toISOString().slice(0, 10);
       need(/^\d{4}-\d{2}-\d{2}$/.test(input.incidentDateFrom), "Enter the incident date.");
@@ -2238,48 +2207,47 @@ export function createLocalApi(
         closed: scope.filter((x) => x.c.status === "closed" || x.c.status === "rejected").length,
         needsAction: vis.filter((x) => needsAction(db, x.c, u, x.rel)).length,
       };
+      const approverItems = isTagged(u)
+        ? [
+            {
+              label: "Reports to approve",
+              value: vis.filter((x) => x.c.approverId === u.id && x.c.status === "pending_approval")
+                .length,
+            },
+            {
+              label: "NTE / NOD to approve",
+              value: vis.filter(
+                (x) =>
+                  x.c.approverId === u.id &&
+                  (x.c.status === "nte_review" || x.c.status === "nod_review"),
+              ).length,
+            },
+          ]
+        : [];
       if (u.role === "employee")
         return {
           ...base,
           extra: [
             { label: "My reports", value: mineAs("reporter").length },
             { label: "Notices to me", value: mineAs("accused").length },
-          ],
-        };
-      if (u.role === "hr")
-        return {
-          ...base,
-          extra: [
-            {
-              label: "Assigned to me",
-              value: vis.filter((x) => x.c.assignedHrId === u.id && OPEN.includes(x.c.status))
-                .length,
-            },
-            {
-              label: "Overdue explanations",
-              value: vis.filter(
-                (x) =>
-                  x.c.status === "nte_issued" && x.c.nteDueAt && now() > Date.parse(x.c.nteDueAt),
-              ).length,
-            },
+            ...approverItems,
           ],
         };
       return {
         ...base,
         extra: [
           {
-            label: "Reports to approve",
-            value: vis.filter((x) => x.c.approverId === u.id && x.c.status === "pending_approval")
-              .length,
+            label: "Assigned to me",
+            value: vis.filter((x) => x.c.assignedHrId === u.id && OPEN.includes(x.c.status)).length,
           },
           {
-            label: "NTE / NOD to approve",
+            label: "Overdue explanations",
             value: vis.filter(
               (x) =>
-                x.c.approverId === u.id &&
-                (x.c.status === "nte_review" || x.c.status === "nod_review"),
+                x.c.status === "nte_issued" && x.c.nteDueAt && now() > Date.parse(x.c.nteDueAt),
             ).length,
           },
+          ...approverItems,
         ],
       };
     },
@@ -2328,6 +2296,7 @@ export function createLocalApi(
           action,
           actorLabel: labelFor(db, c, actorId, u, rel),
           actorRole: hideReporterRole ? "employee" : (actor?.role ?? "system"),
+          actorIsApprover: !hideReporterRole && !!actor && isTagged(actor),
           isMine,
           caseId: c.id,
           caseCode: c.code,
@@ -2354,6 +2323,7 @@ export function createLocalApi(
             action: a.action,
             actorLabel: isMine ? "You" : (actor?.name ?? (a.actorId ? "Former user" : "Hear")),
             actorRole: actor?.role ?? "system",
+            actorIsApprover: !!actor && isTagged(actor),
             isMine,
             caseId: null,
             caseCode: null,
@@ -2370,6 +2340,7 @@ export function createLocalApi(
           action: a.action,
           actorLabel: isMine ? "You" : (actor?.name ?? "System"),
           actorRole: actor?.role ?? "system",
+          actorIsApprover: !!actor && isTagged(actor),
           isMine,
           caseId: null,
           caseCode: null,
@@ -2385,7 +2356,7 @@ export function createLocalApi(
           : filter === "employee"
             ? all.filter((e) => e.actorRole === "employee")
             : filter === "approver"
-              ? all.filter((e) => e.actorRole === "approver")
+              ? all.filter((e) => e.actorIsApprover)
               : all;
       return filtered.slice(0, 200);
     },
@@ -2394,7 +2365,7 @@ export function createLocalApi(
       const db = await load();
       const u = me(db);
       need(
-        u.role !== "employee",
+        u.role !== "employee" || isTagged(u),
         "Statistics are available to HR, approvers and the System Admin.",
       );
       const cs = db.cases.filter(
@@ -2424,7 +2395,7 @@ export function createLocalApi(
         total: cs.length,
         byStatus: count((c) => STATUS_LABEL[c.status]),
         byCategory: count((c) => caseCategory(db, c)),
-        byDepartment: count((c) => caseDeptLabel(db, c)),
+        byDepartment: count((c) => caseDept(db, c)),
         byMonth: [...months].map(([k, value]) => ({
           label: new Date(k + "-01T00:00:00").toLocaleDateString("en-PH", { month: "short" }),
           value,
@@ -2657,19 +2628,22 @@ export function createLocalApi(
     db: DB,
     p: { name: string; email: string; role: Role; departmentId: string | null; position: string },
     password: string,
+    approver = false,
   ) {
-    const prefix = { admin: "ADM", hr: "HR", employee: "EMP", approver: "APR" }[p.role];
+    const prefix = { admin: "ADM", hr: "HR", employee: "EMP" }[p.role];
     const n = db.users.filter((u) => u.role === p.role).length + 1;
     let code = `${prefix}-${String(n).padStart(4, "0")}`;
     while (db.users.some((u) => u.userCode === code))
       code = `${prefix}-${String(Number(code.split("-")[1]) + 1).padStart(4, "0")}`;
-    const approverNumber =
-      p.role === "approver" ? Math.max(0, ...db.users.map((u) => u.approverNumber ?? 0)) + 1 : null;
+    const approverNumber = approver
+      ? Math.max(0, ...db.users.map((u) => u.approverNumber ?? 0)) + 1
+      : null;
     const u: UserRec = {
       id: uid("u"),
       userCode: code,
       ...p,
       approverNumber,
+      approverTagged: approver,
       active: true,
       createdAt: iso(),
       passwordHash: await hashPassword(p.email, password),
@@ -2694,6 +2668,7 @@ export function createLocalApi(
       email: i.email,
       name: i.name,
       role: i.role,
+      giveApprover: !!i.giveApprover,
       token: i.token,
       invitedByLabel: userById(db, i.invitedById)?.name ?? "—",
       createdAt: i.createdAt,

@@ -2,16 +2,22 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { pullDemoDb } from "./demo-sync";
 import { createLocalApi } from "./mock/server";
+import { createSupabaseApi } from "./supabase/api";
+import { getSupabase } from "./supabase/client";
 import type { HearApi, Session } from "./types";
 
 /**
- * The one place screens get data from. UI phase: the local demo backend
- * (src/lib/mock). The Supabase backend will implement the same HearApi later,
- * so screens do not change when it is swapped in.
+ * The one place screens get data from. With VITE_SUPABASE_URL and
+ * VITE_SUPABASE_ANON_KEY set, the Supabase backend (src/lib/supabase);
+ * otherwise the local demo backend (src/lib/mock). Both implement HearApi, so
+ * screens do not change when one is swapped for the other.
  */
 let instance: HearApi | null = null;
 export function getApi(): HearApi {
-  instance ??= createLocalApi();
+  if (!instance) {
+    const sb = getSupabase();
+    instance = sb ? createSupabaseApi(sb) : createLocalApi();
+  }
   return instance;
 }
 

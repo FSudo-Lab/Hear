@@ -79,54 +79,166 @@ describe("auth", () => {
     expect(replaced.user.role).toBe("hr");
     expect((await nina.signIn("nina@demo.com", "longpassword")).user.role).toBe("hr");
   });
-  it("HR cannot invite HR; approvers get automatic numbers", async () => {
+  it("HR invites HR and employees and can give the Approver privilege with the invitation", async () => {
     const hr = await as("hr@demo.com");
+    const hrInvite = await hr.inviteUser({
+      name: "New HR Officer",
+      email: "x@demo.com",
+      role: "hr",
+      departmentId: null,
+    });
+    if (!("tempPassword" in hrInvite)) throw new Error("expected a temporary password");
+    expect(hrInvite.profile.role).toBe("hr");
+    const hired = anon();
+    expect((await hired.signIn("x@demo.com", hrInvite.tempPassword)).user.mustChangePassword).toBe(
+      true,
+    );
+    expect((await hired.completeTemporaryPassword("longpassword")).user.role).toBe("hr");
     await expect(
-      hr.inviteUser({ name: "X", email: "x@demo.com", role: "hr", departmentId: null }),
-    ).rejects.toThrow(/employees and approvers/);
-    const { profile } = await hr.createApprover({
+      hr.inviteUser({ name: "Z", email: "z@demo.com", role: "admin", departmentId: null }),
+    ).rejects.toThrow(/cannot send invitations/);
+    const inv = await hr.inviteUser({
       name: "Third Approver",
       email: "a3@demo.com",
+      role: "employee",
       departmentId: null,
-      position: "",
+      giveApprover: true,
     });
-    expect(profile.approverNumber).toBe(3);
+    if (!("tempPassword" in inv)) throw new Error("expected a temporary password");
+    expect(inv.profile.isApprover).toBe(true);
+    const third = anon();
+    const s = await third.signIn("a3@demo.com", inv.tempPassword);
+    expect(s.user.role).toBe("employee");
+    expect(s.user.isApprover).toBe(true);
+    expect(s.user.approverNumber).toBe(3);
+    expect(s.user.userCode).toMatch(/^EMP-/);
+    const admin = await as("admin@demo.com");
+    await expect(
+      admin.inviteUser({
+        name: "Y",
+        email: "y@demo.com",
+        role: "employee",
+        departmentId: null,
+        giveApprover: true,
+      }),
+    ).rejects.toThrow(/Only HR can give the Approver privilege/);
   });
 });
 
-describe("Approver tags", () => {
+describe("Approver privilege (H-020)", () => {
+  it("is no longer an account type: demo approvers are Employees with the privilege", async () => {
+    const paula = await as("approver@demo.com");
+    const me = (await paula.getSession())!.user;
+    expect(me.role).toBe("employee");
+    expect(me.isApprover).toBe(true);
+    expect(me.approverNumber).toBe(1);
+    expect(me.userCode).toBe("APR-0001");
+    const hr = await as("hr@demo.com");
+    const { rows } = await hr.listAccounts({ approversOnly: true, pageSize: 50 });
+    expect(rows.map((r) => r.id).sort()).toEqual(["u_dante", "u_paula"]);
+    expect(rows.every((r) => r.role === "employee" && r.isApprover)).toBe(true);
+    const roles = new Set(
+      (await (await as("admin@demo.com")).listAccounts({ pageSize: 50 })).rows.map((r) => r.role),
+    );
+    expect([...roles].sort()).toEqual(["admin", "employee", "hr"]);
+  });
+
   it.each([
     ["mia@demo.com", "u_mia"],
     ["hr@demo.com", "u_hr"],
-  ])("preserves pending approval for %s after HR removes the tag", async (email, id) => {
+  ])("HR switches it for %s; turning it off removes them from pending items", async (email, id) => {
     const hr = await as("hr@demo.com");
     const reporter = await as("ethan@demo.com");
     const approver = await as(email);
-    await hr.setApproverTag(id, true);
+    await hr.setApproverPrivilege(id, true);
+    expect((await approver.getSession())!.user.isApprover).toBe(true);
     expect((await approver.listApprovers()).map((x) => x.id)).toContain(id);
     await expect(approver.submitReport(report({ approverId: id }), [])).rejects.toThrow(
       /part of this report/,
     );
-    await expect(
-      reporter.submitReport(report({ approverId: id, accusedId: id }), []),
-    ).rejects.toThrow(/part of this report/);
     const filed = await reporter.submitReport(report({ approverId: id }), []);
-    await hr.setApproverTag(id, false);
+    expect(await hr.countPendingApprovals(id)).toBe(1);
+    await hr.setApproverPrivilege(id, false);
     expect((await reporter.listApprovers()).map((x) => x.id)).not.toContain(id);
     await expect(reporter.submitReport(report({ approverId: id }), [])).rejects.toThrow(
       /Choose an approver/,
     );
+    // They keep seeing the case and its history but can no longer decide on it.
     expect((await approver.getCase(filed.id)).approver.id).toBe(id);
-    await approver.decideReport(filed.id, true, "");
+    await expect(approver.decideReport(filed.id, true, "")).rejects.toThrow(/approver chosen/);
   });
 
-  it("restricts tagging to HR and allows HR to remove the last tag", async () => {
+  it("keeps the same number when turned off and on again, and never gives one to an admin", async () => {
+    const hr = await as("hr@demo.com");
+    await hr.setApproverPrivilege("u_mia", true);
+    const first = (await hr.listApproverPrivileges()).find((x) => x.person.id === "u_mia")!;
+    expect(first.person.approverNumber).toBe(3);
+    await hr.setApproverPrivilege("u_mia", false);
+    await hr.setApproverPrivilege("u_leo", true);
+    await hr.setApproverPrivilege("u_mia", true);
+    const list = await hr.listApproverPrivileges();
+    expect(list.find((x) => x.person.id === "u_mia")!.person.approverNumber).toBe(3);
+    expect(list.find((x) => x.person.id === "u_leo")!.person.approverNumber).toBe(4);
+    expect(list.some((x) => x.person.id === "u_admin")).toBe(false);
+    await expect(hr.setApproverPrivilege("u_admin", true)).rejects.toThrow(
+      /System Admin accounts cannot be approvers/,
+    );
+  });
+
+  it("only HR can change it, and every change is in the audit log", async () => {
     for (const email of ["admin@demo.com", "ethan@demo.com", "approver@demo.com"]) {
-      await expect((await as(email)).setApproverTag("u_mia", true)).rejects.toThrow(/Only HR/);
+      await expect((await as(email)).setApproverPrivilege("u_mia", true)).rejects.toThrow(
+        /Only HR/,
+      );
     }
     const hr = await as("hr@demo.com");
-    for (const person of await hr.listApprovers()) await hr.setApproverTag(person.id, false);
+    await hr.setApproverPrivilege("u_mia", true);
+    await hr.setApproverPrivilege("u_mia", false);
+    const audit = await (await as("admin@demo.com")).listAudit();
+    expect(audit[0]!.action).toBe("Turned off the Approver privilege for Mia Santos (EMP-0002)");
+    expect(audit[0]!.actorLabel).toMatch(/Hannah Reyes/);
+    expect(audit[1]!.action).toBe(
+      "Turned on the Approver privilege for Mia Santos (EMP-0002) as Approver 3",
+    );
+    for (const person of await hr.listApprovers()) await hr.setApproverPrivilege(person.id, false);
     expect(await hr.listApprovers()).toEqual([]);
+  });
+
+  it("approvers see only the cases they were chosen to approve", async () => {
+    const dante = await as("approver2@demo.com");
+    const paula = await as("approver@demo.com");
+    const danteCases = (await dante.listCases({})).filter((c) => c.relation === "approver");
+    const paulaCases = (await paula.listCases({})).filter((c) => c.relation === "approver");
+    expect(paulaCases.length).toBeGreaterThan(0);
+    for (const c of danteCases) expect(paulaCases.some((p) => p.id === c.id)).toBe(false);
+    await expect(dante.getCase("c2")).rejects.toThrow(/do not have access/);
+  });
+
+  it("upgrades saved demo data that still has approver accounts and invitations", async () => {
+    await as("hr@demo.com"); // seeds the store
+    const raw = JSON.parse(store.get("hear.db.v1")!);
+    const paula = raw.users.find((u: { id: string }) => u.id === "u_paula");
+    paula.role = "approver";
+    delete paula.approverTagged;
+    raw.invitations.push({
+      id: "inv_old",
+      email: "old@demo.com",
+      name: "Old Invite",
+      role: "approver",
+      departmentId: null,
+      token: "oldtoken",
+      invitedById: "u_hr",
+      createdAt: new Date(clock).toISOString(),
+      acceptedAt: null,
+    });
+    store.set("hear.db.v1", JSON.stringify(raw));
+    const hr = await as("hr@demo.com");
+    const p = (await hr.listAccounts({ q: "APR-0001" })).rows[0]!;
+    expect(p.role).toBe("employee");
+    expect(p.isApprover).toBe(true);
+    const inv = (await hr.listInvitations()).find((i) => i.email === "old@demo.com")!;
+    expect(inv.role).toBe("employee");
+    expect(inv.giveApprover).toBe(true);
   });
 });
 
@@ -451,7 +563,8 @@ describe("conflict of interest", () => {
   });
   it("only the chosen approver can decide, and only once", async () => {
     const dante = await as("approver2@demo.com");
-    await expect(dante.decideReport("c2", true, "")).rejects.toThrow(/chosen for this report/);
+    // H-020: approvers only reach the cases they were chosen for, so Dante cannot even open c2.
+    await expect(dante.decideReport("c2", true, "")).rejects.toThrow(/do not have access/);
     const paula = await as("approver@demo.com");
     await expect(paula.decideReport("c2", false, "no")).rejects.toThrow(/reason/);
     await paula.decideReport("c2", true, "");
@@ -775,112 +888,68 @@ describe("eSignature", () => {
 
 export type _ = HearApi;
 
-describe("HR locations and departments", () => {
-  it("only HR can manage locations and departments", async () => {
-    const admin = await as("admin@demo.com");
-    await expect(admin.saveRefItem("locations", { name: "Iloilo branch" })).rejects.toThrow(
-      /Only HR/,
-    );
-    await expect(admin.setRefActive("departments", "dep1", false)).rejects.toThrow(/Only HR/);
-    const ethan = await as("ethan@demo.com");
-    await expect(
-      ethan.saveRefItem("departments", { name: "Sales", locationId: "loc1" }),
-    ).rejects.toThrow(/Only HR/);
-
+describe("Independent locations and departments", () => {
+  it("restricts changes to HR and reserves names within each list", async () => {
     const hr = await as("hr@demo.com");
-    await hr.saveRefItem("locations", { name: "  Iloilo   branch " });
-    const loc = (await hr.getReferenceData()).locations.find((l) => l.name === "Iloilo branch")!;
-    await hr.saveRefItem("locations", { id: loc.id, name: "Iloilo office" });
-    await hr.saveRefItem("departments", { name: "Sales", locationId: loc.id });
-    const sales = (await hr.getReferenceData()).departments.filter((d) => d.name === "Sales");
-    expect(sales.map((d) => d.locationId)).toContain(loc.id);
-    expect(sales.length).toBeGreaterThan(1); // the same name lives at other locations too
+    for (const kind of ["locations", "departments"] as const) {
+      for (const email of ["ethan@demo.com", "admin@demo.com"]) {
+        await expect((await as(email)).saveRefItem(kind, { name: "Central" })).rejects.toThrow(
+          /Only HR/,
+        );
+      }
+      await expect(hr.saveRefItem(kind, { name: "   " })).rejects.toThrow(/name/);
+      await hr.saveRefItem(kind, { name: " Central " });
+      const row = (await hr.getReferenceData())[kind].find((item) => item.name === "Central")!;
+      await hr.saveRefItem(kind, { id: row.id, name: "North" });
+      await hr.setRefActive(kind, row.id, false);
+      await expect(hr.saveRefItem(kind, { name: "nORth" })).rejects.toThrow(/already exists/);
+    }
   });
 
-  it("rejects empty names, duplicate locations and duplicate departments within a location", async () => {
+  it("accepts independent selections and preserves historical labels after deactivation", async () => {
+    const reporter = await as("ethan@demo.com");
     const hr = await as("hr@demo.com");
-    await expect(hr.saveRefItem("locations", { name: "   " })).rejects.toThrow(/location name/);
-    await expect(hr.saveRefItem("locations", { name: "cebu BRANCH" })).rejects.toThrow(
-      /already exists/,
-    );
-    await expect(hr.saveRefItem("locations", { id: "loc2", name: "Cebu branch" })).rejects.toThrow(
-      /already exists/,
-    );
-    await expect(hr.saveRefItem("departments", { name: " ", locationId: "loc1" })).rejects.toThrow(
-      /department name/,
-    );
-    await expect(
-      hr.saveRefItem("departments", { name: "finance", locationId: "loc1" }),
-    ).rejects.toThrow(/already exists at Head office, Makati/);
-    await expect(hr.saveRefItem("departments", { name: "Finance" })).rejects.toThrow(
-      /Choose the location/,
-    );
-  });
-
-  it("only accepts a department from the chosen location, or any when the location is unknown", async () => {
-    const ethan = await as("ethan@demo.com");
-    // dep16 is Operations at the Laguna warehouse (loc5), not at the head office (loc1)
-    await expect(
-      ethan.submitReport(report({ locationId: "loc1", departmentId: "dep16" }), []),
-    ).rejects.toThrow(/department at the location/);
-    await ethan.submitReport(report({ locationId: "loc5", departmentId: "dep16" }), []);
-    await ethan.submitReport(report({ locationId: "unknown", departmentId: "dep16" }), []);
-    await ethan.submitReport(
-      report({ locationId: "loc5", departmentId: "other", departmentOther: "Security" }),
+    const filed = await reporter.submitReport(
+      report({ locationId: "loc4", departmentId: "dep2" }),
       [],
     );
-  });
-
-  it("turning off hides from forms, keeps old reports, and never deletes", async () => {
-    const ethan = await as("ethan@demo.com");
-    const filed = await ethan.submitReport(
-      report({ locationId: "loc4", departmentId: "dep14" }),
-      [],
-    );
-    const hr = await as("hr@demo.com");
     await hr.setRefActive("locations", "loc4", false);
-    const form = await hr.getReferenceData();
-    expect(form.locations.map((l) => l.id)).not.toContain("loc4");
-    // its departments disappear with it, even though they are still switched on themselves
-    expect(form.departments.some((d) => d.locationId === "loc4")).toBe(false);
-    const all = await hr.getReferenceData(true);
-    expect(all.locations.find((l) => l.id === "loc4")!.active).toBe(false);
-    expect(all.departments.find((d) => d.id === "dep14")!.active).toBe(true);
-
-    const view = await (await as("ethan@demo.com")).getCase(filed.id);
-    expect(view.location).toBe("Davao branch");
-    expect(view.department).toBe("Sales");
-    await expect(
-      (await as("ethan@demo.com")).submitReport(
-        report({ locationId: "loc4", departmentId: "dep14" }),
-        [],
-      ),
-    ).rejects.toThrow();
-
-    await hr.setRefActive("departments", "dep1", false);
-    expect((await hr.getReferenceData()).departments.map((d) => d.id)).not.toContain("dep1");
-    // Adding a turned-off name again turns it back on instead of duplicating it.
-    await hr.saveRefItem("departments", { name: "Sales", locationId: "loc1" });
-    expect((await hr.getReferenceData()).departments.map((d) => d.id)).toContain("dep1");
+    expect((await hr.getReferenceData()).departments.some((d) => d.id === "dep2")).toBe(true);
+    await reporter.submitReport(report({ locationId: "unknown", departmentId: "dep2" }), []);
+    await hr.setRefActive("departments", "dep2", false);
+    await expect(reporter.submitReport(report({ departmentId: "dep2" }), [])).rejects.toThrow(
+      /department/,
+    );
+    expect(await reporter.getCase(filed.id)).toMatchObject({
+      location: "Davao branch",
+      department: "Finance",
+    });
+    expect((await hr.getStats({})).byDepartment.map((d) => d.label)).toContain("Finance");
+    await reporter.submitReport(
+      report({ locationId: "unknown", departmentId: "other", departmentOther: "Security" }),
+      [],
+    );
   });
 
-  it("stats label departments with their location", async () => {
+  it("merges legacy department references without changing case locations", async () => {
     const hr = await as("hr@demo.com");
-    const labels = (await hr.getStats({})).byDepartment.map((d) => d.label);
-    expect(labels).toContain("Warehouse, Laguna · Operations");
-  });
-
-  it("moves departments saved before locations existed under a location", async () => {
-    await (await as("hr@demo.com")).getReferenceData(); // seed
     const raw = JSON.parse(store.get("hear.db.v1")!);
-    raw.ref.departments = raw.ref.departments
-      .slice(0, 8)
-      .map(({ locationId: _drop, ...d }: { locationId: string }) => d);
+    raw.ref.departments.find((d: { id: string }) => d.id === "dep1").active = false;
+    raw.ref.departments.push({ id: "dep14", name: " SALES ", locationId: "loc4", active: true });
+    raw.cases[0].departmentId = "dep14";
+    raw.users[0].departmentId = "dep14";
+    raw.invitations.push({ departmentId: "dep14" });
     store.set("hear.db.v1", JSON.stringify(raw));
-    const ref = await (await as("hr@demo.com")).getReferenceData(true);
-    expect(ref.departments.every((d) => !!d.locationId)).toBe(true);
-    expect(ref.departments.find((d) => d.id === "dep2")!.locationId).toBe("loc1");
-    expect(ref.departments.some((d) => d.locationId === "loc5")).toBe(true);
+    const ref = await hr.getReferenceData(true);
+    expect(ref.departments.some((d) => "locationId" in d || d.id === "dep14")).toBe(false);
+    expect(ref.departments.find((d) => d.id === "dep1")?.active).toBe(true);
+    const migrated = JSON.parse(store.get("hear.db.v1")!);
+    expect(migrated.cases[0]).toMatchObject({
+      departmentId: "dep1",
+      locationId: raw.cases[0].locationId,
+    });
+    expect(migrated.users[0].departmentId).toBe("dep1");
+    expect(migrated.invitations[0].departmentId).toBe("dep1");
   });
 });
 
@@ -918,7 +987,9 @@ describe("Terms and Conditions", () => {
     const same = await hr.publishTerms(current.sections);
     expect(same.version).toBe(current.version);
     const published = await hr.publishTerms(
-      current.sections.map((s, i) => (i === 0 ? { ...s, body: `${s.body} Updated wording for review.` } : s)),
+      current.sections.map((s, i) =>
+        i === 0 ? { ...s, body: `${s.body} Updated wording for review.` } : s,
+      ),
     );
     expect(published.version).toBe(current.version + 1);
     const ethan = await as("ethan@demo.com");

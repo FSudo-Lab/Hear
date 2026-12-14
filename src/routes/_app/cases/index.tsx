@@ -17,7 +17,6 @@ import {
   type Relation,
   type Role,
 } from "@/lib/types";
-import { deptLabel, groupDepartments } from "@/lib/departments";
 
 export const Route = createFileRoute("/_app/cases/")({
   validateSearch: validateCaseSearch,
@@ -28,13 +27,11 @@ export const Route = createFileRoute("/_app/cases/")({
 const RELATIONS_BY_ROLE: Record<Role, Relation[]> = {
   employee: ["reporter", "accused", "participant"],
   hr: ["hr", "reporter", "accused", "participant"],
-  approver: ["approver", "reporter", "accused", "participant"],
   admin: [],
 };
 const TITLE: Record<Role, string> = {
   employee: "My cases",
   hr: "Review reports",
-  approver: "Cases",
   admin: "Cases",
 };
 const SORTS = [
@@ -98,8 +95,12 @@ function CasesPage() {
     search.departmentId,
     search.action ? "1" : undefined,
   ].filter(Boolean).length;
-  const relations = RELATIONS_BY_ROLE[me.role];
-  const staff = me.role === "hr" || me.role === "approver";
+  // The Approver privilege adds the "Approver" relation filter.
+  const relations: Relation[] =
+    me.isApprover && me.role === "employee"
+      ? ["approver", ...RELATIONS_BY_ROLE.employee]
+      : RELATIONS_BY_ROLE[me.role];
+  const staff = me.role === "hr" || me.isApprover;
 
   async function exportCsv() {
     try {
@@ -229,16 +230,11 @@ function CasesPage() {
               >
                 <option value="">All departments</option>
                 {/* Turned-off departments stay here: old cases still use them. */}
-                {allRef.data &&
-                  groupDepartments(allRef.data).map(({ location, departments }) => (
-                    <optgroup key={location.id} label={location.name}>
-                      {departments.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {deptLabel(allRef.data!, d)}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
+                {allRef.data?.departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
               </select>
             )}
             <select

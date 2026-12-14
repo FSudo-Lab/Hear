@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { PageHeader, Panel, roleTitle } from "@/components/app-shell";
 import { useCardView } from "@/components/card-view";
+import { ApproverBadge, ApproverPrivilegeButton } from "@/components/approver-privilege";
 import { ConfirmButton } from "@/components/confirm";
 import { DepartmentSelect } from "@/components/department-select";
 import { TakeTourButton } from "@/components/onboarding";
@@ -30,7 +31,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { TermsSettings } from "@/components/terms-settings";
 import { getApi, useHear, useSession } from "@/lib/hear";
-import type { NotificationPrefs, ReporterNameVisibility } from "@/lib/types";
+import { ROLE_LABEL, type NotificationPrefs, type ReporterNameVisibility } from "@/lib/types";
 
 export const Route = createFileRoute("/_app/settings")({
   head: () => ({ meta: [{ title: "Settings — Hear" }] }),
@@ -54,7 +55,7 @@ function SettingsPage() {
       <Profile />
       <TermsSettings />
       {(me.role === "hr" || me.role === "admin") && <HRSettings />}
-      {me.role === "hr" && <ApproverTags />}
+      {me.role === "hr" && <ApproverPrivileges />}
       {me.role === "hr" && <LocationsLink />}
       <Signature />
       <Notifications />
@@ -64,12 +65,16 @@ function SettingsPage() {
   );
 }
 
-function ApproverTags() {
-  const tags = useHear(["approver-tags"], (api) => api.listApproverTags());
-  const { run, busy } = useRun();
+function ApproverPrivileges() {
+  const list = useHear(["approver-privileges"], (api) => api.listApproverPrivileges());
   const [search, setSearch] = useState("");
+  const term = search.trim().toLowerCase();
   return (
-    <Panel title="Approver tags">
+    <Panel title="Approvers">
+      <p className="text-sm text-muted-foreground">
+        Approver is a privilege on an Employee or HR account. People with it can be chosen to
+        approve reports and notices. System Admin accounts cannot be approvers.
+      </p>
       <Field label="Find an employee or HR user" htmlFor="approver-search">
         <input
           id="approver-search"
@@ -79,38 +84,22 @@ function ApproverTags() {
         />
       </Field>
       <ul className="mt-3 max-h-80 overflow-y-auto divide-y">
-        {tags.data
+        {list.data
           ?.filter(({ person }) =>
-            (person.name + " " + person.userCode)
-              .toLowerCase()
-              .includes(search.trim().toLowerCase()),
+            (person.name + " " + person.userCode).toLowerCase().includes(term),
           )
-          .map(({ person, tagged }) => (
-            <li key={person.id} className="flex items-center justify-between gap-2 py-2">
-              <span>
-                {person.name}
-                <small className="block text-muted-foreground">{person.userCode}</small>
+          .map(({ person, isApprover }) => (
+            <li key={person.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <span className="min-w-0">
+                <span className="flex flex-wrap items-center gap-2">
+                  {person.name}
+                  {isApprover && <ApproverBadge number={person.approverNumber ?? null} />}
+                </span>
+                <small className="block text-muted-foreground">
+                  {person.userCode} · {ROLE_LABEL[person.role]}
+                </small>
               </span>
-              {tagged ? (
-                <ConfirmButton
-                  disabled={busy}
-                  variant="outline"
-                  title={`Remove the Approver tag from ${person.name}?`}
-                  summary="Any pending reports will stay assigned to this approver until reassigned."
-                  confirmLabel="Remove tag"
-                  onConfirm={() => run(() => getApi().setApproverTag(person.id, false))}
-                >
-                  Remove tag
-                </ConfirmButton>
-              ) : (
-                <Button
-                  disabled={busy}
-                  variant="outline"
-                  onClick={() => void run(() => getApi().setApproverTag(person.id, true))}
-                >
-                  Tag as Approver
-                </Button>
-              )}
+              <ApproverPrivilegeButton person={person} isApprover={isApprover} />
             </li>
           ))}
       </ul>
@@ -193,7 +182,7 @@ function LocationsLink() {
       <span className="min-w-0 flex-1">
         <span className="block font-semibold">Locations &amp; Departments</span>
         <span className="block text-sm text-muted-foreground">
-          The sites reporters choose from, and the departments at each one.
+          Manage the locations and departments available on forms.
         </span>
       </span>
       <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" />
