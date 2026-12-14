@@ -58,6 +58,7 @@ const baseCase: CaseView = {
   resolutionSummary: null,
   policy: null,
   participants: [],
+  invites: [],
   permissions: {
     viewReporter: true,
     viewEvidence: true,

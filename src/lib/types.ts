@@ -33,6 +33,8 @@ export interface Profile {
   notificationPrefs: NotificationPrefs;
   /** Null until this account accepts the current terms. */
   termsAcceptance: TermsAcceptance | null;
+  /** True until they replace the temporary password from an invitation. */
+  mustChangePassword: boolean;
 }
 
 export interface NotificationPrefs {
@@ -160,6 +162,45 @@ export const CASE_PERSON_ROLE_LABEL = {
   other: "Other",
 } as const;
 
+/** Role named in a case-invitation email. */
+export const CASE_INVITE_ROLE_LABEL = {
+  witness: "Witness",
+  approver: "Approver",
+  involved: "Person involved",
+} as const;
+export type CaseInviteRole = keyof typeof CASE_INVITE_ROLE_LABEL;
+
+export interface CaseInviteSummary {
+  id: string;
+  name: string;
+  email: string;
+  role: CaseInviteRole;
+  status: "pending" | "accepted";
+  token: string;
+  userId: string;
+}
+
+export type CaseInvitePreview =
+  | { state: "pending"; caseId: string; code: string; role: CaseInviteRole; invitedBy: string }
+  | { state: "accepted"; caseId: string }
+  | { state: "wrong-user" }
+  | { state: "inactive" };
+
+export interface PendingCaseInvite {
+  id: string;
+  token: string;
+  caseId: string;
+  code: string;
+  role: CaseInviteRole;
+  invitedBy: string;
+}
+
+export interface CaseInviteResult {
+  sent: boolean;
+  message?: string;
+  invite?: CaseInviteSummary & { code: string };
+}
+
 export interface CasePerson {
   employeeId: string | null;
   name: string;
@@ -257,6 +298,8 @@ export interface CaseView extends CaseSummary {
   /** Code of Conduct section snapshotted when the report was filed; later versions do not change it. */
   policy: PolicyRef | null;
   participants: PersonRef[];
+  /** Case invitations HR has sent. Empty for every other viewer. */
+  invites: CaseInviteSummary[];
   permissions: CasePermissions;
   documents: CaseDocument[];
   log: LogEntry[];
@@ -506,6 +549,8 @@ export interface HearApi {
   requestPasswordReset(email: string): Promise<{ resetToken: string | null }>;
   resetPassword(token: string, password: string): Promise<void>;
   changePassword(current: string, next: string): Promise<void>;
+  /** Replaces the invitation password. Only works while mustChangePassword is set. */
+  completeTemporaryPassword(next: string): Promise<Session>;
   updateProfile(
     patch: Partial<Pick<Profile, "name" | "position" | "departmentId" | "notificationPrefs">>,
   ): Promise<Profile>;
@@ -528,7 +573,7 @@ export interface HearApi {
     departmentId: string | null;
     /** HR only, for Employee or HR invitations. */
     giveApprover?: boolean;
-  }): Promise<Invitation>;
+  }): Promise<{ profile: Profile; tempPassword: string } | Invitation>;
   listInvitations(): Promise<Invitation[]>;
   updateAccount(
     id: string,
@@ -557,7 +602,12 @@ export interface HearApi {
   submitReport(
     input: ReportInput,
     files: File[],
-  ): Promise<{ id: string; code: string; trackingToken: string }>;
+  ): Promise<{
+    id: string;
+    code: string;
+    trackingToken: string;
+    reported: { name: string; email: string };
+  }>;
   listCases(f: CaseFilters): Promise<CaseSummary[]>;
   getCase(id: string): Promise<CaseView>;
   trackPublic(code: string, token: string): Promise<PublicTrack>;
@@ -572,6 +622,17 @@ export interface HearApi {
   proceedWithoutExplanation(caseId: string): Promise<void>;
   addParticipant(caseId: string, userId: string): Promise<void>;
   removeParticipant(caseId: string, userId: string): Promise<void>;
+  /** HR invites an existing Hear account to a case. No email is sent from this method. */
+  inviteToCase(
+    caseId: string,
+    input: { userId?: string; email?: string; role: CaseInviteRole },
+  ): Promise<CaseInviteResult>;
+  removeCaseInvite(inviteId: string): Promise<void>;
+  /** What the signed-in person may do with an invitation link. */
+  getCaseInvite(token: string): Promise<CaseInvitePreview>;
+  /** Pending case invitations for the signed-in person, including when they are already in the app. */
+  myPendingCaseInvites(): Promise<PendingCaseInvite[]>;
+  acceptCaseInvite(token: string): Promise<{ caseId: string }>;
 
   // evidence
   listEvidence(caseId: string): Promise<Evidence[]>;
