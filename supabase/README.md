@@ -42,7 +42,7 @@ are read-only and are written through functions added in each feature's ticket.
    ```
 
    From then on, roles come only from invitations: the System Admin invites
-   HR and employees; HR invites employees. Approver is not an account type:
+   HR and employees, and so does HR (H-020.1). Approver is not an account type:
    HR switches the Approver privilege on Employee and HR accounts. On a
    project that already ran the H-019 files, running the H-020 file turns
    every approver account into an Employee with the privilege, keeping its

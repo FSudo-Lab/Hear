@@ -82,7 +82,7 @@ function SignUp() {
       <p className="mt-2 text-sm text-muted-foreground">
         {inv
           ? "You were invited to join Hear."
-          : "Accounts start as Employee. HR accounts are created by invitation from the System Admin."}
+          : "Accounts start as Employee. HR accounts are created by invitation from the System Admin or HR."}
       </p>
 
       {inv && (

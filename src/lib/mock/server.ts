@@ -898,12 +898,8 @@ export function createLocalApi(
     async inviteUser({ name, email, role, departmentId, giveApprover = false }) {
       const db = await load();
       const u = me(db);
-      const allowed: Role[] =
-        u.role === "admin" ? ["hr", "employee"] : u.role === "hr" ? ["employee"] : [];
-      need(
-        allowed.includes(role),
-        u.role === "hr" ? "HR can invite employees only." : "You cannot send invitations.",
-      );
+      const allowed: Role[] = u.role === "admin" || u.role === "hr" ? ["hr", "employee"] : [];
+      need(allowed.includes(role), "You cannot send invitations.");
       need(!giveApprover || u.role === "hr", "Only HR can give the Approver privilege.");
       const em = email.trim().toLowerCase();
       need(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em), "Enter a valid email address.");
