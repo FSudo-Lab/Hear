@@ -1,0 +1,60 @@
+# Hear on Supabase (H-019)
+
+Hear runs on the built-in demo backend until `.env` has both Supabase values.
+With them set, sign-in and accounts use Supabase; features not moved yet show
+"This part of Hear is not connected to Supabase yet."
+
+| On Supabase now (H-019) | Still on the demo backend |
+|---|---|
+| Sign in, sign up from an invitation, sign out, sessions | Cases, reports and public tracking |
+| Forgot / reset password (real email), change password | NTE / NOD documents, approvals |
+| Own profile, notification preferences, eSignature | Evidence, chat, participants |
+| Invitations (create, list, invite links) | People directory, approver tags, account list and edits |
+| Company settings (read), notifications (read, mark read) | Reference data, dashboards, statistics, CSV, Code of Conduct, assistant |
+
+The database schema for every feature is already in the migration, with
+row-level security on every table. Tables of features that are not moved yet
+are read-only and are written through functions added in each feature's ticket.
+
+## Set up a project
+
+1. **Create the database.** In the Supabase dashboard, open **SQL Editor** and
+   run `migrations/20261214000000_h019_foundation_and_auth.sql` once. With the
+   Supabase CLI linked to the project, `supabase db push` does the same.
+2. **Auth URLs.** In **Authentication → URL Configuration**, set **Site URL** to
+   the app's address (for example `http://localhost:8080` in development) and
+   add `<site>/signin` and `<site>/reset-password` to **Redirect URLs**.
+3. **Email confirmation.** With **Confirm email** on (the default), a new user
+   must open the confirmation email before signing in; the sign-up page says
+   so. Turn it off for faster testing in a dev project only.
+4. **Keys.** Copy `.env.example` to `.env` and fill in `VITE_SUPABASE_URL` and
+   `VITE_SUPABASE_ANON_KEY` from **Project Settings → API**. Restart
+   `npm run dev`. `.env` is git-ignored: never commit it, and never put the
+   `service_role` key in it.
+5. **First System Admin.** Sign up once in the app, then run in the SQL Editor:
+
+   ```sql
+   update public.profiles set role = 'admin' where email = 'you@company.com';
+   ```
+
+   From then on, roles come only from invitations: the System Admin invites
+   HR and employees; HR invites employees and approvers.
+
+   **Development projects only:** instead of steps 5 and the invitations, run
+   `seed/demo_accounts.sql` in the SQL Editor. It creates the 8 demo-mode
+   accounts (System Admin, 2 HR, 3 employees, Approvers 1 and 2), already
+   confirmed, all with the public password `hear1234`. Never run it on
+   production. Remove them with
+   `delete from auth.users where email like '%@demo.com';`.
+
+## Rules worth knowing
+
+- The role is set by the database from a valid, unused invitation whose email
+  matches. Without an invitation, a new account is an Employee. The client
+  cannot choose or change a role.
+- Full profiles (with email) are readable by their owner, HR and the System
+  Admin only. eSignatures are readable only by their owner.
+- The accused cannot read case rows directly; what they may see will be served
+  field by field when cases move to Supabase.
+- Storage buckets `evidence` and `coc-sources` exist and are private, with no
+  access yet; their policies come with the evidence and Code of Conduct tickets.

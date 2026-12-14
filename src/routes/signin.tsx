@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { FormError, PasswordInput, TextInput } from "@/components/form-bits";
 import { errorText, useSession } from "@/lib/hear";
 import { DEMO_PASSWORD } from "@/lib/mock/db";
+import { isSupabaseConfigured } from "@/lib/supabase/client";
 
 export const Route = createFileRoute("/signin")({
   head: () => ({
@@ -103,52 +104,54 @@ function SignIn() {
         </p>
       </form>
 
-      <section className="mt-6 rounded-2xl border border-dashed border-brand/50 bg-secondary/60">
-        <button
-          type="button"
-          onClick={() => setDemoOpen((o) => !o)}
-          aria-expanded={demoOpen}
-          className="flex w-full items-center justify-between gap-2 px-5 py-3.5 text-left"
-        >
-          <span>
-            <span className="block text-sm font-bold">Demo accounts</span>
-            <span className="block text-xs text-muted-foreground">
-              Tap one to fill the form. Password for all:{" "}
-              <code className="rounded bg-card px-1 font-semibold text-foreground">
-                {DEMO_PASSWORD}
-              </code>
+      {!isSupabaseConfigured() && (
+        <section className="mt-6 rounded-2xl border border-dashed border-brand/50 bg-secondary/60">
+          <button
+            type="button"
+            onClick={() => setDemoOpen((o) => !o)}
+            aria-expanded={demoOpen}
+            className="flex w-full items-center justify-between gap-2 px-5 py-3.5 text-left"
+          >
+            <span>
+              <span className="block text-sm font-bold">Demo accounts</span>
+              <span className="block text-xs text-muted-foreground">
+                Tap one to fill the form. Password for all:{" "}
+                <code className="rounded bg-card px-1 font-semibold text-foreground">
+                  {DEMO_PASSWORD}
+                </code>
+              </span>
             </span>
-          </span>
-          <ChevronDown
-            className={`size-4 shrink-0 transition-transform ${demoOpen ? "rotate-180" : ""}`}
-          />
-        </button>
-        {demoOpen && (
-          <ul className="grid gap-1.5 px-3 pb-3 sm:grid-cols-2">
-            {DEMO_ACCOUNTS.map((a) => (
-              <li key={a.email}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEmail(a.email);
-                    setPassword(DEMO_PASSWORD);
-                    setError(null);
-                  }}
-                  className={`flex w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors hover:border-brand hover:bg-card ${email === a.email ? "border-brand bg-card" : "border-transparent bg-card/60"}`}
-                >
-                  <UserRound className="size-4 shrink-0 text-primary" />
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm font-semibold">{a.name}</span>
-                    <span className="block truncate text-xs text-muted-foreground">
-                      {a.role} · {a.email}
+            <ChevronDown
+              className={`size-4 shrink-0 transition-transform ${demoOpen ? "rotate-180" : ""}`}
+            />
+          </button>
+          {demoOpen && (
+            <ul className="grid gap-1.5 px-3 pb-3 sm:grid-cols-2">
+              {DEMO_ACCOUNTS.map((a) => (
+                <li key={a.email}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmail(a.email);
+                      setPassword(DEMO_PASSWORD);
+                      setError(null);
+                    }}
+                    className={`flex w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors hover:border-brand hover:bg-card ${email === a.email ? "border-brand bg-card" : "border-transparent bg-card/60"}`}
+                  >
+                    <UserRound className="size-4 shrink-0 text-primary" />
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-semibold">{a.name}</span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {a.role} · {a.email}
+                      </span>
                     </span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
     </PublicShell>
   );
 }
