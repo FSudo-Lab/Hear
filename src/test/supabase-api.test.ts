@@ -203,7 +203,7 @@ describe("Supabase backend (H-019)", () => {
 
   it("says clearly which features are not on Supabase yet", async () => {
     const { sb } = fakeSupabase({});
-    await expect(createSupabaseApi(sb).listCases({})).rejects.toThrow(NOT_YET);
+    await expect(createSupabaseApi(sb).listMessages("c1", "group")).rejects.toThrow(NOT_YET);
   });
 
   it("requires agreeing to the terms at sign-up and records it with the account", async () => {
@@ -403,5 +403,116 @@ describe("Supabase backend (H-020 Approver privilege)", () => {
     const { sb, rpcs } = recordingSupabase({ data: 2 });
     expect(await createSupabaseApi(sb).countPendingApprovals("u2")).toBe(2);
     expect(rpcs[0]).toEqual(["count_pending_approvals", { p_user: "u2" }]);
+  });
+});
+
+describe("Supabase backend (H-019.2 reports)", () => {
+  const row = (over: object) => ({
+    id: "c1",
+    code: "HEAR-26-AAAA",
+    status: "investigation",
+    category: "Misconduct",
+    subcategory: "Attendance",
+    severity: "low",
+    department: "Sales",
+    accusedName: "Leo Garcia",
+    relation: "hr",
+    incidentDate: "2026-12-01",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    updatedAt: "2026-12-02T00:00:00.000Z",
+    nteDueAt: null,
+    needsMyAction: false,
+    categoryId: "cat1",
+    departmentId: "dep1",
+    ...over,
+  });
+
+  it("filters and sorts cases from the database and drops the filter ids", async () => {
+    const { sb, rpcs } = recordingSupabase({
+      data: [
+        row({ id: "a", severity: "low" }),
+        row({ id: "b", severity: "critical", status: "closed" }),
+        row({ id: "c", severity: "high", categoryId: "cat2" }),
+      ],
+    });
+    const api = createSupabaseApi(sb);
+    const open = await api.listCases({ status: "open", sort: "severity" });
+    expect(rpcs[0]![0]).toBe("list_cases");
+    expect(open.map((c) => c.id)).toEqual(["c", "a"]);
+    expect(open[0]).not.toHaveProperty("categoryId");
+    expect(open[0]).not.toHaveProperty("departmentId");
+    const byCat = await api.listCases({ categoryId: "cat2" });
+    expect(byCat.map((c) => c.id)).toEqual(["c"]);
+    const search = await api.listCases({ q: "hear-26" });
+    expect(search).toHaveLength(3);
+  });
+
+  it("files a report with cleaned links and says files are not on Supabase yet", async () => {
+    const { sb, rpcs } = recordingSupabase({
+      data: { id: "c9", code: "HEAR-26-BBBB" },
+    });
+    const api = createSupabaseApi(sb);
+    const input = {
+      accusedId: "u2",
+      involvedIds: [],
+      categoryId: "cat1",
+      subcategory: "Attendance",
+      severity: "low" as const,
+      sourceId: "src1",
+      incidentDateFrom: "2026-12-01",
+      locationId: "unknown",
+      departmentId: "dep1",
+      description: "x".repeat(60),
+      evidenceLinks: [" https://Drive.example.com/a "],
+      termsAccepted: true,
+    };
+    await expect(
+      api.submitReport(input, [new File(["x"], "a.png", { type: "image/png" })]),
+    ).rejects.toThrow(/Attaching files is not connected to Supabase yet/);
+    expect(rpcs).toHaveLength(0);
+    const r = await api.submitReport(input, []);
+    expect(r.code).toBe("HEAR-26-BBBB");
+    expect(rpcs[0]![0]).toBe("submit_report");
+    expect((rpcs[0]![1] as { p: { evidenceLinks: string[] } }).p.evidenceLinks).toEqual([
+      "https://drive.example.com/a",
+    ]);
+    await expect(api.submitReport({ ...input, evidenceLinks: ["ftp://x"] }, [])).rejects.toThrow(
+      /valid evidence link/,
+    );
+  });
+
+  it("decides through the database and passes its first-decision message through", async () => {
+    const { sb, calls } = fakeSupabase({
+      rpcError: {
+        message: "This report was already decided by Paula Lim. Refresh to see the latest status.",
+      },
+    });
+    await expect(
+      createSupabaseApi(sb).decideReport("c1", false, "Not enough proof."),
+    ).rejects.toThrow("already decided by Paula Lim");
+    expect(calls.rpc).toContainEqual([
+      "decide_report",
+      { p_case: "c1", p_approve: false, p_remarks: "Not enough proof." },
+    ]);
+  });
+
+  it("reads departments without a location (H-012.3)", async () => {
+    const { sb } = recordingSupabase({
+      data: [{ id: "d1", name: "Sales", active: true, location_id: null, subcategories: [] }],
+    });
+    const ref = await createSupabaseApi(sb).getReferenceData();
+    expect(ref.departments).toEqual([{ id: "d1", name: "Sales", active: true }]);
+  });
+
+  it("saves report options through the database function", async () => {
+    const { sb, rpcs } = recordingSupabase({ data: null });
+    await createSupabaseApi(sb).saveRefItem("categories", {
+      name: "Theft",
+      subcategories: ["Cash"],
+    });
+    expect(rpcs[0]).toEqual([
+      "save_ref_item",
+      { p_kind: "categories", p_id: null, p_name: "Theft", p_subcategories: ["Cash"] },
+    ]);
   });
 });

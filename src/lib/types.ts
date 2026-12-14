@@ -339,15 +339,6 @@ export interface AppNotification {
   read: boolean;
 }
 
-export interface PublicTrack {
-  code: string;
-  status: CaseStatus;
-  stage: number;
-  filedAt: string;
-  updatedAt: string;
-  timeline: { label: string; at: string }[];
-}
-
 export interface DashboardCounts {
   open: number;
   awaitingExplanation: number;
@@ -554,13 +545,9 @@ export interface HearApi {
   listAudit(): Promise<AuditEntry[]>;
 
   // cases
-  submitReport(
-    input: ReportInput,
-    files: File[],
-  ): Promise<{ id: string; code: string; trackingToken: string }>;
+  submitReport(input: ReportInput, files: File[]): Promise<{ id: string; code: string }>;
   listCases(f: CaseFilters): Promise<CaseSummary[]>;
   getCase(id: string): Promise<CaseView>;
-  trackPublic(code: string, token: string): Promise<PublicTrack>;
   decideReport(caseId: string, approve: boolean, remarks: string): Promise<void>;
   saveDocument(
     caseId: string,

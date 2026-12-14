@@ -4,14 +4,17 @@ Hear runs on the built-in demo backend until `.env` has both Supabase values.
 With them set, sign-in and accounts use Supabase; features not moved yet show
 "This part of Hear is not connected to Supabase yet."
 
-| On Supabase now (H-019) | Still on the demo backend |
+| On Supabase now (H-019, H-020, H-019.2) | Still on the demo backend |
 |---|---|
-| Sign in, sign up from an invitation, sign out, sessions | Cases, reports and public tracking |
-| Forgot / reset password (real email), change password | NTE / NOD documents, approvals |
-| Own profile, notification preferences, eSignature | Evidence, chat, participants |
-| Invitations (create, list, invite links, "Give approver privilege") | People directory, Approver privilege switch, account list and edits |
-| Company settings (read), notifications (read, mark read) | Reference data, dashboards, statistics, CSV, Code of Conduct, assistant |
+| Sign in, sign up from an invitation, sign out, sessions | NTE / NOD documents and their approvals |
+| Forgot / reset password (real email), change password | Evidence files (links work), chat, participants |
+| Own profile, notification preferences, eSignature | Statistics, CSV export, activity log page |
+| Invitations, account list and edits, Approver privilege | Code of Conduct editing and import, assistant |
+| Company settings (read), notifications (read, mark read) | Company settings (edit) |
 | Terms and Conditions (read, accept, publish new versions) | |
+| Filing reports (with evidence links), case list, case view, deciding reports | |
+| Dashboard, recent activity, people picker, published Code of Conduct (read) | |
+| Report options: categories, departments, locations, sources, positions | |
 
 The database schema for every feature is already in the migrations, with
 row-level security on every table. Tables of features that are not moved yet
@@ -24,8 +27,13 @@ are read-only and are written through functions added in each feature's ticket.
    `20261214000000_h019_foundation_and_auth.sql`, then
    `20261214010000_h019_terms.sql`, then
    `20261215000000_h020_approver_privilege.sql`, then
-   `20261216000000_h021_auto_send_approvers.sql`. With the Supabase CLI linked to the
+   `20261216000000_h021_auto_send_approvers.sql`, then
+   `20261217000000_h019_2_reports.sql`. With the Supabase CLI linked to the
    project, `supabase db push` does the same.
+
+   **Report options.** Run `seed/demo_reference.sql` for the same categories,
+   departments, locations, sources and positions as demo mode, or add your own
+   in Settings. The report form needs at least one of each.
 2. **Auth URLs.** In **Authentication → URL Configuration**, set **Site URL** to
    the app's address (for example `http://localhost:8080` in development) and
    add `<site>/signin` and `<site>/reset-password` to **Redirect URLs**.
@@ -70,7 +78,11 @@ are read-only and are written through functions added in each feature's ticket.
   first decision counts and `cases.approver_id` records who made it (empty until
   then). Running the H-021 file clears the chosen approver from reports still
   waiting, so any eligible approver can decide them.
-- The accused cannot read case rows directly; what they may see will be served
-  field by field when cases move to Supabase.
+- Nobody writes case rows directly: filing, deciding and every case view go
+  through database functions that apply the same rules as the demo backend
+  (H-019.2). The view is built per person in the database, so the reported
+  employee never receives the reporter's hidden name, the allegations or
+  staff-only timeline lines. There is no public case tracking: reporters follow
+  their reports under My cases.
 - Storage buckets `evidence` and `coc-sources` exist and are private, with no
   access yet; their policies come with the evidence and Code of Conduct tickets.

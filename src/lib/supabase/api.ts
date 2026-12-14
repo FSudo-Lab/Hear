@@ -6,18 +6,27 @@
  * password reset and change, the signed-in user's profile and eSignature,
  * invitations, company settings, notifications and the Terms and Conditions. H-020 adds the
  * account list and edits, the Approver privilege, the approver picker, reference lists (read
- * only) and the System Admin's audit log. The other methods say
+ * only) and the System Admin's audit log. H-019.2 adds reports: filing, listing, opening,
+ * and deciding them, the dashboard and recent activity, the people picker, the
+ * published Code of Conduct (read only) and editing the report options. The other methods say
  * clearly that the feature is not on Supabase yet; each moves over in its own
  * ticket. Access rules live in the database (RLS), not here: this file only
  * shapes requests and turns errors into sentences people can act on.
  */
 import type { AuthError, PostgrestError, SupabaseClient } from "@supabase/supabase-js";
+import { normalizeEvidenceUrl } from "../evidence";
 import type {
   AppNotification,
   AuditEntry,
+  CaseFilters,
+  CaseSummary,
+  CaseView,
+  CocVersion,
   CompanySettings,
+  DashboardCounts,
   HearApi,
   Invitation,
+  LogEntry,
   NotificationPrefs,
   PersonRef,
   Profile,
@@ -154,15 +163,7 @@ export function friendly(
 
 /** The methods each later ticket moves to Supabase; until then they say so. */
 const LATER = [
-  "listPeople",
   "updateCompanySettings",
-  "saveRefItem",
-  "setRefActive",
-  "submitReport",
-  "listCases",
-  "getCase",
-  "trackPublic",
-  "decideReport",
   "saveDocument",
   "decideDocument",
   "proceedWithoutExplanation",
@@ -173,12 +174,9 @@ const LATER = [
   "openEvidence",
   "listMessages",
   "sendMessage",
-  "getDashboard",
-  "getRecentActivity",
   "listActivityLog",
   "getStats",
   "exportCsv",
-  "getCodeOfConduct",
   "getCocDraft",
   "saveCocDraft",
   "discardCocDraft",
@@ -218,6 +216,19 @@ const toRef = (
 
 /** Keeps search text from changing the meaning of a PostgREST filter. */
 const searchTerm = (q: string | undefined) => (q ?? "").replace(/[%*"\\(),]/g, " ").trim();
+
+const OPEN_STATUSES = new Set([
+  "pending_approval",
+  "investigation",
+  "nte_review",
+  "nte_issued",
+  "explanation_received",
+  "nod_review",
+]);
+const SEVERITY_RANK = { critical: 0, high: 1, medium: 2, low: 3 } as const;
+
+/** A case summary row from list_cases(), with the ids the filters need. */
+type CaseRow = CaseSummary & { categoryId: string; departmentId: string };
 
 export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()): HearApi {
   async function userId(): Promise<string> {
@@ -540,7 +551,7 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
       };
       const [cats, deps, locs, srcs, poss] = await Promise.all([
         read<RefRow & { subcategories: string[] }>("categories"),
-        read<RefRow & { location_id: string }>("departments"),
+        read<RefRow>("departments"),
         read<RefRow>("locations"),
         read<RefRow>("sources"),
         read<RefRow>("positions"),
@@ -548,17 +559,121 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
       const keep = <T extends { active: boolean }>(xs: T[]) =>
         includeInactive ? xs : xs.filter((x) => x.active);
       const plain = (x: RefRow) => ({ id: x.id, name: x.name, active: x.active });
-      // A turned-off location hides its departments too.
-      const openLocations = new Set(locs.filter((l) => l.active).map((l) => l.id));
+      // Departments stand on their own since H-012.3; they no longer belong to a location.
       return {
         categories: keep(cats).map((c) => ({ ...plain(c), subcategories: c.subcategories })),
-        departments: deps
-          .filter((d) => includeInactive || (d.active && openLocations.has(d.location_id)))
-          .map((d) => ({ ...plain(d), locationId: d.location_id })),
+        departments: keep(deps).map(plain),
         locations: keep(locs).map(plain),
         sources: keep(srcs).map(plain),
         positions: keep(poss).map(plain),
       };
+    },
+
+    async saveRefItem(kind, item) {
+      const { error } = await sb.rpc("save_ref_item", {
+        p_kind: kind,
+        p_id: item.id ?? null,
+        p_name: item.name,
+        p_subcategories: kind === "categories" ? (item.subcategories ?? null) : null,
+      });
+      if (error) friendly(error, "The list could not be saved. Try again.");
+    },
+
+    async setRefActive(kind, id, active) {
+      const { error } = await sb.rpc("set_ref_active", {
+        p_kind: kind,
+        p_id: id,
+        p_active: active,
+      });
+      if (error) friendly(error, "The list could not be saved. Try again.");
+    },
+
+    async listPeople(): Promise<PersonRef[]> {
+      const { data, error } = await sb.rpc("list_people");
+      if (error) friendly(error, "People could not be loaded. Try again.");
+      return (data ?? []) as PersonRef[];
+    },
+
+    async getCodeOfConduct(): Promise<CocVersion | null> {
+      const { data, error } = await sb.rpc("get_coc");
+      if (error) friendly(error, "The Code of Conduct could not be loaded. Try again.");
+      return (data as CocVersion | null) ?? null;
+    },
+
+    // ---------- reports (H-019.2) ----------
+    async submitReport(input, files) {
+      // Evidence files move to Supabase Storage in a later slice; links already work.
+      need(
+        files.length === 0,
+        "Attaching files is not connected to Supabase yet. Remove the files and add them as links instead.",
+      );
+      const links = (input.evidenceLinks ?? []).map(
+        (l) =>
+          normalizeEvidenceUrl(l) ??
+          fail("Enter a valid evidence link starting with https:// or http://."),
+      );
+      const { data, error } = await sb.rpc("submit_report", {
+        p: { ...input, evidenceLinks: links },
+      });
+      if (error) friendly(error, "Your report could not be filed. Try again.");
+      return data as { id: string; code: string };
+    },
+
+    async listCases(f: CaseFilters): Promise<CaseSummary[]> {
+      const { data, error } = await sb.rpc("list_cases");
+      if (error) friendly(error, "Cases could not be loaded. Try again.");
+      const q = (f.q ?? "").trim().toLowerCase();
+      const rows = ((data ?? []) as CaseRow[]).filter(
+        (s) =>
+          (!q ||
+            [s.code, s.category, s.subcategory, s.department, s.accusedName ?? ""].some((x) =>
+              x.toLowerCase().includes(q),
+            )) &&
+          (!f.status ||
+            f.status === "all" ||
+            (f.status === "open" ? OPEN_STATUSES.has(s.status) : s.status === f.status)) &&
+          (!f.relation || f.relation === "all" || s.relation === f.relation) &&
+          (!f.categoryId || s.categoryId === f.categoryId) &&
+          (!f.departmentId || s.departmentId === f.departmentId),
+      );
+      const sort = f.sort ?? "updated";
+      rows.sort((a, b) =>
+        sort === "newest"
+          ? b.createdAt.localeCompare(a.createdAt)
+          : sort === "oldest"
+            ? a.createdAt.localeCompare(b.createdAt)
+            : sort === "severity"
+              ? SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]
+              : b.updatedAt.localeCompare(a.updatedAt),
+      );
+      return rows.map(({ categoryId: _c, departmentId: _d, ...summary }) => summary);
+    },
+
+    async getCase(id): Promise<CaseView> {
+      const { data, error } = await sb.rpc("get_case", { p_case: id });
+      if (error) friendly(error, "This case does not exist or you do not have access to it.");
+      return data as CaseView;
+    },
+
+    async decideReport(caseId, approve, remarks) {
+      const { error } = await sb.rpc("decide_report", {
+        p_case: caseId,
+        p_approve: approve,
+        p_remarks: remarks,
+      });
+      if (error) friendly(error, "The decision could not be saved. Try again.");
+    },
+
+    async getDashboard(): Promise<DashboardCounts> {
+      const { data, error } = await sb.rpc("get_dashboard");
+      if (error) friendly(error, "The dashboard could not be loaded. Try again.");
+      return data as DashboardCounts;
+    },
+
+    async getRecentActivity(): Promise<LogEntry[]> {
+      const { data, error } = await sb.rpc("get_recent_activity");
+      if (error) friendly(error, "Recent activity could not be loaded. Try again.");
+      return (data ?? []) as LogEntry[];
     },
 
     async listAudit(): Promise<AuditEntry[]> {

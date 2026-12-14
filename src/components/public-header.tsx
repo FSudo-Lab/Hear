@@ -28,7 +28,7 @@ export function PublicHeader({ signedIn = false }: { signedIn?: boolean }) {
   );
 }
 
-/** Narrow centered column used by sign-in, sign-up, password and tracking pages. */
+/** Narrow centered column used by sign-in, sign-up and password pages. */
 export function PublicShell({
   children,
   wide = false,

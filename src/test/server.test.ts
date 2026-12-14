@@ -388,13 +388,12 @@ describe("report submission rules", () => {
     clock += 3600_001;
     await expect(ethan.submitReport(report(), [])).resolves.toBeTruthy();
   });
-  it("generates unique non-sequential codes and a separate tracking key", async () => {
+  it("generates unique non-sequential case codes", async () => {
     const ethan = await as("ethan@demo.com");
     const a = await ethan.submitReport(report(), []);
     const b = await ethan.submitReport(report(), []);
     expect(a.code).not.toBe(b.code);
     expect(a.code).toMatch(/^HEAR-\d{2}-[A-Z2-9]{4}$/);
-    expect(a.trackingToken).toHaveLength(6);
   });
 });
 
@@ -532,9 +531,6 @@ describe("confidentiality", () => {
   it("an uninvolved employee cannot open a case even with its code", async () => {
     const mia = await as("mia@demo.com"); // involved witness in c1 but not reporter/accused/participant
     await expect(mia.getCase("c1")).rejects.toThrow(/do not have access/);
-    const track = await anon().trackPublic("HEAR-26-7KQ4", "K9P2XM");
-    expect(JSON.stringify(track)).not.toMatch(/Leo|Ethan|fuel/i);
-    await expect(anon().trackPublic("HEAR-26-7KQ4", "WRONG1")).rejects.toThrow();
   });
   it("recent activity only includes visible cases", async () => {
     const mia = await as("mia@demo.com");
