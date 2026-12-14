@@ -5,7 +5,7 @@
 -- That password is public (it is in this repository), so NEVER run this on a
 -- production project.
 --
--- Run it in the Supabase SQL Editor after the H-019 migration. It is safe to
+-- Run it in the Supabase SQL Editor after both H-019 migrations. It is safe to
 -- run more than once: accounts whose email already exists are left alone.
 --
 -- To remove these accounts later:
@@ -68,7 +68,10 @@ begin
       user_code = case when acct.role = 'employee' then p.user_code
                        else public.next_user_code(acct.role::public.hear_role) end,
       approver_number = case when acct.role = 'approver' then public.next_approver_number() end,
-      approver_tagged = acct.role = 'approver'
+      approver_tagged = acct.role = 'approver',
+      -- Like demo mode, these accounts start with the current terms accepted.
+      terms_accepted_version = (select max(version) from public.terms_versions),
+      terms_accepted_at = now()
     where p.id = uid;
 
     raise notice 'created % as %', acct.email, acct.role;

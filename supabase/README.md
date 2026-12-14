@@ -11,16 +11,19 @@ With them set, sign-in and accounts use Supabase; features not moved yet show
 | Own profile, notification preferences, eSignature | Evidence, chat, participants |
 | Invitations (create, list, invite links) | People directory, approver tags, account list and edits |
 | Company settings (read), notifications (read, mark read) | Reference data, dashboards, statistics, CSV, Code of Conduct, assistant |
+| Terms and Conditions (read, accept, publish new versions) | |
 
-The database schema for every feature is already in the migration, with
+The database schema for every feature is already in the migrations, with
 row-level security on every table. Tables of features that are not moved yet
 are read-only and are written through functions added in each feature's ticket.
 
 ## Set up a project
 
 1. **Create the database.** In the Supabase dashboard, open **SQL Editor** and
-   run `migrations/20261214000000_h019_foundation_and_auth.sql` once. With the
-   Supabase CLI linked to the project, `supabase db push` does the same.
+   run the files in `migrations/` once each, in name order:
+   `20261214000000_h019_foundation_and_auth.sql`, then
+   `20261214010000_h019_terms.sql`. With the Supabase CLI linked to the
+   project, `supabase db push` does the same.
 2. **Auth URLs.** In **Authentication → URL Configuration**, set **Site URL** to
    the app's address (for example `http://localhost:8080` in development) and
    add `<site>/signin` and `<site>/reset-password` to **Redirect URLs**.

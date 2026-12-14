@@ -9,6 +9,8 @@ function fakeSupabase(opts: {
   signatures?: Record<string, string>;
   signUp?: { session?: boolean; identities?: number; error?: { message: string } };
   invitation?: object | null;
+  terms?: object;
+  signUpCalls?: unknown[];
   rpcError?: { message: string };
 }) {
   let session: { user: { id: string; email: string } } | null = null;
@@ -33,7 +35,8 @@ function fakeSupabase(opts: {
         session = { user: { id: opts.signIn?.userId ?? "u1", email } };
         return { data: { session }, error: null };
       },
-      signUp: async () => {
+      signUp: async (args: unknown) => {
+        opts.signUpCalls?.push(args);
         if (opts.signUp?.error) return { data: {}, error: opts.signUp.error };
         if (opts.signUp?.session) session = { user: { id: "new", email: "x" } };
         return {
@@ -76,6 +79,8 @@ function fakeSupabase(opts: {
       if (fn === "get_invitation")
         return { data: opts.invitation ? [opts.invitation] : [], error: null };
       if (opts.rpcError) return { data: null, error: opts.rpcError };
+      if (fn === "get_terms" || fn === "publish_terms")
+        return { data: opts.terms ? [opts.terms] : [], error: null };
       return { data: null, error: null };
     },
   };
@@ -149,6 +154,7 @@ describe("Supabase backend (H-019)", () => {
         email: "other@acme.test",
         password: "longenough",
         inviteToken: "t",
+        acceptTerms: true,
       }),
     ).rejects.toThrow("Use the email address the invitation was sent to.");
   });
@@ -160,6 +166,7 @@ describe("Supabase backend (H-019)", () => {
         name: "Leo Garcia",
         email: "leo@acme.test",
         password: "longenough",
+        acceptTerms: true,
       }),
     ).rejects.toThrow(/confirmation link to leo@acme.test/);
   });
@@ -197,6 +204,62 @@ describe("Supabase backend (H-019)", () => {
   it("says clearly which features are not on Supabase yet", async () => {
     const { sb } = fakeSupabase({});
     await expect(createSupabaseApi(sb).listCases({})).rejects.toThrow(NOT_YET);
+  });
+
+  it("requires agreeing to the terms at sign-up and records it with the account", async () => {
+    const signUpCalls: unknown[] = [];
+    const { sb } = fakeSupabase({ signUp: { session: true }, signUpCalls });
+    const api = createSupabaseApi(sb);
+    const base = { name: "Leo Garcia", email: "leo@acme.test", password: "longenough" };
+    await expect(api.signUp({ ...base, acceptTerms: false })).rejects.toThrow(
+      "Read and agree to the Terms and Conditions before creating an account.",
+    );
+    expect(signUpCalls).toHaveLength(0);
+    await api.signUp({ ...base, acceptTerms: true }).catch(() => undefined);
+    expect(signUpCalls[0]).toMatchObject({ options: { data: { accept_terms: true } } });
+  });
+
+  it("maps the published terms and the account's acceptance", async () => {
+    const terms = {
+      version: 2,
+      sections: [{ id: "purpose", title: "Purpose", body: "Why Hear exists, in full." }],
+      published_at: "2026-12-14T00:00:00Z",
+      published_by_label: "Hannah Reyes",
+    };
+    const { sb, calls } = fakeSupabase({
+      terms,
+      profiles: {
+        u1: {
+          id: "u1",
+          user_code: "EMP-0001",
+          name: "Ethan Cruz",
+          email: "ethan@demo.com",
+          role: "employee",
+          department_id: null,
+          position: "Associate",
+          approver_number: null,
+          active: true,
+          created_at: "",
+          notification_prefs: {},
+          terms_accepted_version: 2,
+          terms_accepted_at: "2026-12-14T01:00:00Z",
+        },
+      },
+    });
+    const api = createSupabaseApi(sb);
+    expect(await api.getTerms()).toEqual({
+      version: 2,
+      sections: terms.sections,
+      publishedAt: "2026-12-14T00:00:00Z",
+      publishedByLabel: "Hannah Reyes",
+    });
+    await api.signIn("ethan@demo.com", "hear1234");
+    const session = await api.acceptTerms();
+    expect(calls.rpc).toContainEqual(["accept_terms", undefined]);
+    expect(session.user.termsAcceptance).toEqual({
+      version: 2,
+      acceptedAt: "2026-12-14T01:00:00Z",
+    });
   });
 
   it("accepts only PNG or JPG signatures under 2 MB", () => {

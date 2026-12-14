@@ -4,7 +4,7 @@
  * Implements the HearApi contract on Supabase Auth and the tables in
  * supabase/migrations. This ticket covers sign-in, sign-up from invitations,
  * password reset and change, the signed-in user's profile and eSignature,
- * invitations, company settings and notifications. The other methods say
+ * invitations, company settings, notifications and the Terms and Conditions. The other methods say
  * clearly that the feature is not on Supabase yet; each moves over in its own
  * ticket. Access rules live in the database (RLS), not here: this file only
  * shapes requests and turns errors into sentences people can act on.
@@ -19,6 +19,8 @@ import type {
   Profile,
   Role,
   Session,
+  TermsSection,
+  TermsVersion,
 } from "../types";
 
 /** A message the screens can show as is. */
@@ -56,7 +58,23 @@ interface ProfileRow {
   active: boolean;
   created_at: string;
   notification_prefs: NotificationPrefs;
+  terms_accepted_version: number | null;
+  terms_accepted_at: string | null;
 }
+
+interface TermsRow {
+  version: number;
+  sections: TermsSection[];
+  published_at: string;
+  published_by_label: string;
+}
+
+const toTerms = (t: TermsRow): TermsVersion => ({
+  version: t.version,
+  sections: t.sections,
+  publishedAt: t.published_at,
+  publishedByLabel: t.published_by_label,
+});
 
 interface InvitationRow {
   id: string;
@@ -81,6 +99,10 @@ export const toProfile = (p: ProfileRow, hasSignature: boolean): Profile => ({
   createdAt: p.created_at,
   hasSignature,
   notificationPrefs: p.notification_prefs,
+  termsAcceptance:
+    p.terms_accepted_version != null && p.terms_accepted_at
+      ? { version: p.terms_accepted_version, acceptedAt: p.terms_accepted_at }
+      : null,
 });
 
 const toInvitation = (i: InvitationRow, invitedByLabel: string): Invitation => ({
@@ -242,8 +264,12 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
       return { user: toProfile(p!, !!signature), signature };
     },
 
-    async signUp({ name, email, password, inviteToken }) {
+    async signUp({ name, email, password, inviteToken, acceptTerms }) {
       const em = email.trim().toLowerCase();
+      need(
+        acceptTerms === true,
+        "Read and agree to the Terms and Conditions before creating an account.",
+      );
       need(name.trim().length >= 2, "Enter your full name.");
       need(EMAIL.test(em), "Enter a valid work email.");
       need(password.length >= 8, "Use at least 8 characters for your password.");
@@ -256,7 +282,11 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
         email: em,
         password,
         options: {
-          data: { name: name.trim(), ...(inviteToken ? { invite_token: inviteToken } : {}) },
+          data: {
+            name: name.trim(),
+            accept_terms: true,
+            ...(inviteToken ? { invite_token: inviteToken } : {}),
+          },
           emailRedirectTo: `${origin}/signin`,
         },
       });
@@ -385,6 +415,28 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
       return ((data ?? []) as (InvitationRow & { inviter: { name: string } | null })[]).map((i) =>
         toInvitation(i, i.inviter?.name ?? "—"),
       );
+    },
+
+    async getTerms() {
+      const { data, error } = await sb.rpc("get_terms");
+      if (error) friendly(error, "The Terms and Conditions could not be loaded. Try again.");
+      const row = (data as TermsRow[] | null)?.[0];
+      return row ? toTerms(row) : fail("The Terms and Conditions are not published yet.");
+    },
+
+    async acceptTerms() {
+      const { error } = await sb.rpc("accept_terms");
+      if (error) friendly(error, "Your acceptance could not be saved. Try again.");
+      return (await loadSession()) ?? fail("Sign in to accept the Terms and Conditions.");
+    },
+
+    async publishTerms(sections) {
+      const { data, error } = await sb.rpc("publish_terms", { p_sections: sections });
+      if (error) friendly(error, "The Terms and Conditions could not be published. Try again.");
+      const row = (data as TermsRow[] | null)?.[0];
+      return row
+        ? toTerms(row)
+        : fail("The Terms and Conditions could not be published. Try again.");
     },
 
     async getCompanySettings(): Promise<CompanySettings> {
