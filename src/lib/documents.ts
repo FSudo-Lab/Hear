@@ -186,12 +186,14 @@ export const DOC_FIELDS: Record<DocKind, FieldDef[]> = {
     { key: "date", label: "Date" },
     { key: "caseCode", label: "Case no.", readonly: true },
     { key: "subject", label: "Subject" },
+    { key: "timeOfIncident", label: "Time of incident" },
     { key: "allegations", label: "Allegations", multiline: true },
     {
       key: "policy",
       label: "Policy concerned",
       options: CODE_OF_CONDUCT.map((c) => `Code of Conduct, Section ${c.section} — ${c.title}`),
     },
+    { key: "supportingEvidence", label: "Supporting evidence on record", multiline: true },
     { key: "instructions", label: "Instructions", multiline: true },
   ],
   explanation: [
@@ -242,15 +244,17 @@ export function defaultFields(
   if (kind === "nte") {
     return {
       to: accused.name,
-      toPosition: accusedPos,
+      toPosition: accused.position,
       from: me.name,
       fromPosition: me.position,
       date: today(),
       caseCode: c.code,
       subject: `Notice to Explain: ${c.category.toLowerCase()} (${c.subcategory.toLowerCase()})`,
+      timeOfIncident: "",
       allegations: "",
       policy,
-      instructions: `You are given ${numberWord(NTE_DEADLINE_DAYS)} (${NTE_DEADLINE_DAYS}) calendar days from receipt of this notice to submit a written explanation why no disciplinary action should be taken against you. You may attach supporting documents. Failure to respond within the period will be taken as a waiver of your right to be heard, and the case will be decided on the available records.`,
+      supportingEvidence: "",
+      instructions: `You are given ${numberWord(NTE_DEADLINE_DAYS)} (${NTE_DEADLINE_DAYS}) calendar days from receipt of this notice to submit a written explanation. Include any relevant information or documents you want considered. If you need clarification or additional time, contact HR before the deadline. No decision has been made; if you do not respond within the deadline, the matter may be decided based on the available information.`,
     };
   }
   if (kind === "explanation") {
@@ -276,7 +280,7 @@ export function defaultFields(
       : [];
   return {
     to: accused.name,
-    toPosition: accusedPos,
+    toPosition: accused.position,
     from: me.name,
     fromPosition: me.position,
     date: today(),
