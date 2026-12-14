@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { createLocalApi, type KV } from "../lib/mock/server";
 import type { CocSection, ReportInput } from "../lib/types";
 import { cocIssues, cocPublishProblem, renumberCoc, sortCoc } from "../lib/coc";
-import { docxLines, pdfText, toSections } from "../lib/mock/coc-reader";
+import { docxLines, pdfText, readCocFile, toSections, type Ocr } from "../lib/mock/coc-reader";
 
 const kv = (): KV => {
   const m = new Map<string, string>();
@@ -226,13 +226,39 @@ describe("Code of Conduct upload (H-015.3)", () => {
     expect(d.sections.every((s) => s.unsure && /heading style/.test(s.unsureReason!))).toBe(true);
   });
 
-  it("flags every section read from a photo and says it needs OCR", async () => {
-    const hr = await as("hr@demo.com");
+  it("reads a photo's own text with OCR and flags the lines OCR was unsure of", async () => {
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
-    const d = await hr.importCocFile(new File([png], "photo.png", { type: "image/png" }));
-    expect(d.sections.length).toBeGreaterThan(0);
-    expect(d.sections.every((s) => s.unsure)).toBe(true);
-    expect(d.source?.warnings.join(" ")).toMatch(/OCR/);
+    const ocr: Ocr = async () => [
+      { text: "l. Workplace Behaviour", confidence: 91 },
+      { text: "Employees must treat colleagues", confidence: 95 },
+      { text: "with respect at all times.", confidence: 93 },
+      { text: "", confidence: 100 },
+      { text: "1.1 Harassment", confidence: 90 },
+      { text: "Harassment of any kind is n0t tolerated.", confidence: 41 },
+      { text: "", confidence: 100 },
+      { text: "2. Attendance", confidence: 96 },
+      { text: "Report on time every working day.", confidence: 94 },
+    ];
+    const r = await readCocFile(new File([png], "photo.png", { type: "image/png" }), { ocr });
+    expect(r.sections.map((s) => [s.number, s.title, s.content])).toEqual([
+      ["1", "Workplace Behaviour", "Employees must treat colleagues with respect at all times."],
+      ["1.1", "Harassment", "Harassment of any kind is n0t tolerated."],
+      ["2", "Attendance", "Report on time every working day."],
+    ]);
+    expect(r.sections.map((s) => !!s.unsure)).toEqual([false, true, false]);
+    expect(r.sections[1]!.unsureReason).toMatch(/misread/);
+    expect(r.warnings.join(" ")).toMatch(/read with OCR/);
+  });
+
+  it("gives a clear error, not sample text, when OCR fails", async () => {
+    const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0]);
+    const file = new File([jpg], "photo.jpg", { type: "image/jpeg" });
+    await expect(
+      readCocFile(file, { ocr: async () => Promise.reject(new Error("offline")) }),
+    ).rejects.toThrow(/could not be read with OCR/);
+    await expect(
+      readCocFile(file, { ocr: async () => [{ text: "~", confidence: 10 }] }),
+    ).rejects.toThrow(/No readable text/);
   });
 
   it("publishing an imported draft clears the unsure marks", async () => {
