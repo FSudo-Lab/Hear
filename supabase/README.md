@@ -23,8 +23,9 @@ are read-only and are written through functions added in each feature's ticket.
    run the files in `migrations/` once each, in name order:
    `20261214000000_h019_foundation_and_auth.sql`, then
    `20261214010000_h019_terms.sql`, then
-   `20261215000000_h020_approver_privilege.sql`. With the Supabase CLI linked to the
-   project, `supabase db push` does the same.
+   `20261214020000_h019_client_table_grants.sql`, then
+   `20261215000000_h020_approver_privilege.sql`. With the Supabase CLI linked
+   to the project, `supabase db push` does the same.
 2. **Auth URLs.** In **Authentication → URL Configuration**, set **Site URL** to
    the app's address (for example `http://localhost:8080` in development) and
    add `<site>/signin` and `<site>/reset-password` to **Redirect URLs**.
@@ -49,10 +50,10 @@ are read-only and are written through functions added in each feature's ticket.
    APR- code, approver number, cases and history.
 
    **Development projects only:** instead of steps 5 and the invitations, run
-   `seed/demo_accounts.sql` in the SQL Editor. It creates the 8 demo-mode
-   accounts (System Admin, 2 HR, 3 employees, and 2 employees with the Approver
-   privilege as Approvers 1 and 2), already
-   confirmed, all with the public password `hear1234`. Never run it on
+   `seed/demo_accounts.sql` in the SQL Editor after all migrations. It creates
+   the 8 demo-mode accounts (System Admin, 2 HR, 3 employees, and 2 employees
+   with the Approver privilege as Approvers 1 and 2), already confirmed, all
+   with the public password `hear1234`. Never run it on
    production. Remove them with
    `delete from auth.users where email like '%@demo.com';`.
 
