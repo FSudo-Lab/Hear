@@ -33,7 +33,6 @@ const report = (over: Partial<ReportInput> = {}): ReportInput => ({
   locationId: "loc1",
   departmentId: "dep3",
   description: "x".repeat(60),
-  approverId: "u_paula",
   termsAccepted: true,
   ...over,
 });
@@ -153,19 +152,23 @@ describe("Approver privilege (H-020)", () => {
     await hr.setApproverPrivilege(id, true);
     expect((await approver.getSession())!.user.isApprover).toBe(true);
     expect((await approver.listApprovers()).map((x) => x.id)).toContain(id);
-    await expect(approver.submitReport(report({ approverId: id }), [])).rejects.toThrow(
-      /part of this report/,
-    );
-    const filed = await reporter.submitReport(report({ approverId: id }), []);
-    expect(await hr.countPendingApprovals(id)).toBe(1);
+    const before = await hr.countPendingApprovals(id);
+    const filed = await reporter.submitReport(report(), []);
+    expect(await hr.countPendingApprovals(id)).toBe(before + 1);
+    expect((await approver.getCase(filed.id)).permissions.decideReport).toBe(true);
     await hr.setApproverPrivilege(id, false);
     expect((await reporter.listApprovers()).map((x) => x.id)).not.toContain(id);
-    await expect(reporter.submitReport(report({ approverId: id }), [])).rejects.toThrow(
-      /Choose an approver/,
+    expect(await hr.countPendingApprovals(id)).toBe(0);
+    // Without the privilege they can no longer decide; the other approvers still can.
+    if (id !== "u_hr")
+      await expect(approver.getCase(filed.id)).rejects.toThrow(/do not have access/);
+    else expect((await approver.getCase(filed.id)).permissions.decideReport).toBe(false);
+    await expect(approver.decideReport(filed.id, true, "")).rejects.toThrow(
+      /do not have access|not part of this report/,
     );
-    // They keep seeing the case and its history but can no longer decide on it.
-    expect((await approver.getCase(filed.id)).approver.id).toBe(id);
-    await expect(approver.decideReport(filed.id, true, "")).rejects.toThrow(/approver chosen/);
+    expect(
+      (await (await as("approver2@demo.com")).getCase(filed.id)).permissions.decideReport,
+    ).toBe(true);
   });
 
   it("keeps the same number when turned off and on again, and never gives one to an admin", async () => {
@@ -204,14 +207,17 @@ describe("Approver privilege (H-020)", () => {
     expect(await hr.listApprovers()).toEqual([]);
   });
 
-  it("approvers see only the cases they were chosen to approve", async () => {
+  it("every approver who is not part of a case sees it (H-021)", async () => {
     const dante = await as("approver2@demo.com");
     const paula = await as("approver@demo.com");
-    const danteCases = (await dante.listCases({})).filter((c) => c.relation === "approver");
-    const paulaCases = (await paula.listCases({})).filter((c) => c.relation === "approver");
-    expect(paulaCases.length).toBeGreaterThan(0);
-    for (const c of danteCases) expect(paulaCases.some((p) => p.id === c.id)).toBe(false);
-    await expect(dante.getCase("c2")).rejects.toThrow(/do not have access/);
+    const ids = async (api: Awaited<ReturnType<typeof as>>) =>
+      (await api.listCases({}))
+        .filter((c) => c.relation === "approver")
+        .map((c) => c.id)
+        .sort();
+    expect(await ids(dante)).toEqual(await ids(paula));
+    expect(await ids(dante)).toContain("c2");
+    expect((await dante.getCase("c2")).approver).toBeNull();
   });
 
   it("upgrades saved demo data that still has approver accounts and invitations", async () => {
@@ -298,14 +304,16 @@ describe("people in this case", () => {
   });
   it("prevents an employee listed in the case from approving it", async () => {
     const api = await as("ethan@demo.com");
-    await expect(
-      api.submitReport(
-        report({
-          people: [{ employeeId: "u_paula", name: "Paula", role: "witness", roleOther: "" }],
-        }),
-        [],
-      ),
-    ).rejects.toThrow(/approver/i);
+    const filed = await api.submitReport(
+      report({
+        people: [{ employeeId: "u_paula", name: "Paula", role: "witness", roleOther: "" }],
+      }),
+      [],
+    );
+    const paula = await as("approver@demo.com");
+    await expect(paula.getCase(filed.id)).rejects.toThrow(/do not have access/);
+    await expect(paula.decideReport(filed.id, true, "")).rejects.toThrow(/do not have access/);
+    await (await as("approver2@demo.com")).decideReport(filed.id, true, "");
   });
 });
 
@@ -381,10 +389,10 @@ describe("report submission rules", () => {
     await expect(ethan.submitReport(report({ subcategory: "Payroll" }), [])).rejects.toThrow(
       /does not belong/,
     );
-    const paulaReportsLeo = await as("approver@demo.com");
-    await expect(
-      paulaReportsLeo.submitReport(report({ approverId: "u_paula" }), []),
-    ).rejects.toThrow(/approver from the list|part of this report/);
+    // An approver may file a report; they are simply left out of deciding it.
+    const paula = await as("approver@demo.com");
+    const own = await paula.submitReport(report(), []);
+    expect((await paula.getCase(own.id)).permissions.decideReport).toBe(false);
   });
   it("rate limits after 3 reports in an hour", async () => {
     const ethan = await as("ethan@demo.com");
@@ -561,14 +569,17 @@ describe("conflict of interest", () => {
     const hannah = await as("hr@demo.com");
     await expect(hannah.getCase(id)).rejects.toThrow(/do not have access/);
   });
-  it("only the chosen approver can decide, and only once", async () => {
+  it("any eligible approver can decide; the first decision counts (H-021)", async () => {
     const dante = await as("approver2@demo.com");
-    // H-020: approvers only reach the cases they were chosen for, so Dante cannot even open c2.
-    await expect(dante.decideReport("c2", true, "")).rejects.toThrow(/do not have access/);
     const paula = await as("approver@demo.com");
     await expect(paula.decideReport("c2", false, "no")).rejects.toThrow(/reason/);
-    await paula.decideReport("c2", true, "");
-    await expect(paula.decideReport("c2", true, "")).rejects.toThrow(/already approved/);
+    await dante.decideReport("c2", true, "");
+    await expect(paula.decideReport("c2", true, "")).rejects.toThrow(
+      /already decided by Dante Villanueva/,
+    );
+    const seen = await paula.getCase("c2");
+    expect(seen.approver?.name).toBe("Dante Villanueva");
+    expect(seen.permissions.decideReport).toBe(false);
   });
 });
 
@@ -1077,5 +1088,84 @@ describe("case invitations", () => {
     await expect(mia.acceptCaseInvite(result.invite!.token)).rejects.toThrow(
       "This invitation is no longer active.",
     );
+  });
+});
+
+describe("Auto-send reports to all approvers (H-021)", () => {
+  const newReports = async (email: string) =>
+    (await (await as(email)).listNotifications()).filter((n) => n.title === "New report to review");
+
+  it("notifies every eligible approver and no one who is part of the report", async () => {
+    await (await as("hr@demo.com")).setApproverPrivilege("u_mia", true);
+    const ethan = await as("ethan@demo.com");
+    const filed = await ethan.submitReport(
+      report({ people: [{ employeeId: "u_mia", name: "Mia", role: "witness", roleOther: "" }] }),
+      [],
+    );
+    for (const email of ["approver@demo.com", "approver2@demo.com"])
+      expect((await newReports(email)).some((n) => n.caseId === filed.id)).toBe(true);
+    expect((await newReports("mia@demo.com")).some((n) => n.caseId === filed.id)).toBe(false);
+    await expect((await as("mia@demo.com")).getCase(filed.id)).rejects.toThrow(
+      /do not have access/,
+    );
+  });
+
+  it("still files the report when no approver is eligible and alerts HR", async () => {
+    const hr = await as("hr@demo.com");
+    await hr.setApproverPrivilege("u_paula", false);
+    await hr.setApproverPrivilege("u_dante", false);
+    const filed = await (await as("ethan@demo.com")).submitReport(report(), []);
+    const view = await hr.getCase(filed.id);
+    expect(view.status).toBe("pending_approval");
+    expect(view.noApproverAvailable).toBe(true);
+    const alerts = (await hr.listNotifications()).filter((n) => n.caseId === filed.id);
+    expect(alerts.some((n) => /no available approver/.test(n.body))).toBe(true);
+    // Approvers added later can decide it.
+    await hr.setApproverPrivilege("u_dante", true);
+    expect((await hr.getCase(filed.id)).noApproverAvailable).toBe(false);
+    await (await as("approver2@demo.com")).decideReport(filed.id, true, "");
+    expect((await hr.getCase(filed.id)).approver?.name).toBe("Dante Villanueva");
+  });
+
+  it("routes NTE approvals the same way, leaves out case-chat participants and signs with the decider", async () => {
+    const paula = await as("approver@demo.com");
+    const dante = await as("approver2@demo.com");
+    const hr = await as("hr@demo.com");
+    await paula.decideReport("c2", true, "");
+    await hr.addParticipant("c2", "u_paula");
+    await hr.saveDocument(
+      "c2",
+      "nte",
+      {
+        to: "Ethan Cruz",
+        subject: "NTE",
+        allegations: "Shouting.",
+        policy: "Section 1.1",
+        instructions: "Reply.",
+      },
+      { submit: true },
+    );
+    const nte = (await dante.getCase("c2")).documents.find((d) => d.status === "pending_approval")!;
+    expect((await paula.getCase("c2")).permissions.decideDocument).toBe(false);
+    await expect(paula.decideDocument(nte.id, true, "", false)).rejects.toThrow(
+      /not part of this case/,
+    );
+    await dante.decideDocument(nte.id, true, "", false);
+    const approved = (await hr.getCase("c2")).documents.find((d) => d.id === nte.id)!;
+    expect(approved.approval?.byName).toBe("Dante Villanueva");
+    await expect(dante.decideDocument(nte.id, true, "", false)).rejects.toThrow(
+      /already decided by Dante Villanueva/,
+    );
+  });
+
+  it("opens reports that were waiting for a chosen approver in saved data", async () => {
+    await (await as("hr@demo.com")).getCase("c2"); // seeds the store
+    const db = JSON.parse(store.get("hear.db.v1")!);
+    db.cases.find((c: { id: string }) => c.id === "c2").approverId = "u_paula";
+    store.set("hear.db.v1", JSON.stringify(db));
+    const dante = await as("approver2@demo.com");
+    const view = await dante.getCase("c2");
+    expect(view.approver).toBeNull();
+    expect(view.permissions.decideReport).toBe(true);
   });
 });

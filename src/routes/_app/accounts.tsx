@@ -373,7 +373,7 @@ function EditDialog({
               </p>
               <p className="text-xs text-muted-foreground">
                 {p.isApprover
-                  ? "Can be chosen to approve reports and notices."
+                  ? "Receives reports and notices to approve."
                   : "Lets reporters choose this person to approve their report."}
               </p>
             </div>
@@ -663,7 +663,7 @@ function InviteDialog({
                 <span>
                   Give approver privilege
                   <small className="block text-muted-foreground">
-                    They get the next approver number and reporters can choose them.
+                    They get the next approver number and receive reports and notices to approve.
                   </small>
                 </span>
               </label>

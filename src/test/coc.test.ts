@@ -30,7 +30,6 @@ const report = (over: Partial<ReportInput> = {}): ReportInput => ({
   locationId: "loc1",
   departmentId: "dep3",
   description: "x".repeat(60),
-  approverId: "u_paula",
   termsAccepted: true,
   ...over,
 });

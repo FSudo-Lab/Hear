@@ -80,8 +80,8 @@ export function ChatColumn({ c }: { c: CaseView }) {
             ? "Only you and HR can read this."
             : "Only HR and the reporter can read this."
           : c.reporterNameVisibility === "shown"
-            ? "Visible to HR, the approver and people HR added. Reporter names are visible to case viewers."
-            : "Visible to HR, the approver and people HR added. The reporter's name stays hidden from the reported employee."}
+            ? "Visible to HR, the approvers and people HR added. Reporter names are visible to case viewers."
+            : "Visible to HR, the approvers and people HR added. The reporter's name stays hidden from the reported employee."}
       </p>
       <Thread
         key={ch}
@@ -219,7 +219,7 @@ function Participants({ c }: { c: CaseView }) {
         !inChat.has(x.id) &&
         !pendingIds.has(x.id) &&
         x.role !== "admin" &&
-        x.id !== c.approver.id &&
+        x.id !== c.approver?.id &&
         x.id !== c.assignedHr?.id,
     )
     .map((x) => ({

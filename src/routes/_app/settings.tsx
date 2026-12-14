@@ -72,8 +72,9 @@ function ApproverPrivileges() {
   return (
     <Panel title="Approvers">
       <p className="text-sm text-muted-foreground">
-        Approver is a privilege on an Employee or HR account. People with it can be chosen to
-        approve reports and notices. System Admin accounts cannot be approvers.
+        Approver is a privilege on an Employee or HR account. Every report and notice goes to
+        everyone with it, except people who are part of that case. System Admin accounts cannot be
+        approvers.
       </p>
       <Field label="Find an employee or HR user" htmlFor="approver-search">
         <input
