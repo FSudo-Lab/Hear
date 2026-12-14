@@ -1,7 +1,9 @@
 # Hear on Supabase (H-019)
 
-Hear runs on the built-in demo backend until `.env` has both Supabase values.
-With them set, sign-in and accounts use Supabase; features not moved yet show
+Hear uses the team's shared Supabase project by default: its URL and browser
+(publishable) key are in `src/lib/supabase/project.ts` (H-019.1). Set
+`VITE_HEAR_BACKEND=demo` in `.env` to run on the built-in demo backend instead.
+Unit tests always use the demo backend. Features not moved yet show
 "This part of Hear is not connected to Supabase yet."
 
 | On Supabase now (H-019) | Still on the demo backend |
@@ -32,10 +34,11 @@ are read-only and are written through functions added in each feature's ticket.
 3. **Email confirmation.** With **Confirm email** on (the default), a new user
    must open the confirmation email before signing in; the sign-up page says
    so. Turn it off for faster testing in a dev project only.
-4. **Keys.** Copy `.env.example` to `.env` and fill in `VITE_SUPABASE_URL` and
-   `VITE_SUPABASE_ANON_KEY` from **Project Settings → API**. Restart
-   `npm run dev`. `.env` is git-ignored: never commit it, and never put the
-   `service_role` key in it.
+4. **Keys.** Nothing to do for the shared project. To use another project,
+   copy `.env.example` to `.env` and fill in `VITE_SUPABASE_URL` and
+   `VITE_SUPABASE_ANON_KEY` (the publishable key) from **Project Settings →
+   API**, then restart `npm run dev`. `.env` is git-ignored. Never put the
+   `service_role` (secret) key in `.env`, `project.ts` or anywhere in the app.
 5. **First System Admin.** Sign up once in the app, then run in the SQL Editor:
 
    ```sql
