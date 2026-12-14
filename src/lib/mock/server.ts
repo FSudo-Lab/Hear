@@ -19,7 +19,6 @@ import type {
   CaseDocument,
   CasePerson,
   Category,
-  Department,
   CaseFilters,
   CasePermissions,
   CaseStatus,
@@ -92,7 +91,6 @@ import { cocPublishProblem } from "../coc";
 import { getBlob, putBlob } from "./blobs";
 import { assistReply } from "./assist";
 import { normalizeEvidenceUrl } from "../evidence";
-import { deptLabel, isDeptUsable } from "../departments";
 
 export interface KV {
   get(k: string): string | null;
@@ -300,13 +298,6 @@ export function createLocalApi(
     c.departmentId === "other"
       ? c.departmentOther || "Other"
       : (depName(db, c.departmentId) ?? "Unknown");
-  /** "Location · Department", so same-named departments at different sites stay apart. */
-  const caseDeptLabel = (db: DB, c: CaseRec) => {
-    const d = db.ref.departments.find((x) => x.id === c.departmentId);
-    if (d) return deptLabel(db.ref, d);
-    const loc = db.ref.locations.find((l) => l.id === c.locationId)?.name;
-    return loc ? `${loc} · ${caseDept(db, c)}` : caseDept(db, c);
-  };
   const noticeIssued = (c: CaseRec) => STATUS_STAGE[c.status] >= 4 && c.status !== "rejected";
   const companyReporterVisibility = (db: DB): ReporterNameVisibility =>
     db.settings?.reporterNameVisibility ?? "hidden";
@@ -1099,10 +1090,7 @@ export function createLocalApi(
         includeInactive ? xs : xs.filter((x) => x.active);
       return {
         categories: f(db.ref.categories),
-        // A turned-off location hides its departments too.
-        departments: includeInactive
-          ? db.ref.departments
-          : db.ref.departments.filter((d) => isDeptUsable(db.ref, d)),
+        departments: f(db.ref.departments),
         locations: f(db.ref.locations),
         sources: f(db.ref.sources),
         positions: f(db.ref.positions),
@@ -1120,47 +1108,27 @@ export function createLocalApi(
       need(place || name.length >= 2, "Enter a name.");
       const existing = item.id ? list.find((y) => y.id === item.id) : undefined;
       if (item.id && !existing) throw new HearError("Item not found.");
-      // Department names only need to be unique within their own location.
-      const locationId =
-        kind === "departments"
-          ? ((existing as Department | undefined)?.locationId ?? item.locationId ?? "")
-          : "";
-      const loc = db.ref.locations.find((l) => l.id === locationId);
-      if (kind === "departments") need(loc, "Choose the location this department belongs to.");
-      const peers =
-        kind === "departments"
-          ? db.ref.departments.filter((d) => d.locationId === locationId)
-          : list;
-      const same = peers.find(
+      const same = list.find(
         (x) => x.name.toLowerCase() === name.toLowerCase() && x.id !== item.id,
       );
-      const where = kind === "departments" ? ` at ${loc!.name}` : "";
-      // Adding the name of a turned-off item turns it back on instead of duplicating it.
-      if (same && place && !item.id && !same.active) {
-        same.active = true;
-        audit(db, u.id, `Reactivated ${kindLabel(kind)} "${same.name}"${where}`);
-        commit(db);
-        return;
-      }
       need(
         !same,
         same?.active === false
-          ? `"${same.name}"${where} already exists but is turned off. Turn it back on instead.`
-          : `"${name}" already exists${where}.`,
+          ? `"${same.name}" already exists but is turned off. Turn it back on instead.`
+          : `"${name}" already exists.`,
       );
       if (existing) {
         const old = existing.name;
         existing.name = name;
         if ("subcategories" in existing && item.subcategories)
           (existing as Category).subcategories = clean(item.subcategories);
-        audit(db, u.id, `Renamed ${kindLabel(kind)} "${old}" to "${name}"${where}`);
+        audit(db, u.id, `Renamed ${kindLabel(kind)} "${old}" to "${name}"`);
       } else {
         const it = { id: uid(kind.slice(0, 3)), name, active: true };
         if (kind === "categories")
           db.ref.categories.push({ ...it, subcategories: clean(item.subcategories ?? []) });
-        else if (kind === "departments") db.ref.departments.push({ ...it, locationId });
         else db.ref[kind].push(it);
-        audit(db, u.id, `Added ${kindLabel(kind)} "${name}"${where}`);
+        audit(db, u.id, `Added ${kindLabel(kind)} "${name}"`);
       }
       commit(db);
     },
@@ -1172,12 +1140,7 @@ export function createLocalApi(
       const x = (db.ref[kind] as RefItem[]).find((y) => y.id === id);
       if (!x) throw new HearError("Item not found.");
       x.active = active; // deactivate, never delete: old cases keep their labels
-      const d = kind === "departments" ? (x as Department) : null;
-      audit(
-        db,
-        u.id,
-        `${active ? "Reactivated" : "Deactivated"} ${kindLabel(kind)} "${d ? deptLabel(db.ref, d) : x.name}"`,
-      );
+      audit(db, u.id, `${active ? "Reactivated" : "Deactivated"} ${kindLabel(kind)} "${x.name}"`);
       commit(db);
     },
 
@@ -1297,11 +1260,7 @@ export function createLocalApi(
         need((input.departmentOther ?? "").trim().length >= 2, "Enter the department name.");
       else {
         const dep = db.ref.departments.find((s) => s.id === input.departmentId);
-        need(dep && isDeptUsable(db.ref, dep), "Choose a department.");
-        need(
-          input.locationId === "unknown" || dep!.locationId === input.locationId,
-          "Choose a department at the location you picked.",
-        );
+        need(dep?.active, "Choose a department.");
       }
       const today = new Date(now()).toISOString().slice(0, 10);
       need(/^\d{4}-\d{2}-\d{2}$/.test(input.incidentDateFrom), "Enter the incident date.");
@@ -2262,7 +2221,7 @@ export function createLocalApi(
         total: cs.length,
         byStatus: count((c) => STATUS_LABEL[c.status]),
         byCategory: count((c) => caseCategory(db, c)),
-        byDepartment: count((c) => caseDeptLabel(db, c)),
+        byDepartment: count((c) => caseDept(db, c)),
         byMonth: [...months].map(([k, value]) => ({
           label: new Date(k + "-01T00:00:00").toLocaleDateString("en-PH", { month: "short" }),
           value,

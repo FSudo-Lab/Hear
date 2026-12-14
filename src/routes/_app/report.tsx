@@ -34,7 +34,6 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { errorText, getApi, useHear, useSession } from "@/lib/hear";
 import { normalizeEvidenceUrl } from "@/lib/evidence";
-import { groupDepartments } from "@/lib/departments";
 import {
   DESCRIPTION_MAX,
   DESCRIPTION_MIN,
@@ -293,28 +292,10 @@ function ReportPage() {
     })),
   ];
   const policyValid = !!coc.data?.sections.some((s) => s.id === f.policySectionId);
-  // Departments follow the location: only that site's departments, or every site's
-  // (grouped) when the reporter cannot remember where it happened. "Other" is always last.
-  const unknownLocation = f.locationId === "unknown";
-  const deptOpts: ComboOption[] =
-    !ref || !f.locationId
-      ? []
-      : [
-          ...(unknownLocation
-            ? groupDepartments(ref).flatMap(({ location, departments }) =>
-                departments.map((d) => ({
-                  value: d.id,
-                  label: d.name,
-                  group: location.name,
-                  keywords: location.name,
-                })),
-              )
-            : ref.departments
-                .filter((d) => d.locationId === f.locationId)
-                .map((d) => ({ value: d.id, label: d.name }))),
-          { value: "other", label: "Other", detail: "Not in the list — type its name" },
-        ];
-  const locationHasNoDepts = !!ref && !!f.locationId && !unknownLocation && deptOpts.length === 1;
+  const deptOpts: ComboOption[] = [
+    ...(ref?.departments ?? []).map((d) => ({ value: d.id, label: d.name })),
+    { value: "other", label: "Other", detail: "Type the department name" },
+  ];
   const staleDept =
     !!ref &&
     !!f.departmentId &&
@@ -324,10 +305,7 @@ function ReportPage() {
   useEffect(() => {
     if (staleDept) setF((s) => ({ ...s, departmentId: "" }));
   }, [staleDept]);
-  const pickLocation = (v: string) => {
-    if (v !== f.locationId) setF((s) => ({ ...s, departmentId: "", departmentOther: "" }));
-    set("locationId", v);
-  };
+  const pickLocation = (v: string) => set("locationId", v);
   const descLen = f.description.trim().length;
 
   // Draft kept in this browser while the report is being written; cleared on submit.
@@ -753,21 +731,14 @@ function ReportPage() {
                 label="Department where it happened *"
                 htmlFor="dep"
                 error={errors.departmentId ?? null}
-                hint={
-                  !f.locationId
-                    ? "Choose a location first."
-                    : locationHasNoDepts
-                      ? "No departments set up for this location yet."
-                      : null
-                }
+                hint={ref?.departments.length === 0 ? "No departments set up yet." : null}
               >
                 <Combobox
                   id="dep"
                   invalid={!!errors.departmentId}
                   value={f.departmentId}
-                  disabled={!f.locationId}
                   onChange={(v) => set("departmentId", v)}
-                  placeholder={f.locationId ? "Choose a department" : "Choose a location first"}
+                  placeholder="Choose a department"
                   searchPlaceholder="Search departments…"
                   options={deptOpts}
                 />
