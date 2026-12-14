@@ -35,9 +35,11 @@ const baseCase: CaseView = {
     id: "u_app",
     userCode: "APR-001",
     name: "Paula Lim",
-    role: "approver",
+    role: "employee",
     department: null,
     position: "Approver 1",
+    isApprover: true,
+    approverNumber: 1,
   },
   assignedHr: {
     id: "u_hr",
@@ -105,9 +107,7 @@ describe("Document format, paper size, and NOD effectivity", () => {
     );
 
     expect(container.querySelectorAll("article")).toHaveLength(1);
-    expect(
-      container.querySelector('[data-placeholder="Click to add recipient"]'),
-    ).not.toBeNull();
+    expect(container.querySelector('[data-placeholder="Click to add recipient"]')).not.toBeNull();
     expect(container.querySelector("[aria-invalid='true']")).toBeInTheDocument();
 
     const editableTo = container.querySelector('[data-placeholder="Click to add recipient"]');

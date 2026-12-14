@@ -9,7 +9,7 @@ With them set, sign-in and accounts use Supabase; features not moved yet show
 | Sign in, sign up from an invitation, sign out, sessions | Cases, reports and public tracking |
 | Forgot / reset password (real email), change password | NTE / NOD documents, approvals |
 | Own profile, notification preferences, eSignature | Evidence, chat, participants |
-| Invitations (create, list, invite links) | People directory, approver tags, account list and edits |
+| Invitations (create, list, invite links, "Give approver privilege") | People directory, Approver privilege switch, account list and edits |
 | Company settings (read), notifications (read, mark read) | Reference data, dashboards, statistics, CSV, Code of Conduct, assistant |
 | Terms and Conditions (read, accept, publish new versions) | |
 
@@ -22,7 +22,8 @@ are read-only and are written through functions added in each feature's ticket.
 1. **Create the database.** In the Supabase dashboard, open **SQL Editor** and
    run the files in `migrations/` once each, in name order:
    `20261214000000_h019_foundation_and_auth.sql`, then
-   `20261214010000_h019_terms.sql`. With the Supabase CLI linked to the
+   `20261214010000_h019_terms.sql`, then
+   `20261215000000_h020_approver_privilege.sql`. With the Supabase CLI linked to the
    project, `supabase db push` does the same.
 2. **Auth URLs.** In **Authentication → URL Configuration**, set **Site URL** to
    the app's address (for example `http://localhost:8080` in development) and
@@ -41,11 +42,16 @@ are read-only and are written through functions added in each feature's ticket.
    ```
 
    From then on, roles come only from invitations: the System Admin invites
-   HR and employees; HR invites employees and approvers.
+   HR and employees; HR invites employees. Approver is not an account type:
+   HR switches the Approver privilege on Employee and HR accounts. On a
+   project that already ran the H-019 files, running the H-020 file turns
+   every approver account into an Employee with the privilege, keeping its
+   APR- code, approver number, cases and history.
 
    **Development projects only:** instead of steps 5 and the invitations, run
    `seed/demo_accounts.sql` in the SQL Editor. It creates the 8 demo-mode
-   accounts (System Admin, 2 HR, 3 employees, Approvers 1 and 2), already
+   accounts (System Admin, 2 HR, 3 employees, and 2 employees with the Approver
+   privilege as Approvers 1 and 2), already
    confirmed, all with the public password `hear1234`. Never run it on
    production. Remove them with
    `delete from auth.users where email like '%@demo.com';`.

@@ -29,6 +29,7 @@ export interface UserRec {
   departmentId: string | null;
   position: string;
   approverNumber: number | null;
+  /** The Approver privilege. Older saved data may lack it; migrateApproverRole fills it in. */
   approverTagged?: boolean;
   active: boolean;
   createdAt: string;
@@ -169,6 +170,8 @@ export interface InviteRec {
   email: string;
   name: string;
   role: Role;
+  /** The account starts with the Approver privilege. */
+  giveApprover?: boolean;
   departmentId: string | null;
   token: string;
   invitedById: string;
@@ -341,6 +344,42 @@ export function migrateDepartments(db: DB): boolean {
   return true;
 }
 
+/**
+ * H-020: Approver is a privilege, not an account type. Saved demo data from before that keeps
+ * working: approver accounts become Employee accounts with the privilege on (same user code,
+ * number, cases and history), the H-012.2 tag becomes the privilege, and pending approver
+ * invitations become Employee invitations that give the privilege. Returns true when anything changed.
+ */
+export function migrateApproverRole(db: DB): boolean {
+  let changed = false;
+  for (const u of db.users) {
+    const legacyRole = (u.role as string) === "approver";
+    const on = legacyRole || (u.approverTagged ?? u.approverNumber != null);
+    if (legacyRole) {
+      u.role = "employee";
+      changed = true;
+    }
+    if (u.role === "admin" && on) {
+      u.approverTagged = false; // System Admin accounts cannot be approvers.
+      changed = true;
+    } else if (u.approverTagged !== on && u.role !== "admin") {
+      u.approverTagged = on;
+      changed = true;
+    } else if (u.approverTagged === undefined) {
+      u.approverTagged = false;
+      changed = true;
+    }
+  }
+  for (const i of db.invitations) {
+    if ((i.role as string) === "approver") {
+      i.role = "employee";
+      i.giveApprover = true;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 export async function sha256(text: string): Promise<string> {
   const data = new TextEncoder().encode(text);
   const buf = await crypto.subtle.digest("SHA-256", data);
@@ -380,6 +419,7 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
     departmentId: dep,
     position,
     approverNumber,
+    approverTagged: approverNumber != null,
     active: true,
     createdAt: daysAgo(60),
     passwordHash: await hashPassword(email, DEMO_PASSWORD),
@@ -409,7 +449,7 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
       "APR-0001",
       "Paula Lim",
       "approver@demo.com",
-      "approver",
+      "employee",
       "dep6",
       "Manager",
       1,
@@ -421,7 +461,7 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
       "APR-0002",
       "Dante Villanueva",
       "approver2@demo.com",
-      "approver",
+      "employee",
       "dep7",
       "Compliance Officer",
       2,

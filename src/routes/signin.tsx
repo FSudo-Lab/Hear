@@ -25,8 +25,8 @@ const DEMO_ACCOUNTS = [
   { email: "ethan@demo.com", name: "Ethan Cruz", role: "Employee" },
   { email: "mia@demo.com", name: "Mia Santos", role: "Employee" },
   { email: "leo@demo.com", name: "Leo Garcia", role: "Employee" },
-  { email: "approver@demo.com", name: "Paula Lim", role: "Approver 1" },
-  { email: "approver2@demo.com", name: "Dante Villanueva", role: "Approver 2" },
+  { email: "approver@demo.com", name: "Paula Lim", role: "Employee · Approver 1" },
+  { email: "approver2@demo.com", name: "Dante Villanueva", role: "Employee · Approver 2" },
 ];
 
 function SignIn() {

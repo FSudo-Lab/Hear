@@ -5,13 +5,13 @@
  * so screens never talk to storage directly.
  */
 
-export type Role = "admin" | "hr" | "employee" | "approver";
+/** Account types. Approver is not one of them: it is a privilege on an Employee or HR account (H-020). */
+export type Role = "admin" | "hr" | "employee";
 
 export const ROLE_LABEL: Record<Role, string> = {
   admin: "System Admin",
   hr: "HR",
   employee: "Employee",
-  approver: "Approver",
 };
 
 export interface Profile {
@@ -23,7 +23,9 @@ export interface Profile {
   role: Role;
   departmentId: string | null;
   position: string;
-  /** Auto-assigned, only for approvers (1, 2, 3…). */
+  /** Holds the Approver privilege. Only Employee and HR accounts can; HR switches it. */
+  isApprover: boolean;
+  /** Assigned the first time someone gets the privilege (1, 2, 3…) and kept if it is turned off. */
   approverNumber: number | null;
   active: boolean;
   createdAt: string;
@@ -49,6 +51,7 @@ export interface PersonRef {
   role: Role;
   department: string | null;
   position: string;
+  isApprover?: boolean;
   approverNumber?: number | null;
 }
 
@@ -372,6 +375,8 @@ export interface CaseFilters {
 export interface AccountQuery {
   q?: string;
   role?: Role | "all";
+  /** Only people with the Approver privilege. */
+  approversOnly?: boolean;
   status?: "active" | "inactive" | "all";
   sort?: "name" | "newest" | "role";
   page?: number;
@@ -383,6 +388,8 @@ export interface Invitation {
   email: string;
   name: string;
   role: Role;
+  /** The new account starts with the Approver privilege. */
+  giveApprover: boolean;
   token: string;
   invitedByLabel: string;
   createdAt: string;
@@ -404,6 +411,8 @@ export interface ActivityLogEntry {
   action: string;
   actorLabel: string;
   actorRole: Role | "system";
+  /** The actor holds the Approver privilege (for the "Approvers" filter). */
+  actorIsApprover?: boolean;
   isMine: boolean;
   caseId: string | null;
   caseCode: string | null;
@@ -502,8 +511,12 @@ export interface HearApi {
 
   // people & accounts
   listPeople(): Promise<PersonRef[]>;
-  listApproverTags(): Promise<{ person: PersonRef; tagged: boolean }[]>;
-  setApproverTag(id: string, tagged: boolean): Promise<void>;
+  /** HR only. Every active Employee and HR account and whether it has the Approver privilege. */
+  listApproverPrivileges(): Promise<{ person: PersonRef; isApprover: boolean }[]>;
+  /** HR only. Reports and notices waiting for this person's approval (shown before turning the privilege off). */
+  countPendingApprovals(id: string): Promise<number>;
+  /** HR only. Turns the Approver privilege on or off for an Employee or HR account. */
+  setApproverPrivilege(id: string, on: boolean): Promise<void>;
   listApprovers(): Promise<PersonRef[]>;
   listAccounts(q: AccountQuery): Promise<{ rows: Profile[]; total: number }>;
   inviteUser(input: {
@@ -511,14 +524,10 @@ export interface HearApi {
     email: string;
     role: Role;
     departmentId: string | null;
+    /** HR only, for Employee or HR invitations. */
+    giveApprover?: boolean;
   }): Promise<Invitation>;
   listInvitations(): Promise<Invitation[]>;
-  createApprover(input: {
-    name: string;
-    email: string;
-    departmentId: string | null;
-    position: string;
-  }): Promise<{ profile: Profile; tempPassword: string }>;
   updateAccount(
     id: string,
     patch: Partial<Pick<Profile, "name" | "position" | "departmentId" | "active">>,

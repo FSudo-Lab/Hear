@@ -268,3 +268,140 @@ describe("Supabase backend (H-019)", () => {
     expect(isValidSignatureDataUrl(`data:image/png;base64,${"A".repeat(3_000_000)}`)).toBe(false);
   });
 });
+
+/** Records every query-builder call; awaiting the chain resolves to `result`. */
+function recordingSupabase(result: { data?: unknown; count?: number; error?: unknown }, me = "hr") {
+  const log: { table: string; calls: [string, unknown[]][] }[] = [];
+  const rpcs: [string, unknown][] = [];
+  const meRow = { ...profile({ id: "u1", role: me }) };
+  const sb = {
+    auth: { getSession: async () => ({ data: { session: { user: { id: "u1" } } } }) },
+    from(table: string) {
+      const entry = { table, calls: [] as [string, unknown[]][] };
+      log.push(entry);
+      let single = false;
+      const q: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "neq", "or", "order", "range", "limit", "update"])
+        q[m] = (...args: unknown[]) => {
+          entry.calls.push([m, args]);
+          return q;
+        };
+      q["maybeSingle"] = async () => {
+        single = true;
+        return { data: meRow, error: null };
+      };
+      q["then"] = (resolve: (v: unknown) => void) =>
+        resolve(single ? { data: meRow, error: null } : { error: null, ...result });
+      return q;
+    },
+    rpc: async (fn: string, args: unknown) => {
+      rpcs.push([fn, args]);
+      return { error: null, ...result };
+    },
+  };
+  return { sb: sb as unknown as SupabaseClient, log, rpcs };
+}
+
+describe("Supabase backend (H-020 Approver privilege)", () => {
+  it("shows the privilege on the profile, never for the System Admin", async () => {
+    const { sb } = fakeSupabase({
+      profiles: { u1: profile({ approver_tagged: true, approver_number: 2 }) },
+    });
+    const s = await createSupabaseApi(sb).signIn("mia@acme.test", "longpassword");
+    expect(s.user.isApprover).toBe(true);
+    expect(s.user.approverNumber).toBe(2);
+    const admin = fakeSupabase({
+      profiles: { u1: profile({ role: "admin", approver_tagged: true }) },
+    });
+    const a = await createSupabaseApi(admin.sb).signIn("a@acme.test", "longpassword");
+    expect(a.user.isApprover).toBe(false);
+  });
+
+  it("switches the privilege through the database function and passes its rules through", async () => {
+    const { sb, calls } = fakeSupabase({});
+    await createSupabaseApi(sb).setApproverPrivilege("u9", true);
+    expect(calls.rpc).toContainEqual(["set_approver_privilege", { p_user: "u9", p_on: true }]);
+    const refused = fakeSupabase({
+      rpcError: { message: "System Admin accounts cannot be approvers." },
+    });
+    await expect(createSupabaseApi(refused.sb).setApproverPrivilege("u0", true)).rejects.toThrow(
+      "System Admin accounts cannot be approvers.",
+    );
+  });
+
+  it("sends the Give approver privilege choice with the invitation", async () => {
+    const { sb, rpcs } = recordingSupabase({
+      data: { id: "i1", email: "n@acme.test", name: "N", role: "employee", give_approver: true },
+    });
+    const inv = await createSupabaseApi(sb).inviteUser({
+      name: "N",
+      email: "n@acme.test",
+      role: "employee",
+      departmentId: null,
+      giveApprover: true,
+    });
+    expect(rpcs[0]).toEqual([
+      "invite_user",
+      {
+        p_name: "N",
+        p_email: "n@acme.test",
+        p_role: "employee",
+        p_department_id: null,
+        p_give_approver: true,
+      },
+    ]);
+    expect(inv.giveApprover).toBe(true);
+  });
+
+  it("filters approvers only, pages, and keeps search text from changing the filter", async () => {
+    const { sb, log } = recordingSupabase({
+      data: [profile({ approver_tagged: true, approver_number: 1 })],
+      count: 9,
+    });
+    const res = await createSupabaseApi(sb).listAccounts({
+      q: "pau),role.eq.admin",
+      approversOnly: true,
+      page: 2,
+      pageSize: 8,
+    });
+    const calls = log.find(
+      (l) => l.table === "profiles" && l.calls.some(([m]) => m === "range"),
+    )!.calls;
+    expect(calls).toContainEqual(["eq", ["approver_tagged", true]]);
+    expect(calls).toContainEqual(["neq", ["role", "admin"]]);
+    expect(calls).toContainEqual(["range", [8, 15]]);
+    const or = calls.find(([m]) => m === "or")![1][0] as string;
+    expect(or).not.toMatch(/[()]/);
+    expect(or.split(",")).toHaveLength(3);
+    expect(res.total).toBe(9);
+    expect(res.rows[0]!.isApprover).toBe(true);
+  });
+
+  it("lets only HR and the System Admin list accounts", async () => {
+    const { sb } = recordingSupabase({ data: [] }, "employee");
+    await expect(createSupabaseApi(sb).listAccounts({})).rejects.toThrow(
+      /Only System Admin and HR/,
+    );
+  });
+
+  it("lists approvers as person cards in number order from the database", async () => {
+    const { sb, rpcs } = recordingSupabase({
+      data: [{ ...profile({ id: "a1", name: "Paula", approver_number: 1 }), department: "Legal" }],
+    });
+    const list = await createSupabaseApi(sb).listApprovers();
+    expect(rpcs[0]![0]).toBe("list_approvers");
+    expect(list[0]).toMatchObject({
+      id: "a1",
+      name: "Paula",
+      department: "Legal",
+      isApprover: true,
+      approverNumber: 1,
+    });
+  });
+
+  it("counts waiting approvals before removal", async () => {
+    const { sb, rpcs } = recordingSupabase({ data: 2 });
+    expect(await createSupabaseApi(sb).countPendingApprovals("u2")).toBe(2);
+    expect(rpcs[0]).toEqual(["count_pending_approvals", { p_user: "u2" }]);
+  });
+});

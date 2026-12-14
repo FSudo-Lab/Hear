@@ -4,7 +4,9 @@
  * Implements the HearApi contract on Supabase Auth and the tables in
  * supabase/migrations. This ticket covers sign-in, sign-up from invitations,
  * password reset and change, the signed-in user's profile and eSignature,
- * invitations, company settings, notifications and the Terms and Conditions. The other methods say
+ * invitations, company settings, notifications and the Terms and Conditions. H-020 adds the
+ * account list and edits, the Approver privilege, the approver picker, reference lists (read
+ * only) and the System Admin's audit log. The other methods say
  * clearly that the feature is not on Supabase yet; each moves over in its own
  * ticket. Access rules live in the database (RLS), not here: this file only
  * shapes requests and turns errors into sentences people can act on.
@@ -12,11 +14,14 @@
 import type { AuthError, PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import type {
   AppNotification,
+  AuditEntry,
   CompanySettings,
   HearApi,
   Invitation,
   NotificationPrefs,
+  PersonRef,
   Profile,
+  ReferenceData,
   Role,
   Session,
   TermsSection,
@@ -55,6 +60,7 @@ interface ProfileRow {
   department_id: string | null;
   position: string;
   approver_number: number | null;
+  approver_tagged: boolean;
   active: boolean;
   created_at: string;
   notification_prefs: NotificationPrefs;
@@ -81,6 +87,7 @@ interface InvitationRow {
   email: string;
   name: string;
   role: Role;
+  give_approver?: boolean;
   token: string;
   created_at: string;
   accepted_at: string | null;
@@ -94,6 +101,8 @@ export const toProfile = (p: ProfileRow, hasSignature: boolean): Profile => ({
   role: p.role,
   departmentId: p.department_id,
   position: p.position,
+  // The Approver privilege (H-020); System Admin accounts never hold it.
+  isApprover: p.role !== "admin" && !!p.approver_tagged,
   approverNumber: p.approver_number,
   active: p.active,
   createdAt: p.created_at,
@@ -110,6 +119,7 @@ const toInvitation = (i: InvitationRow, invitedByLabel: string): Invitation => (
   email: i.email,
   name: i.name,
   role: i.role,
+  giveApprover: !!i.give_approver,
   token: i.token,
   invitedByLabel,
   createdAt: i.created_at,
@@ -145,17 +155,9 @@ export function friendly(
 /** The methods each later ticket moves to Supabase; until then they say so. */
 const LATER = [
   "listPeople",
-  "listApproverTags",
-  "setApproverTag",
-  "listApprovers",
-  "listAccounts",
-  "createApprover",
-  "updateAccount",
   "updateCompanySettings",
-  "getReferenceData",
   "saveRefItem",
   "setRefActive",
-  "listAudit",
   "submitReport",
   "listCases",
   "getCase",
@@ -190,6 +192,32 @@ type Later = (typeof LATER)[number];
 
 export const NOT_YET =
   "This part of Hear is not connected to Supabase yet. It still runs on the demo backend.";
+
+interface RefRow {
+  id: string;
+  name: string;
+  active: boolean;
+}
+
+/** A profile as a person card; `department` is the joined department name. */
+const toRef = (
+  p: Pick<ProfileRow, "id" | "user_code" | "name" | "role" | "position" | "approver_number"> & {
+    approver_tagged?: boolean;
+  },
+  department: string | null,
+): PersonRef => ({
+  id: p.id,
+  userCode: p.user_code,
+  name: p.name,
+  role: p.role,
+  department,
+  position: p.position,
+  isApprover: p.role !== "admin" && !!p.approver_tagged,
+  approverNumber: p.approver_number,
+});
+
+/** Keeps search text from changing the meaning of a PostgREST filter. */
+const searchTerm = (q: string | undefined) => (q ?? "").replace(/[%*"\\(),]/g, " ").trim();
 
 export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()): HearApi {
   async function userId(): Promise<string> {
@@ -230,6 +258,10 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
   async function activity(action: string) {
     // Personal activity is a record, not part of the action: never fail the action over it.
     await sb.rpc("record_activity", { p_action: action });
+  }
+
+  async function myRole(): Promise<Role | null> {
+    return (await profileRow(await userId()))?.role ?? null;
   }
 
   async function myName(): Promise<string> {
@@ -395,12 +427,13 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
       await activity(dataUrl ? "Updated eSignature" : "Removed eSignature");
     },
 
-    async inviteUser({ name, email, role, departmentId }) {
+    async inviteUser({ name, email, role, departmentId, giveApprover = false }) {
       const { data, error } = await sb.rpc("invite_user", {
         p_name: name,
         p_email: email,
         p_role: role,
         p_department_id: departmentId,
+        p_give_approver: giveApprover,
       });
       if (error) friendly(error, "The invitation could not be created. Try again.");
       return toInvitation(data as InvitationRow, await myName());
@@ -415,6 +448,141 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
       return ((data ?? []) as (InvitationRow & { inviter: { name: string } | null })[]).map((i) =>
         toInvitation(i, i.inviter?.name ?? "—"),
       );
+    },
+
+    async listAccounts(q) {
+      const role = await myRole();
+      need(role === "admin" || role === "hr", "Only System Admin and HR can view accounts.");
+      const size = q.pageSize ?? 8;
+      const page = Math.max(1, q.page ?? 1);
+      let query = sb.from("profiles").select("*", { count: "exact" });
+      const term = searchTerm(q.q);
+      if (term)
+        query = query.or(
+          `name.ilike."%${term}%",email.ilike."%${term}%",user_code.ilike."%${term}%"`,
+        );
+      if (q.role && q.role !== "all") query = query.eq("role", q.role);
+      if (q.approversOnly) query = query.eq("approver_tagged", true).neq("role", "admin");
+      if (q.status === "active") query = query.eq("active", true);
+      if (q.status === "inactive") query = query.eq("active", false);
+      query =
+        q.sort === "newest"
+          ? query.order("created_at", { ascending: false })
+          : q.sort === "role"
+            ? query.order("role").order("name")
+            : query.order("name");
+      const { data, count, error } = await query.range((page - 1) * size, page * size - 1);
+      if (error) friendly(error, "Accounts could not be loaded. Try again.");
+      return {
+        rows: ((data ?? []) as ProfileRow[]).map((p) => toProfile(p, false)),
+        total: count ?? 0,
+      };
+    },
+
+    async updateAccount(id, patch) {
+      const me = await userId();
+      need(!(patch.active === false && id === me), "You cannot deactivate your own account.");
+      const row: Partial<Pick<ProfileRow, "name" | "position" | "department_id" | "active">> = {};
+      if (patch.name !== undefined) {
+        need(patch.name.trim().length >= 2, "Enter a name of at least 2 characters.");
+        row.name = patch.name.trim();
+      }
+      if (patch.position !== undefined) row.position = patch.position;
+      if (patch.departmentId !== undefined) row.department_id = patch.departmentId;
+      if (patch.active !== undefined) row.active = patch.active;
+      const { data, error } = await sb.from("profiles").update(row).eq("id", id).select("*");
+      if (error) friendly(error, "The account could not be saved. Try again.");
+      const saved = (data as ProfileRow[] | null)?.[0];
+      return saved ? toProfile(saved, false) : fail("You cannot edit this account.");
+    },
+
+    async listApprovers() {
+      const { data, error } = await sb.rpc("list_approvers");
+      if (error) friendly(error, "Approvers could not be loaded. Try again.");
+      return ((data ?? []) as (ProfileRow & { department: string | null })[]).map((p) =>
+        toRef({ ...p, approver_tagged: true }, p.department),
+      );
+    },
+
+    async listApproverPrivileges() {
+      need((await myRole()) === "hr", "Only HR can change the Approver privilege.");
+      const { data, error } = await sb
+        .from("profiles")
+        .select("*, department:departments(name)")
+        .eq("active", true)
+        .neq("role", "admin")
+        .order("name");
+      if (error) friendly(error, "Approvers could not be loaded. Try again.");
+      return ((data ?? []) as (ProfileRow & { department: { name: string } | null })[]).map(
+        (p) => ({
+          person: toRef(p, p.department?.name ?? null),
+          isApprover: !!p.approver_tagged,
+        }),
+      );
+    },
+
+    async countPendingApprovals(id) {
+      const { data, error } = await sb.rpc("count_pending_approvals", { p_user: id });
+      if (error) friendly(error, "Waiting approvals could not be counted. Try again.");
+      return Number(data ?? 0);
+    },
+
+    async setApproverPrivilege(id, on) {
+      const { error } = await sb.rpc("set_approver_privilege", { p_user: id, p_on: on });
+      if (error) friendly(error, "The Approver privilege could not be changed. Try again.");
+    },
+
+    async getReferenceData(includeInactive = false): Promise<ReferenceData> {
+      const read = async <T>(table: string) => {
+        const { data, error } = await sb.from(table).select("*").order("name");
+        if (error) friendly(error, "Lists could not be loaded. Try again.");
+        return (data ?? []) as T[];
+      };
+      const [cats, deps, locs, srcs, poss] = await Promise.all([
+        read<RefRow & { subcategories: string[] }>("categories"),
+        read<RefRow & { location_id: string }>("departments"),
+        read<RefRow>("locations"),
+        read<RefRow>("sources"),
+        read<RefRow>("positions"),
+      ]);
+      const keep = <T extends { active: boolean }>(xs: T[]) =>
+        includeInactive ? xs : xs.filter((x) => x.active);
+      const plain = (x: RefRow) => ({ id: x.id, name: x.name, active: x.active });
+      // A turned-off location hides its departments too.
+      const openLocations = new Set(locs.filter((l) => l.active).map((l) => l.id));
+      return {
+        categories: keep(cats).map((c) => ({ ...plain(c), subcategories: c.subcategories })),
+        departments: deps
+          .filter((d) => includeInactive || (d.active && openLocations.has(d.location_id)))
+          .map((d) => ({ ...plain(d), locationId: d.location_id })),
+        locations: keep(locs).map(plain),
+        sources: keep(srcs).map(plain),
+        positions: keep(poss).map(plain),
+      };
+    },
+
+    async listAudit(): Promise<AuditEntry[]> {
+      need((await myRole()) === "admin", "Only the System Admin can view the audit log.");
+      const { data, error } = await sb
+        .from("audit_log")
+        .select("id, at, action, actor:profiles!audit_log_actor_id_fkey(name)")
+        .eq("personal", false)
+        .order("at", { ascending: false })
+        .limit(200);
+      if (error) friendly(error, "The audit log could not be loaded. Try again.");
+      return (
+        (data ?? []) as unknown as {
+          id: string;
+          at: string;
+          action: string;
+          actor: { name: string } | null;
+        }[]
+      ).map((a) => ({
+        id: a.id,
+        at: a.at,
+        action: a.action,
+        actorLabel: a.actor?.name ?? "System",
+      }));
     },
 
     async getTerms() {

@@ -25,10 +25,11 @@ const descriptions = {
 
 export type TourPage = keyof typeof descriptions;
 
-function describePage(page: TourPage, role: Profile["role"]) {
+function describePage(page: TourPage, user: Pick<Profile, "role" | "isApprover">) {
+  const role = user.role;
   if (page === "/dashboard" && role === "admin")
     return "Open Active users to review the accounts in your workspace.";
-  if (page === "/dashboard" && role === "approver")
+  if (page === "/dashboard" && user.isApprover)
     return "Open Reports to approve to review the reports waiting for your decision.";
   if (page === "/accounts" && role === "admin")
     return "Use Invite HR to invite an HR officer to your workspace.";
@@ -195,7 +196,7 @@ export function Onboarding({
               {step.label}
             </Dialog.Title>
             <Dialog.Description className="mt-2 text-sm leading-6 text-muted-foreground">
-              {describePage(step.to, user.role)}
+              {describePage(step.to, user)}
             </Dialog.Description>
           </div>
           <div className="mt-4 flex items-center gap-2">

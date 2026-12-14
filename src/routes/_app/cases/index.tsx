@@ -28,13 +28,11 @@ export const Route = createFileRoute("/_app/cases/")({
 const RELATIONS_BY_ROLE: Record<Role, Relation[]> = {
   employee: ["reporter", "accused", "participant"],
   hr: ["hr", "reporter", "accused", "participant"],
-  approver: ["approver", "reporter", "accused", "participant"],
   admin: [],
 };
 const TITLE: Record<Role, string> = {
   employee: "My cases",
   hr: "Review reports",
-  approver: "Cases",
   admin: "Cases",
 };
 const SORTS = [
@@ -98,8 +96,12 @@ function CasesPage() {
     search.departmentId,
     search.action ? "1" : undefined,
   ].filter(Boolean).length;
-  const relations = RELATIONS_BY_ROLE[me.role];
-  const staff = me.role === "hr" || me.role === "approver";
+  // The Approver privilege adds the "Approver" relation filter.
+  const relations: Relation[] =
+    me.isApprover && me.role === "employee"
+      ? ["approver", ...RELATIONS_BY_ROLE.employee]
+      : RELATIONS_BY_ROLE[me.role];
+  const staff = me.role === "hr" || me.isApprover;
 
   async function exportCsv() {
     try {

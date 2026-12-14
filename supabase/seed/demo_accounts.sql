@@ -5,7 +5,7 @@
 -- That password is public (it is in this repository), so NEVER run this on a
 -- production project.
 --
--- Run it in the Supabase SQL Editor after both H-019 migrations. It is safe to
+-- Run it in the Supabase SQL Editor after all the migrations. It is safe to
 -- run more than once: accounts whose email already exists are left alone.
 --
 -- To remove these accounts later:
@@ -19,16 +19,16 @@ declare
 begin
   for acct in
     select * from (values
-      -- email,                name,               role,       position
-      ('admin@demo.com',       'Alex Admin',       'admin',    'Director'),
-      ('hr@demo.com',          'Hannah Reyes',     'hr',       'HR Officer'),
-      ('hr2@demo.com',         'Ramon Dela Cruz',  'hr',       'HR Officer'),
-      ('ethan@demo.com',       'Ethan Cruz',       'employee', 'Senior Associate'),
-      ('mia@demo.com',         'Mia Santos',       'employee', 'Associate'),
-      ('leo@demo.com',         'Leo Garcia',       'employee', 'Supervisor'),
-      ('approver@demo.com',    'Paula Lim',        'approver', 'Manager'),
-      ('approver2@demo.com',   'Dante Villanueva', 'approver', 'Compliance Officer')
-    ) as t (email, name, role, position)
+      -- email,                name,               role,       position,             Approver privilege
+      ('admin@demo.com',       'Alex Admin',       'admin',    'Director',           false),
+      ('hr@demo.com',          'Hannah Reyes',     'hr',       'HR Officer',         false),
+      ('hr2@demo.com',         'Ramon Dela Cruz',  'hr',       'HR Officer',         false),
+      ('ethan@demo.com',       'Ethan Cruz',       'employee', 'Senior Associate',   false),
+      ('mia@demo.com',         'Mia Santos',       'employee', 'Associate',          false),
+      ('leo@demo.com',         'Leo Garcia',       'employee', 'Supervisor',         false),
+      ('approver@demo.com',    'Paula Lim',        'employee', 'Manager',            true),
+      ('approver2@demo.com',   'Dante Villanueva', 'employee', 'Compliance Officer', true)
+    ) as t (email, name, role, position, approver)
   loop
     if exists (select 1 from auth.users u where lower(u.email) = acct.email) then
       raise notice 'skipped % (already exists)', acct.email;
@@ -65,22 +65,25 @@ begin
     update public.profiles p set
       role = acct.role::public.hear_role,
       position = acct.position,
-      user_code = case when acct.role = 'employee' then p.user_code
+      -- Approvers keep the APR- codes they had in demo mode.
+      user_code = case when acct.approver then public.next_user_code('approver')
+                       when acct.role = 'employee' then p.user_code
                        else public.next_user_code(acct.role::public.hear_role) end,
-      approver_number = case when acct.role = 'approver' then public.next_approver_number() end,
-      approver_tagged = acct.role = 'approver',
+      approver_number = case when acct.approver then public.next_approver_number() end,
+      approver_tagged = acct.approver,
       -- Like demo mode, these accounts start with the current terms accepted.
       terms_accepted_version = (select max(version) from public.terms_versions),
       terms_accepted_at = now()
     where p.id = uid;
 
-    raise notice 'created % as %', acct.email, acct.role;
+    raise notice 'created % as %', acct.email,
+      acct.role || case when acct.approver then ' with the Approver privilege' else '' end;
   end loop;
 end
 $$;
 
 -- What was created:
-select user_code, name, email, role, approver_number
+select user_code, name, email, role, approver_tagged as approver, approver_number
 from public.profiles
 where email like '%@demo.com'
 order by role, user_code;

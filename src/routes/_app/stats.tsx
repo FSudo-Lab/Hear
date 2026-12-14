@@ -40,9 +40,10 @@ function StatsPage() {
     ...(to ? { to } : {}),
     ...(categoryId ? { categoryId } : {}),
   };
-  const stats = useHear(["stats", filters], (api) => api.getStats(filters), me.role !== "employee");
+  const allowed = me.role !== "employee" || me.isApprover;
+  const stats = useHear(["stats", filters], (api) => api.getStats(filters), allowed);
 
-  if (me.role === "employee")
+  if (!allowed)
     return (
       <>
         <PageHeader title="Statistics" />
