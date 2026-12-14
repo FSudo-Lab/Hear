@@ -184,7 +184,6 @@ export interface ReportInput {
   departmentId: string; // 'other' allowed
   departmentOther?: string;
   description: string;
-  approverId: string;
   evidenceLinks?: string[];
   /** Section id from the published Code of Conduct; omitted when the reporter is not sure. */
   policySectionId?: string;
@@ -244,7 +243,10 @@ export interface CaseView extends CaseSummary {
   accused: PersonRef;
   involved: PersonRef[];
   people: CasePerson[];
-  approver: PersonRef;
+  /** The approver who decided the report (H-021); null while any eligible approver may still decide. */
+  approver: PersonRef | null;
+  /** Staff only: the report or notice is waiting and no approver is eligible to decide it. */
+  noApproverAvailable: boolean;
   assignedHr: PersonRef | null;
   description: string | null; // the accused sees the allegations through the NTE, not the raw report
   source: string;
@@ -287,6 +289,9 @@ export interface CaseDocument {
   signature: DocSignature | null;
   approval: {
     byLabel: string;
+    /** The deciding approver's real name and position, printed on the notice's signature line. */
+    byName: string;
+    byPosition: string;
     at: string;
     decision: "approved" | "rejected";
     remarks: string;

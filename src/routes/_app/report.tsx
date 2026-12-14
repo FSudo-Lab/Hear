@@ -73,7 +73,6 @@ type Form = {
   departmentId: string;
   departmentOther: string;
   description: string;
-  approverId: string;
   evidenceLinks: string[];
   /** Published Code of Conduct section id, "none" for not sure, "" before choosing. */
   policySectionId: string;
@@ -94,7 +93,6 @@ const EMPTY: Form = {
   departmentId: "",
   departmentOther: "",
   description: "",
-  approverId: "",
   evidenceLinks: [],
   policySectionId: "",
   termsAck: false,
@@ -145,7 +143,6 @@ function validate(f: Form, files: File[]): Errors {
   if (len < DESCRIPTION_MIN)
     e.description = `Write at least ${DESCRIPTION_MIN} characters (${DESCRIPTION_MIN - len} more).`;
   else if (len > DESCRIPTION_MAX) e.description = `Keep it under ${DESCRIPTION_MAX} characters.`;
-  if (!f.approverId) e.approverId = "Choose an approver.";
   if (!f.termsAck)
     e.termsAck =
       "Confirm this report is true to the best of your knowledge and agree to the Terms and Conditions.";
@@ -202,7 +199,6 @@ function ReportPage() {
   const qc = useQueryClient();
   const me = session!.user;
   const people = useHear(["people"], (api) => api.listPeople());
-  const approvers = useHear(["approvers"], (api) => api.listApprovers());
   const refData = useHear(["ref"], (api) => api.getReferenceData());
   const companySettings = useHear(["company-settings"], (api) => api.getCompanySettings());
   const coc = useHear(["coc"], (api) => api.getCodeOfConduct());
@@ -310,11 +306,6 @@ function ReportPage() {
     if (staleDept) setF((s) => ({ ...s, departmentId: "" }));
   }, [staleDept]);
   const pickLocation = (v: string) => set("locationId", v);
-  const conflicted = new Set([
-    me.id,
-    f.accusedId,
-    ...f.people.flatMap((p) => (p.employeeId ? [p.employeeId] : [])),
-  ]);
   const descLen = f.description.trim().length;
 
   // Draft kept in this browser while the report is being written; cleared on submit.
@@ -390,12 +381,6 @@ function ReportPage() {
     e.preventDefault();
     setServerError(null);
     const errs = validate(f, files);
-    if (
-      f.approverId &&
-      (conflicted.has(f.approverId) || !approvers.data?.some((a) => a.id === f.approverId))
-    ) {
-      errs.approverId = "Choose an eligible approver.";
-    }
     setErrors(errs);
     if (Object.keys(errs).length) {
       requestAnimationFrame(() =>
@@ -428,7 +413,6 @@ function ReportPage() {
       locationId: f.locationId,
       departmentId: f.departmentId,
       description: f.description.trim(),
-      approverId: f.approverId,
       ...(policyValid ? { policySectionId: f.policySectionId } : {}),
       evidenceLinks: f.evidenceLinks.filter((link) => link.trim()).map((link) => link.trim()),
       termsAccepted: true,
@@ -475,7 +459,7 @@ function ReportPage() {
       <AlertDialog open={confirmSubmit} onOpenChange={setConfirmSubmit}>
         <ConfirmationContent
           title="Submit this report?"
-          summary={`Your selected approver will receive the report for review. ${visibilityNotice}`}
+          summary={`Your report will be sent to the company's approvers for review. ${visibilityNotice}`}
           confirmLabel="Submit report"
           onConfirm={sendReport}
         />
@@ -495,7 +479,7 @@ function ReportPage() {
                   : "Confidentiality Notice."}
               </span>{" "}
               <span className="text-muted-foreground">
-                {visibilityNotice} HR and your approver will also see your name.
+                {visibilityNotice} HR and the approvers who review it will also see your name.
               </span>
             </p>
           </div>
@@ -521,7 +505,6 @@ function ReportPage() {
                     ...s,
                     accusedId: v,
                     people: s.people.filter((p) => p.employeeId !== v),
-                    approverId: s.approverId === v ? "" : s.approverId,
                   }));
                 }}
               />
@@ -532,11 +515,7 @@ function ReportPage() {
               showErrors={!!errors.people}
               onChange={(people) => {
                 set("people", people);
-                setF((s) => ({
-                  ...s,
-                  people,
-                  approverId: people.some((p) => p.employeeId === s.approverId) ? "" : s.approverId,
-                }));
+                setF((s) => ({ ...s, people }));
               }}
             />
             {errors.people && (
@@ -832,8 +811,8 @@ function ReportPage() {
               )}
               <PrivacyNote>
                 {reporterVisibility === "shown"
-                  ? "HR and your approver read this. The person you report does not see your raw words — they receive a formal Notice to Explain from HR — though your name will be visible to them."
-                  : "HR and your approver read this. The person you report does not see your words or your name — they receive a formal Notice to Explain from HR."}
+                  ? "HR and the approvers read this. The person you report does not see your raw words — they receive a formal Notice to Explain from HR — though your name will be visible to them."
+                  : "HR and the approvers read this. The person you report does not see your words or your name — they receive a formal Notice to Explain from HR."}
               </PrivacyNote>
             </div>
           </Section>
@@ -922,8 +901,8 @@ function ReportPage() {
                   Evidence links
                 </h3>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Add a Google Drive, OneDrive, Dropbox, or other shared link. Make sure HR and your
-                  approver have access.
+                  Add a Google Drive, OneDrive, Dropbox, or other shared link. Make sure HR and the
+                  approvers have access.
                 </p>
               </div>
               {f.evidenceLinks.map((link, i) => {
@@ -992,43 +971,6 @@ function ReportPage() {
                 Add link
               </Button>
             </div>
-          </Section>
-
-          <Section
-            n={6}
-            title="Choose an approver *"
-            hint="The approver checks your report before the investigation starts. People named in the report cannot be the approver."
-          >
-            <PrivacyNote>
-              The approver sees your report and your name while reviewing it.
-            </PrivacyNote>
-            {approvers.data?.length === 0 && (
-              <p role="status">No approvers available. Ask HR to assign one in Settings.</p>
-            )}
-            <Field label="Approver *" htmlFor="approver" error={errors.approverId ?? null}>
-              <Combobox
-                id="approver"
-                disabled={approvers.data?.length === 0}
-                value={f.approverId}
-                invalid={!!errors.approverId}
-                placeholder={approvers.isLoading ? "Loading approvers…" : "Choose an approver"}
-                searchPlaceholder="Search approver name or number…"
-                empty="No matching approvers."
-                onChange={(v) => set("approverId", v)}
-                options={(approvers.data ?? []).map((a) => ({
-                  value: a.id,
-                  label: `Approver ${a.approverNumber} — ${a.name}`,
-                  detail: [
-                    [a.position, a.department].filter(Boolean).join(", "),
-                    conflicted.has(a.id) ? "Named in this report" : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" · "),
-                  keywords: a.userCode,
-                  disabled: conflicted.has(a.id),
-                }))}
-              />
-            </Field>
           </Section>
 
           <div className="space-y-2 border-t border-border pt-6">

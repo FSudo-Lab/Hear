@@ -63,7 +63,8 @@ export interface CaseRec {
   departmentId: string;
   departmentOther: string;
   description: string;
-  approverId: string;
+  /** The approver who decided the report (H-021). Null while it waits for any eligible approver. */
+  approverId: string | null;
   assignedHrId: string | null;
   status: CaseStatus;
   participantIds: string[];
@@ -367,6 +368,22 @@ export function migrateApproverRole(db: DB): boolean {
   return changed;
 }
 
+/**
+ * H-021: reports go to every eligible approver instead of one chosen approver. Saved demo data
+ * keeps the approver who decided each report; reports still waiting lose their chosen approver,
+ * so any eligible approver can now decide on them. Returns true when anything changed.
+ */
+export function openPendingReports(db: DB): boolean {
+  let changed = false;
+  for (const c of db.cases) {
+    if (c.status === "pending_approval" && c.approverId) {
+      c.approverId = null;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 export async function sha256(text: string): Promise<string> {
   const data = new TextEncoder().encode(text);
   const buf = await crypto.subtle.digest("SHA-256", data);
@@ -510,7 +527,7 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
     departmentOther: "",
     description:
       "During the Monday budget huddle, I was repeatedly interrupted and called names in front of the team after I flagged a variance in the Sales forecast. It continued in the team group chat afterwards. Two other members of the Finance team were present in the meeting room.",
-    approverId: "u_paula",
+    approverId: null, // waiting for any eligible approver (H-021)
     assignedHrId: "u_hr",
     status: "pending_approval",
     participantIds: [],

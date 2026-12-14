@@ -34,11 +34,24 @@ export interface NteSignatory {
 
 type DocApproval = {
   byLabel: string;
+  /** Real name and position of the approver who decided; byLabel may read "You". */
+  byName?: string;
+  byPosition?: string;
   at: string;
   decision: "approved" | "rejected";
   remarks: string;
   signature: DocSignature | null;
 };
+
+/** The approver who decided a notice signs it (H-021); before a decision the line stays blank. */
+function approverNameOf(approval: DocApproval | null | undefined): string {
+  if (!approval) return "";
+  return (
+    approval.byName ||
+    (approval.byLabel !== "You" ? approval.byLabel : approval.signature?.name) ||
+    approval.byLabel
+  );
+}
 
 /**
  * Builds the ordered list of NTE signatories from the case and document state.
@@ -151,25 +164,20 @@ export function buildNteSignatories({
     });
   }
 
-  if (approval || caseView?.approver) {
-    const approverName =
-      caseView?.approver?.name ||
-      (approval?.byLabel && approval.byLabel !== "You"
-        ? approval.byLabel
-        : approval?.signature?.name) ||
-      approval?.byLabel ||
-      "";
+  if (approval || caseView) {
+    // The approver who decided this notice signs it (H-021); before that the line stays blank.
+    const approverName = approverNameOf(approval);
     const approverDate = approval?.signature?.signedAt
       ? formatDocDate(approval.signature.signedAt)
       : approval
         ? formatDocDate(approval.at)
         : null;
     list.push({
-      key: `approver-${caseView?.approver?.id ?? "approver"}`,
+      key: "approver",
       label:
         approval?.decision === "rejected" ? "Returned by (Approver)" : "Approved by (Approver)",
       name: approverName,
-      role: caseView?.approver?.position || "Approver",
+      role: approval?.byPosition || "Approver",
       sig: approval?.signature ?? null,
       dateSigned: approverDate,
       muted: !approval,
@@ -233,13 +241,7 @@ export function DocumentSheet({
         })
       : null;
   const paper = PAPER_SIZES[paperSize];
-  const approverDisplayName =
-    caseView?.approver?.name ||
-    (approval?.byLabel && approval.byLabel !== "You"
-      ? approval.byLabel
-      : approval?.signature?.name) ||
-    approval?.byLabel ||
-    "";
+  const approverDisplayName = approverNameOf(approval);
 
   if (kind === "nte" || kind === "nod") {
     const isNte = kind === "nte";
