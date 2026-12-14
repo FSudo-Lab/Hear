@@ -6,13 +6,14 @@ With them set, sign-in and accounts use Supabase; features not moved yet show
 
 | On Supabase now (H-019, H-020, H-019.2) | Still on the demo backend |
 |---|---|
-| Sign in, sign up from an invitation, sign out, sessions | NTE / NOD documents and their approvals |
-| Forgot / reset password (real email), change password | Evidence files (links work), chat, participants |
-| Own profile, notification preferences, eSignature | Statistics, CSV export, activity log page |
-| Invitations, account list and edits, Approver privilege | Code of Conduct editing and import, assistant |
-| Company settings (read), notifications (read, mark read) | Company settings (edit) |
+| Sign in, sign up from an invitation, sign out, sessions | Evidence files (links work), chat, participants |
+| Forgot / reset password (real email), change password | Statistics, CSV export, activity log page |
+| Own profile, notification preferences, eSignature | Code of Conduct editing and import, assistant |
+| Invitations, account list and edits, Approver privilege | Company settings (edit) |
+| Company settings (read), notifications (read, mark read) | |
 | Terms and Conditions (read, accept, publish new versions) | |
 | Filing reports (with evidence links), case list, case view, deciding reports | |
+| NTE and NOD drafting, sending and approval; the written explanation; proceeding after the deadline | |
 | Dashboard, recent activity, people picker, published Code of Conduct (read) | |
 | Report options: categories, departments, locations, sources, positions | |
 
@@ -28,7 +29,8 @@ are read-only and are written through functions added in each feature's ticket.
    `20261214010000_h019_terms.sql`, then
    `20261215000000_h020_approver_privilege.sql`, then
    `20261216000000_h021_auto_send_approvers.sql`, then
-   `20261217000000_h019_2_reports.sql`. With the Supabase CLI linked to the
+   `20261217000000_h019_2_reports.sql`, then
+   `20261218000000_h019_2_notices.sql`. With the Supabase CLI linked to the
    project, `supabase db push` does the same.
 
    **Report options.** Run `seed/demo_reference.sql` for the same categories,

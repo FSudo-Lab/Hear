@@ -8,7 +8,9 @@
  * account list and edits, the Approver privilege, the approver picker, reference lists (read
  * only) and the System Admin's audit log. H-019.2 adds reports: filing, listing, opening,
  * and deciding them, the dashboard and recent activity, the people picker, the
- * published Code of Conduct (read only) and editing the report options. The other methods say
+ * published Code of Conduct (read only) and editing the report options, then the
+ * notices: drafting and sending the NTE and NOD, approving or returning them, the
+ * written explanation and proceeding after the explanation deadline. The other methods say
  * clearly that the feature is not on Supabase yet; each moves over in its own
  * ticket. Access rules live in the database (RLS), not here: this file only
  * shapes requests and turns errors into sentences people can act on.
@@ -16,6 +18,7 @@
 import type { AuthError, PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { normalizeEvidenceUrl } from "../evidence";
 import type {
+  CaseDocument,
   AppNotification,
   AuditEntry,
   CaseFilters,
@@ -164,9 +167,6 @@ export function friendly(
 /** The methods each later ticket moves to Supabase; until then they say so. */
 const LATER = [
   "updateCompanySettings",
-  "saveDocument",
-  "decideDocument",
-  "proceedWithoutExplanation",
   "addParticipant",
   "removeParticipant",
   "listEvidence",
@@ -662,6 +662,34 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
         p_remarks: remarks,
       });
       if (error) friendly(error, "The decision could not be saved. Try again.");
+    },
+
+    async saveDocument(caseId, kind, fields, { submit, signature, aiAssisted }) {
+      const { data, error } = await sb.rpc("save_document", {
+        p_case: caseId,
+        p_kind: kind,
+        p_fields: fields,
+        p_submit: !!submit,
+        p_signature: !!signature,
+        p_ai_assisted: !!aiAssisted,
+      });
+      if (error) friendly(error, "The document could not be saved. Try again.");
+      return data as CaseDocument;
+    },
+
+    async decideDocument(docId, approve, remarks, sign) {
+      const { error } = await sb.rpc("decide_document", {
+        p_doc: docId,
+        p_approve: approve,
+        p_remarks: remarks,
+        p_sign: !!sign,
+      });
+      if (error) friendly(error, "The decision could not be saved. Try again.");
+    },
+
+    async proceedWithoutExplanation(caseId) {
+      const { error } = await sb.rpc("proceed_without_explanation", { p_case: caseId });
+      if (error) friendly(error, "The case could not be moved on. Try again.");
     },
 
     async getDashboard(): Promise<DashboardCounts> {

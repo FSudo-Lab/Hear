@@ -516,3 +516,47 @@ describe("Supabase backend (H-019.2 reports)", () => {
     ]);
   });
 });
+
+describe("Supabase backend (H-019.2 notices)", () => {
+  it("saves and sends notices through the database", async () => {
+    const doc = { id: "d1", kind: "nte", version: 1, status: "pending_approval", fields: {} };
+    const { sb, rpcs } = recordingSupabase({ data: doc });
+    const api = createSupabaseApi(sb);
+    const saved = await api.saveDocument(
+      "c1",
+      "nte",
+      { to: "Leo" },
+      { submit: true, signature: false, aiAssisted: true },
+    );
+    expect(saved.id).toBe("d1");
+    expect(rpcs[0]).toEqual([
+      "save_document",
+      {
+        p_case: "c1",
+        p_kind: "nte",
+        p_fields: { to: "Leo" },
+        p_submit: true,
+        p_signature: false,
+        p_ai_assisted: true,
+      },
+    ]);
+    await api.proceedWithoutExplanation("c1");
+    expect(rpcs[1]).toEqual(["proceed_without_explanation", { p_case: "c1" }]);
+  });
+
+  it("passes the first-decision message through when a notice was already decided", async () => {
+    const { sb, calls } = fakeSupabase({
+      rpcError: {
+        message:
+          "This Notice to Explain was already decided by Dante Villanueva. Refresh to see the latest version.",
+      },
+    });
+    await expect(createSupabaseApi(sb).decideDocument("d1", true, "", true)).rejects.toThrow(
+      "already decided by Dante Villanueva",
+    );
+    expect(calls.rpc).toContainEqual([
+      "decide_document",
+      { p_doc: "d1", p_approve: true, p_remarks: "", p_sign: true },
+    ]);
+  });
+});
