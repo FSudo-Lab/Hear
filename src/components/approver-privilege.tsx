@@ -99,8 +99,8 @@ export function ApproverPrivilegeButton({
           title={`Remove the Approver privilege from ${person.name}?`}
           summary={
             n > 0
-              ? `${person.name} has ${n} ${n === 1 ? "report or notice" : "reports or notices"} waiting for their approval. They will no longer be able to approve those, and the items stay pending until another approver is assigned.`
-              : `${person.name} will no longer be offered as an approver on new reports. Their approver number${person.approverNumber ? ` (${person.approverNumber})` : ""} is kept if the privilege is turned on again.`
+              ? `${person.name} has ${n} ${n === 1 ? "report or notice" : "reports or notices"} they could decide on. They will no longer be able to, and the other approvers can still decide on them.`
+              : `${person.name} will no longer receive reports and notices to approve. Their approver number${person.approverNumber ? ` (${person.approverNumber})` : ""} is kept if the privilege is turned on again.`
           }
           tone={n > 0 ? "danger" : "default"}
           confirmLabel="Remove privilege"

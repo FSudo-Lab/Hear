@@ -23,7 +23,8 @@ are read-only and are written through functions added in each feature's ticket.
    run the files in `migrations/` once each, in name order:
    `20261214000000_h019_foundation_and_auth.sql`, then
    `20261214010000_h019_terms.sql`, then
-   `20261215000000_h020_approver_privilege.sql`. With the Supabase CLI linked to the
+   `20261215000000_h020_approver_privilege.sql`, then
+   `20261216000000_h021_auto_send_approvers.sql`. With the Supabase CLI linked to the
    project, `supabase db push` does the same.
 2. **Auth URLs.** In **Authentication → URL Configuration**, set **Site URL** to
    the app's address (for example `http://localhost:8080` in development) and
@@ -63,6 +64,12 @@ are read-only and are written through functions added in each feature's ticket.
   cannot choose or change a role.
 - Full profiles (with email) are readable by their owner, HR and the System
   Admin only. eSignatures are readable only by their owner.
+- Reports, NTEs and NODs go to every approver (H-021): an active account with
+  the privilege that is not the reporter, the reported employee, a person listed
+  in the report or a case-chat participant may see and decide the case. The
+  first decision counts and `cases.approver_id` records who made it (empty until
+  then). Running the H-021 file clears the chosen approver from reports still
+  waiting, so any eligible approver can decide them.
 - The accused cannot read case rows directly; what they may see will be served
   field by field when cases move to Supabase.
 - Storage buckets `evidence` and `coc-sources` exist and are private, with no

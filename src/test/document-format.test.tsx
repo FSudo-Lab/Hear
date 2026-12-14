@@ -41,6 +41,7 @@ const baseCase: CaseView = {
     isApprover: true,
     approverNumber: 1,
   },
+  noApproverAvailable: false,
   assignedHr: {
     id: "u_hr",
     userCode: "HR-001",
@@ -173,6 +174,7 @@ describe("Document format, paper size, and NOD effectivity", () => {
         }}
         approval={{
           byLabel: "You",
+          byName: "Paula Lim",
           at: "2026-12-10T10:00:00.000Z",
           decision: "approved",
           remarks: "",

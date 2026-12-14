@@ -77,6 +77,7 @@ import {
   seedTerms,
   migrateApproverRole,
   migrateDepartments,
+  openPendingReports,
   seedDb,
   type Audience,
   type CaseRec,
@@ -160,7 +161,9 @@ export function createLocalApi(
       const db = JSON.parse(raw) as DB;
       const movedDepartments = migrateDepartments(db);
       const movedApprovers = migrateApproverRole(db);
-      if (movedDepartments || movedApprovers) store.set(DB_KEY, JSON.stringify(db));
+      const openedReports = openPendingReports(db);
+      if (movedDepartments || movedApprovers || openedReports)
+        store.set(DB_KEY, JSON.stringify(db));
       if (!db.terms) {
         db.terms = seedTerms(new Date(now()).toISOString());
         store.set(DB_KEY, JSON.stringify(db));
@@ -382,25 +385,61 @@ export function createLocalApi(
     return user.role !== "admin" && (user.approverTagged ?? user.approverNumber != null);
   }
 
-  /** Reports and notices waiting for this person's decision as the chosen approver. */
+  /**
+   * H-021: every active approver may decide, except the reporter, the reported employee, the
+   * people listed in the report and anyone added to the case chat.
+   */
+  function isEligibleApprover(c: CaseRec, user: UserRec) {
+    return (
+      isTagged(user) &&
+      user.active &&
+      !isInvolved(c, user.id) &&
+      !c.participantIds.includes(user.id)
+    );
+  }
+
+  function eligibleApprovers(db: DB, c: CaseRec) {
+    return db.users.filter((x) => isEligibleApprover(c, x));
+  }
+
+  /** Report or notice of this case waiting for an approver's decision. */
+  const awaitingApprover = (c: CaseRec) =>
+    c.status === "pending_approval" || c.status === "nte_review" || c.status === "nod_review";
+
+  /** Reports and notices this person could decide on now. */
   function pendingApprovalsFor(db: DB, userId: string) {
-    const reports = db.cases.filter(
-      (c) => c.approverId === userId && c.status === "pending_approval",
-    ).length;
-    const notices = db.docs.filter(
-      (d) =>
-        d.status === "pending_approval" &&
-        db.cases.some((c) => c.id === d.caseId && c.approverId === userId),
-    ).length;
-    return reports + notices;
+    const u = userById(db, userId);
+    if (!u) return 0;
+    return db.cases.filter((c) => awaitingApprover(c) && isEligibleApprover(c, u)).length;
+  }
+
+  /** Sends a new approval request to every eligible approver, or tells HR there is nobody. */
+  function requestApproval(db: DB, c: CaseRec, title: string, body: string) {
+    const pool = eligibleApprovers(db, c);
+    pool.forEach((a) => notify(db, a.id, c.id, title, body, "approvals"));
+    if (pool.length) return;
+    log(db, c, "No approver is available for this case", null, "staff");
+    db.users
+      .filter((x) => x.role === "hr" && x.active && !isInvolved(c, x.id))
+      .forEach(({ id }) =>
+        notify(
+          db,
+          id,
+          c.id,
+          "No approver available",
+          `${c.code} has no available approver. Give someone the Approver privilege to review it.`,
+          "approvals",
+        ),
+      );
   }
 
   function relationOf(c: CaseRec, u: UserRec): Relation | null {
     if (c.reporterId === u.id) return "reporter";
     if (c.accusedId === u.id) return noticeIssued(c) ? "accused" : null; // the accused learns of a case only through an approved NTE
     if (u.role === "hr" && !isInvolved(c, u.id)) return "hr";
-    // Approvers see the cases they were chosen to approve, nothing more.
-    if (c.approverId === u.id && !isInvolved(c, u.id)) return "approver";
+    // Approvers see every case they may decide on, and the ones they decided (H-021).
+    if ((c.approverId === u.id && !isInvolved(c, u.id)) || isEligibleApprover(c, u))
+      return "approver";
     if (c.participantIds.includes(u.id)) return "participant";
     return null;
   }
@@ -413,9 +452,8 @@ export function createLocalApi(
 
   function permsFor(db: DB, c: CaseRec, u: UserRec, rel: Relation): CasePermissions {
     const closed = c.status === "closed" || c.status === "rejected";
-    // Turning the privilege off removes the person from the items still waiting for them.
-    const mineToApprove =
-      (rel === "approver" || rel === "hr") && c.approverId === u.id && isTagged(u);
+    // Any eligible approver may decide; turning the privilege off removes them at once.
+    const mineToApprove = (rel === "approver" || rel === "hr") && isEligibleApprover(c, u);
     const pastDue = !!c.nteDueAt && now() > Date.parse(c.nteDueAt);
     return {
       viewReporter: rel !== "accused" || caseReporterVisibility(c) === "shown",
@@ -519,6 +557,8 @@ export function createLocalApi(
       approval: d.approval
         ? {
             byLabel: labelFor(db, c, d.approval.byId, u, rel),
+            byName: userById(db, d.approval.byId)?.name ?? "Former user",
+            byPosition: userById(db, d.approval.byId)?.position ?? "",
             at: d.approval.at,
             decision: d.approval.decision,
             remarks: d.approval.remarks,
@@ -549,7 +589,11 @@ export function createLocalApi(
             roleOther: "Person involved",
           })))
         : [],
-      approver: ref(c.approverId),
+      approver: c.approverId ? ref(c.approverId) : null,
+      noApproverAvailable:
+        (rel === "hr" || rel === "approver") &&
+        awaitingApprover(c) &&
+        eligibleApprovers(db, c).length === 0,
       assignedHr: c.assignedHrId ? ref(c.assignedHrId) : null,
       description: staffOrReporter ? c.description : null,
       source:
@@ -1278,12 +1322,6 @@ export function createLocalApi(
         desc.length <= DESCRIPTION_MAX,
         `Keep the description under ${DESCRIPTION_MAX} characters.`,
       );
-      const approver = db.users.find((x) => x.id === input.approverId && isTagged(x) && x.active);
-      need(approver, "Choose an approver from the list.");
-      need(
-        approver!.id !== u.id && approver!.id !== accused!.id && !involved.includes(approver!.id),
-        "That approver is part of this report. Choose a different approver.",
-      );
       await validateFiles(files);
 
       // Snapshot the chosen section, so later Code of Conduct versions never change this report.
@@ -1337,7 +1375,7 @@ export function createLocalApi(
         departmentId: input.departmentId,
         departmentOther: input.departmentOther?.trim() ?? "",
         description: desc,
-        approverId: approver!.id,
+        approverId: null,
         assignedHrId: pickHr(db, base),
         status: "pending_approval",
         participantIds: [],
@@ -1391,13 +1429,11 @@ export function createLocalApi(
             ),
           );
       }
-      notify(
+      requestApproval(
         db,
-        approver!.id,
-        c.id,
+        c,
         "New report to review",
-        `${c.code} (${cat}) is waiting for your decision.`,
-        "approvals",
+        `${c.code} (${cat}) is waiting for an approver's decision.`,
       );
       commit(db);
       return { id: c.id, code: c.code, trackingToken: c.trackingToken };
@@ -1473,19 +1509,24 @@ export function createLocalApi(
       const db = await load();
       const u = me(db);
       const { c, rel } = getCaseFor(db, caseId, u);
-      if (c.status !== "pending_approval")
+      if (c.status !== "pending_approval") {
+        const by = userById(db, c.approverId)?.name;
         throw new HearError(
-          `This report was already ${c.status === "rejected" ? "rejected" : "approved"}. Refresh to see the latest status.`,
+          by
+            ? `This report was already decided by ${by}. Refresh to see the latest status.`
+            : `This report was already ${c.status === "rejected" ? "rejected" : "approved"}. Refresh to see the latest status.`,
         );
+      }
       need(
         permsFor(db, c, u, rel).decideReport,
-        "Only the approver chosen for this report can decide on it.",
+        "Only an approver who is not part of this report can decide on it.",
       );
       need(
         approve || remarks.trim().length >= 10,
         "Give a reason for rejecting (at least 10 characters) so the reporter knows what to do next.",
       );
       c.status = approve ? "investigation" : "rejected";
+      c.approverId = u.id; // the first decision counts
       if (!approve) c.closedAt = iso();
       touch(c);
       log(
@@ -1603,13 +1644,11 @@ export function createLocalApi(
             u.id,
             "staff",
           );
-          notify(
+          requestApproval(
             db,
-            c.approverId,
-            c.id,
+            c,
             `${kind.toUpperCase()} to approve`,
-            `${c.code}: ${DOC_LABEL[kind]} v${doc.version} is waiting for your approval.`,
-            "approvals",
+            `${c.code}: ${DOC_LABEL[kind]} v${doc.version} is waiting for an approver's decision.`,
           );
         }
         doc.createdAt = iso();
@@ -1630,13 +1669,17 @@ export function createLocalApi(
       const d = db.docs.find((x) => x.id === docId);
       need(d, "Document not found.");
       const { c, rel } = getCaseFor(db, d!.caseId, u);
-      if (d!.status !== "pending_approval")
+      if (d!.status !== "pending_approval") {
+        const by = userById(db, d!.approval?.byId ?? null)?.name;
         throw new HearError(
-          `This ${DOC_LABEL[d!.kind]} was already ${d!.status === "approved" ? "approved" : "decided"}. Refresh to see the latest version.`,
+          by
+            ? `This ${DOC_LABEL[d!.kind]} was already decided by ${by}. Refresh to see the latest version.`
+            : `This ${DOC_LABEL[d!.kind]} was already ${d!.status === "approved" ? "approved" : "decided"}. Refresh to see the latest version.`,
         );
+      }
       need(
         permsFor(db, c, u, rel).decideDocument,
-        "Only the approver chosen for this case can approve its notices.",
+        "Only an approver who is not part of this case can approve its notices.",
       );
       need(
         approve || remarks.trim().length >= 10,
@@ -2034,15 +2077,16 @@ export function createLocalApi(
         ? [
             {
               label: "Reports to approve",
-              value: vis.filter((x) => x.c.approverId === u.id && x.c.status === "pending_approval")
-                .length,
+              value: vis.filter(
+                (x) => x.c.status === "pending_approval" && isEligibleApprover(x.c, u),
+              ).length,
             },
             {
               label: "NTE / NOD to approve",
               value: vis.filter(
                 (x) =>
-                  x.c.approverId === u.id &&
-                  (x.c.status === "nte_review" || x.c.status === "nod_review"),
+                  (x.c.status === "nte_review" || x.c.status === "nod_review") &&
+                  isEligibleApprover(x.c, u),
               ).length,
             },
           ]

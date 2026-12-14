@@ -149,9 +149,12 @@ function Details({ c }: { c: CaseView }) {
         <Info label="How it is known" wide>
           {c.source}
         </Info>
-        <Info label="Approver">
-          {c.approver.approverNumber ? `Approver ${c.approver.approverNumber} — ` : ""}
-          {c.approver.name}
+        <Info label={c.approver ? "Decided by" : "Approver"}>
+          {c.approver
+            ? `${c.approver.approverNumber ? `Approver ${c.approver.approverNumber} — ` : ""}${c.approver.name}`
+            : c.noApproverAvailable
+              ? "Waiting for an approver"
+              : "Any eligible approver"}
         </Info>
         <Info label="Assigned HR">{c.assignedHr?.name ?? "Not assigned"}</Info>
       </div>
@@ -300,9 +303,13 @@ function nextStep(c: CaseView): string {
   const r = c.relation;
   switch (c.status) {
     case "pending_approval":
-      return r === "approver"
-        ? "You are the approver for this report."
-        : `Waiting for Approver ${c.approver.approverNumber ?? ""} (${c.approver.name}) to review the report.`;
+      if (c.permissions.decideReport)
+        return "Approve or reject this report. The first approver to decide makes the decision.";
+      if (c.noApproverAvailable)
+        return "Waiting for an approver. HR has been asked to give someone the Approver privilege.";
+      return r === "reporter"
+        ? "Your report was sent to the company's approvers for review."
+        : "Waiting for an approver to review the report.";
     case "rejected":
       return "The approver did not accept this report. The reason is in the timeline.";
     case "investigation":
