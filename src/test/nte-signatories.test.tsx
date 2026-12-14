@@ -60,6 +60,7 @@ function makeCaseView(overrides: Partial<CaseView> = {}): CaseView {
     explanationLapsed: false,
     resolutionSummary: null,
     participants: [],
+    invites: [],
     permissions: {
       viewReporter: true,
       viewEvidence: true,

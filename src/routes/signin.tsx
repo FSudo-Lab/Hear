@@ -6,8 +6,20 @@ import { Button } from "@/components/ui/button";
 import { FormError, PasswordInput, TextInput } from "@/components/form-bits";
 import { errorText, useSession } from "@/lib/hear";
 import { DEMO_PASSWORD } from "@/lib/mock/db";
+import {
+  caseSignInSearch,
+  rememberCaseInvite,
+  storedCaseInvite,
+  storedCaseReturn,
+} from "@/lib/safe-redirect";
 
 export const Route = createFileRoute("/signin")({
+  validateSearch: (search: Record<string, unknown>): { redirect?: string; invite?: string } => {
+    const redirect = typeof search["redirect"] === "string" ? search["redirect"] : "";
+    const invite = typeof search["invite"] === "string" ? search["invite"] : "";
+    const href = invite ? `${redirect}?invite=${invite}` : redirect;
+    return caseSignInSearch(href.startsWith("/") ? href : undefined) ?? {};
+  },
   head: () => ({
     meta: [
       { title: "Sign in — Hear" },
@@ -31,15 +43,30 @@ const DEMO_ACCOUNTS = [
 function SignIn() {
   const { signIn, session, ready } = useSession();
   const navigate = useNavigate();
+  const { redirect, invite } = Route.useSearch();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [demoOpen, setDemoOpen] = useState(true);
 
+  function goNext() {
+    const pending = storedCaseReturn();
+    const redirectTo = redirect || pending?.redirect;
+    if (!redirectTo) return navigate({ to: "/dashboard" });
+    const caseId = redirectTo.split("/").filter(Boolean)[1] ?? "";
+    const token = invite || pending?.invite || storedCaseInvite(caseId);
+    if (token) rememberCaseInvite(`${redirectTo}?invite=${token}`);
+    return navigate({
+      to: "/cases/$caseId",
+      params: { caseId },
+      search: token ? { invite: token } : {},
+    });
+  }
+
   useEffect(() => {
-    if (ready && session) void navigate({ to: "/dashboard" });
-  }, [ready, session, navigate]);
+    if (ready && session) void goNext();
+  }, [ready, session, navigate, redirect, invite]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -48,7 +75,7 @@ function SignIn() {
     setBusy(true);
     try {
       await signIn(email, password);
-      await navigate({ to: "/dashboard" });
+      await goNext();
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -91,7 +118,7 @@ function SignIn() {
             </Link>
           </div>
         </div>
-        <Button type="submit" disabled={busy} className="h-11 w-full text-base">
+        <Button type="submit" disabled={busy || !ready} className="h-11 w-full text-base">
           {busy ? "Signing in…" : "Sign in"}
           <ArrowRight />
         </Button>

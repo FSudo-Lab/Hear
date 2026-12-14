@@ -49,7 +49,7 @@ describe("auth", () => {
     await expect(api.signIn("hr@demo.com", "nope")).rejects.toThrow(/do not match/);
     expect((await api.signIn("hr@demo.com", "hear1234")).user.role).toBe("hr");
   });
-  it("sign-up without invitation always creates an employee; invitations set the role", async () => {
+  it("sign-up without invitation always creates an employee; an invitation creates the account", async () => {
     const api = anon();
     const s = await api.signUp({
       name: "New Person",
@@ -60,20 +60,24 @@ describe("auth", () => {
     expect(s.user.role).toBe("employee");
     expect(s.user.userCode).toMatch(/^EMP-\d{4}$/);
     const admin = await as("admin@demo.com");
-    const inv = await admin.inviteUser({
+    const created = await admin.inviteUser({
       name: "Nina HR",
       email: "nina@demo.com",
       role: "hr",
       departmentId: "dep4",
     });
-    const s2 = await anon().signUp({
-      name: "Nina HR",
-      email: "nina@demo.com",
-      password: "longpassword",
-      inviteToken: inv.token,
-      acceptTerms: true,
-    });
-    expect(s2.user.role).toBe("hr");
+    expect(created.profile.role).toBe("hr");
+    expect(created.profile.mustChangePassword).toBe(true);
+    const nina = anon();
+    const signedIn = await nina.signIn("nina@demo.com", created.tempPassword);
+    expect(signedIn.user.mustChangePassword).toBe(true);
+    await expect(nina.completeTemporaryPassword(created.tempPassword)).rejects.toThrow(
+      /different from the temporary/,
+    );
+    const replaced = await nina.completeTemporaryPassword("longpassword");
+    expect(replaced.user.mustChangePassword).toBe(false);
+    expect(replaced.user.role).toBe("hr");
+    expect((await nina.signIn("nina@demo.com", "longpassword")).user.role).toBe("hr");
   });
   it("HR cannot invite HR; approvers get automatic numbers", async () => {
     const hr = await as("hr@demo.com");
@@ -283,6 +287,7 @@ describe("report submission rules", () => {
     const b = await ethan.submitReport(report(), []);
     expect(a.code).not.toBe(b.code);
     expect(a.code).toMatch(/^HEAR-\d{2}-[A-Z2-9]{4}$/);
+    expect(a.reported).toEqual({ name: "Leo Garcia", email: "leo@demo.com" });
     expect(a.trackingToken).toHaveLength(6);
   });
 });
@@ -934,5 +939,72 @@ describe("Terms and Conditions", () => {
     const saved = raw.cases.find((c) => c.id === filed.id);
     expect(saved?.termsVersion).toBe(1);
     expect(saved?.termsAcceptedAt).toBeTruthy();
+  });
+});
+
+describe("case invitations", () => {
+  it("keeps the person out until they accept, and blocks everyone else", async () => {
+    const ethan = await as("ethan@demo.com");
+    const filed = await ethan.submitReport(report(), []);
+    const hr = await as("hr@demo.com");
+    const result = await hr.inviteToCase(filed.id, { userId: "u_mia", role: "witness" });
+    expect(result.sent).toBe(true);
+    expect(result.invite?.status).toBe("pending");
+    const before = await hr.getCase(filed.id);
+    expect(before.participants.some((person) => person.id === "u_mia")).toBe(false);
+    expect(before.invites.some((invite) => invite.userId === "u_mia" && invite.status === "pending")).toBe(
+      true,
+    );
+
+    const mia = await as("mia@demo.com");
+    await expect(mia.getCase(filed.id)).rejects.toThrow(/do not have access/);
+    expect(await mia.getCaseInvite(result.invite!.token)).toMatchObject({
+      state: "pending",
+      code: filed.code,
+      role: "witness",
+      invitedBy: "Hannah Reyes",
+    });
+    expect(await mia.myPendingCaseInvites()).toEqual([
+      expect.objectContaining({
+        caseId: filed.id,
+        code: filed.code,
+        role: "witness",
+        invitedBy: "Hannah Reyes",
+        token: result.invite!.token,
+      }),
+    ]);
+    const leo = await as("leo@demo.com");
+    expect(await leo.getCaseInvite(result.invite!.token)).toEqual({ state: "wrong-user" });
+    expect(await leo.myPendingCaseInvites()).toEqual([]);
+
+    await mia.acceptCaseInvite(result.invite!.token);
+    expect((await mia.getCase(filed.id)).participants.some((person) => person.id === "u_mia")).toBe(
+      true,
+    );
+    expect(
+      (await hr.getCase(filed.id)).invites.find((invite) => invite.userId === "u_mia")?.status,
+    ).toBe("accepted");
+  });
+
+  it("sends nothing to someone without an account and retires a removed invitation", async () => {
+    const ethan = await as("ethan@demo.com");
+    const filed = await ethan.submitReport(report(), []);
+    const hr = await as("hr@demo.com");
+    const missing = await hr.inviteToCase(filed.id, {
+      email: "nobody@example.com",
+      role: "approver",
+    });
+    expect(missing).toEqual({
+      sent: false,
+      message:
+        "nobody@example.com doesn't have a Hear account yet, so they weren't sent an invitation.",
+    });
+    const result = await hr.inviteToCase(filed.id, { userId: "u_mia", role: "involved" });
+    await hr.removeCaseInvite(result.invite!.id);
+    const mia = await as("mia@demo.com");
+    expect(await mia.getCaseInvite(result.invite!.token)).toEqual({ state: "inactive" });
+    await expect(mia.acceptCaseInvite(result.invite!.token)).rejects.toThrow(
+      "This invitation is no longer active.",
+    );
   });
 });

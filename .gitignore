@@ -8,6 +8,11 @@ pnpm-debug.log*
 lerna-debug.log*
 
 node_modules
+
+# Email secrets. Copy .env.example to .env and fill in the Brevo key there.
+.env
+.env.*
+!.env.example
 dist
 dist-ssr
 .output
@@ -15,6 +20,7 @@ dist-ssr
 .tanstack/**
 .nitro
 *.local
+.demo-db.json
 
 # Wrangler / Cloudflare
 .wrangler/

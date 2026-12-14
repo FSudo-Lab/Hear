@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
+import { pullDemoDb } from "./demo-sync";
 import { createLocalApi } from "./mock/server";
 import type { HearApi, Session } from "./types";
 
@@ -33,6 +34,7 @@ export function HearProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
+  const [booted, setBooted] = useState(false);
 
   const refresh = useCallback(async () => {
     setSession(await getApi().getSession());
@@ -40,13 +42,37 @@ export function HearProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    void refresh();
-    // Shared data changed (this tab or another): refetch everything on screen.
-    return getApi().subscribe(() => {
-      void qc.invalidateQueries();
-      void getApi().getSession().then(setSession);
-    });
+    let live = true;
+    let unsub = () => {};
+    void (async () => {
+      await pullDemoDb();
+      if (!live) return;
+      await refresh();
+      if (!live) return;
+      setBooted(true);
+      // Shared data changed (this tab or another): refetch everything on screen.
+      unsub = getApi().subscribe(() => {
+        void qc.invalidateQueries();
+        void getApi().getSession().then((s) => {
+          if (live) setSession(s);
+        });
+      });
+    })();
+    return () => {
+      live = false;
+      unsub();
+    };
   }, [qc, refresh]);
+
+  useEffect(() => {
+    if (!booted) return;
+    const id = window.setInterval(() => {
+      void pullDemoDb().then((changed) => {
+        if (changed) void qc.invalidateQueries();
+      });
+    }, 4000);
+    return () => window.clearInterval(id);
+  }, [booted, qc]);
 
   const signIn = useCallback(
     async (email: string, password: string) => {
@@ -65,7 +91,13 @@ export function HearProvider({ children }: { children: ReactNode }) {
   }, [qc]);
 
   return (
-    <Ctx.Provider value={{ session, ready, refresh, signIn, signOut }}>{children}</Ctx.Provider>
+    <Ctx.Provider value={{ session, ready, refresh, signIn, signOut }}>
+      {booted ? (
+        children
+      ) : (
+        <div className="flex min-h-dvh items-center justify-center bg-background" />
+      )}
+    </Ctx.Provider>
   );
 }
 
