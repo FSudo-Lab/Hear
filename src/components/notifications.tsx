@@ -4,11 +4,11 @@ import { ArrowRight, Bell, BellOff, CheckCheck } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { getApi, useHear } from "@/lib/hear";
+import { ALERT_REFRESH_MS, getApi, useHear } from "@/lib/hear";
 import { fmtDateTime, timeAgo } from "@/lib/format";
 import type { AppNotification } from "@/lib/types";
 
-const CODE = /HEAR-d{2}-[A-Z0-9]+/;
+const CODE = /HEAR-\d{2}-[A-Z0-9]+/;
 
 /** Groups notifications by case, keeping the newest group first. */
 function groupByCase(list: AppNotification[]) {
@@ -39,7 +39,12 @@ export function NotificationBell() {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"unread" | "all">("unread");
-  const { data = [] } = useHear(["notifications"], (api) => api.listNotifications());
+  const { data = [] } = useHear(
+    ["notifications"],
+    (api) => api.listNotifications(),
+    true,
+    ALERT_REFRESH_MS,
+  );
   const unread = data.filter((n) => !n.read).length;
   const shown = (tab === "unread" ? data.filter((n) => !n.read) : data).slice(0, 40);
   const groups = groupByCase(shown);

@@ -1121,6 +1121,23 @@ describe("Auto-send reports to all approvers (H-021)", () => {
     );
   });
 
+  it("alerts HR about a missing approver even with Approvals notifications off (H-021.1)", async () => {
+    const hr = await as("hr@demo.com");
+    const prefs = (await hr.getSession())!.user.notificationPrefs;
+    await hr.updateProfile({ notificationPrefs: { ...prefs, approvals: false } });
+    await hr.setApproverPrivilege("u_paula", false);
+    await hr.setApproverPrivilege("u_dante", false);
+    const ethan = await as("ethan@demo.com");
+    const filed = await ethan.submitReport(report(), []);
+    const hr2 = await as("hr@demo.com");
+    expect(
+      (await hr2.listNotifications()).some(
+        (n) => n.caseId === filed.id && n.title === "No approver available",
+      ),
+    ).toBe(true);
+    expect((await (await as("ethan@demo.com")).getDashboard()).noApprover).toBeUndefined();
+  });
+
   it("still files the report when no approver is eligible and alerts HR", async () => {
     const hr = await as("hr@demo.com");
     await hr.setApproverPrivilege("u_paula", false);
@@ -1131,9 +1148,11 @@ describe("Auto-send reports to all approvers (H-021)", () => {
     expect(view.noApproverAvailable).toBe(true);
     const alerts = (await hr.listNotifications()).filter((n) => n.caseId === filed.id);
     expect(alerts.some((n) => /no available approver/.test(n.body))).toBe(true);
+    expect((await hr.getDashboard()).noApprover).toContainEqual({ id: filed.id, code: filed.code });
     // Approvers added later can decide it.
     await hr.setApproverPrivilege("u_dante", true);
     expect((await hr.getCase(filed.id)).noApproverAvailable).toBe(false);
+    expect((await hr.getDashboard()).noApprover).toEqual([]);
     await (await as("approver2@demo.com")).decideReport(filed.id, true, "");
     expect((await hr.getCase(filed.id)).approver?.name).toBe("Dante Villanueva");
   });
