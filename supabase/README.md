@@ -3,21 +3,16 @@
 Hear uses the team's shared Supabase project by default: its URL and browser
 (publishable) key are in `src/lib/supabase/project.ts` (H-019.1). Set
 `VITE_HEAR_BACKEND=demo` in `.env` to run on the built-in demo backend instead.
-Unit tests always use the demo backend. Features not moved yet show
-"This part of Hear is not connected to Supabase yet."
+Unit tests always use the demo backend. Every feature runs on Supabase:
 
-| On Supabase now (H-019, H-020, H-019.2) | Still on the demo backend |
+| Area | On Supabase (H-019, H-020, H-019.2, H-016) |
 |---|---|
-| Sign in, sign up from an invitation, sign out, sessions | Evidence files (links work), chat, participants |
-| Forgot / reset password (real email), change password | Statistics, CSV export, activity log page |
-| Own profile, notification preferences, eSignature | Code of Conduct editing and import, assistant |
-| Invitations, account list and edits, Approver privilege | Company settings (edit) |
-| Company settings (read), notifications (read, mark read) | |
-| Terms and Conditions (read, accept, publish new versions) | |
-| Filing reports (with evidence links), case list, case view, deciding reports | |
-| NTE and NOD drafting, sending and approval; the written explanation; proceeding after the deadline | |
-| Dashboard, recent activity, people picker, published Code of Conduct (read) | |
-| Report options: categories, departments, locations, sources, positions | |
+| Accounts | Sign in and out, sessions, forgot / reset / change password, own profile, notification preferences, eSignature, accounts created with a temporary password, account list and edits, Approver privilege |
+| Reports | Filing (evidence files and links), case list, case view, deciding reports, dashboard, recent activity, people picker |
+| Notices | NTE and NOD drafting, sending and approval; the written explanation; proceeding after the deadline |
+| Case work | People in a case, case invitations, private and group chat, evidence files, Hear Assist |
+| HR and admin | Statistics, CSV export, activity log, audit log, company settings, report options, Terms and Conditions |
+| Code of Conduct | Reading, editing, importing from a file, publishing |
 
 The database schema for every feature is already in the migrations, with
 row-level security on every table. Tables of features that are not moved yet
@@ -34,7 +29,8 @@ are read-only and are written through functions added in each feature's ticket.
    `20261215010000_h020_1_hr_invites_hr.sql`, then
    `20261216000000_h021_auto_send_approvers.sql`, then
    `20261217000000_h019_2_reports.sql`, then
-   `20261218000000_h019_2_notices.sql`. With the Supabase CLI linked to the
+   `20261218000000_h019_2_notices.sql`, then
+   `20261219000000_h019_2_everything_else.sql`. With the Supabase CLI linked to the
    project, `supabase db push` does the same.
 
    **Report options.** Run `seed/demo_reference.sql` for the same categories,
@@ -91,5 +87,13 @@ are read-only and are written through functions added in each feature's ticket.
   employee never receives the reporter's hidden name, the allegations or
   staff-only timeline lines. There is no public case tracking: reporters follow
   their reports under My cases.
-- Storage buckets `evidence` and `coc-sources` exist and are private, with no
-  access yet; their policies come with the evidence and Code of Conduct tickets.
+- Storage buckets `evidence` and `coc-sources` are private. Evidence files live
+  under `<case id>/`: the reporter and HR of an open case may upload there, and
+  a file opens (through a 5-minute signed link) only for someone who may see that
+  case's evidence. Code of Conduct source files are HR only. Supabase's own upload
+  limit applies on top of Hear's 500 MB: on the Free plan it is 50 MB per file
+  (raise it under **Storage → Settings** on a paid plan).
+- Accounts made by HR or the System Admin get a temporary password and are
+  confirmed at once (the emailed password proves the address). The person must
+  choose their own password at first sign-in; only Hear's functions can clear
+  that flag.

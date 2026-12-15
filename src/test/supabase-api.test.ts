@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { NOT_YET, createSupabaseApi, isValidSignatureDataUrl } from "../lib/supabase/api";
+import { createSupabaseApi, isValidSignatureDataUrl } from "../lib/supabase/api";
 
 /** A small stand-in for the Supabase client: auth calls and `from(table)` reads. */
 function fakeSupabase(opts: {
@@ -201,9 +201,10 @@ describe("Supabase backend (H-019)", () => {
     ).rejects.toThrow("HR can invite employees and approvers only.");
   });
 
-  it("says clearly which features are not on Supabase yet", async () => {
-    const { sb } = fakeSupabase({});
-    await expect(createSupabaseApi(sb).listMessages("c1", "group")).rejects.toThrow(NOT_YET);
+  it("reads the case chat through the database function", async () => {
+    const { sb, calls } = fakeSupabase({});
+    await createSupabaseApi(sb).listMessages("c1", "group");
+    expect(calls.rpc).toContainEqual(["list_messages", { p_case: "c1", p_channel: "group" }]);
   });
 
   it("requires agreeing to the terms at sign-up and records it with the account", async () => {
@@ -329,9 +330,16 @@ describe("Supabase backend (H-020 Approver privilege)", () => {
     );
   });
 
-  it("sends the Give approver privilege choice with the invitation", async () => {
+  it("creates the account with a temporary password and the Give approver privilege choice", async () => {
     const { sb, rpcs } = recordingSupabase({
-      data: { id: "i1", email: "n@acme.test", name: "N", role: "employee", give_approver: true },
+      data: {
+        profile: profile({
+          email: "n@acme.test",
+          approver_tagged: true,
+          must_change_password: true,
+        }),
+        tempPassword: "Hear-ABC234",
+      },
     });
     const inv = await createSupabaseApi(sb).inviteUser({
       name: "N",
@@ -341,7 +349,7 @@ describe("Supabase backend (H-020 Approver privilege)", () => {
       giveApprover: true,
     });
     expect(rpcs[0]).toEqual([
-      "invite_user",
+      "create_account",
       {
         p_name: "N",
         p_email: "n@acme.test",
@@ -350,7 +358,8 @@ describe("Supabase backend (H-020 Approver privilege)", () => {
         p_give_approver: true,
       },
     ]);
-    expect(inv.giveApprover).toBe(true);
+    expect("tempPassword" in inv && inv.tempPassword).toBe("Hear-ABC234");
+    expect("profile" in inv && inv.profile.isApprover && inv.profile.mustChangePassword).toBe(true);
   });
 
   it("filters approvers only, pages, and keeps search text from changing the filter", async () => {
@@ -447,7 +456,7 @@ describe("Supabase backend (H-019.2 reports)", () => {
     expect(search).toHaveLength(3);
   });
 
-  it("files a report with cleaned links and says files are not on Supabase yet", async () => {
+  it("files a report with cleaned links and checks files before filing", async () => {
     const { sb, rpcs } = recordingSupabase({
       data: { id: "c9", code: "HEAR-26-BBBB" },
     });
@@ -467,8 +476,8 @@ describe("Supabase backend (H-019.2 reports)", () => {
       termsAccepted: true,
     };
     await expect(
-      api.submitReport(input, [new File(["x"], "a.png", { type: "image/png" })]),
-    ).rejects.toThrow(/Attaching files is not connected to Supabase yet/);
+      api.submitReport(input, [new File(["x"], "a.html", { type: "text/html" })]),
+    ).rejects.toThrow(/is not supported/);
     expect(rpcs).toHaveLength(0);
     const r = await api.submitReport(input, []);
     expect(r.code).toBe("HEAR-26-BBBB");
