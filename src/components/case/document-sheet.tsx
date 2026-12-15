@@ -4,10 +4,13 @@ import { PillSelect } from "@/components/case/pill-select";
 import {
   DEFAULT_PAPER_SIZE,
   DOC_FIELDS,
+  EFFECTIVE_UPON_RECEIPT,
   ORG_ADDRESS,
   ORG_NAME,
   PENALTIES,
   PAPER_SIZES,
+  isSuspensionDecision,
+  isValidEffectivity,
   parseNodViolations,
   type NodViolation,
   type PaperSize,
@@ -642,6 +645,7 @@ export function DocumentSheet({
                     editable={editable}
                     value={f("findings")}
                     placeholder="Click to add findings"
+                    emptyText="Not specified"
                     invalid={tried && requiredKeys.includes("findings") && !f("findings")}
                     multiline
                     onChange={(value) => onFieldChange?.("findings", value)}
@@ -778,12 +782,17 @@ export function DocumentSheet({
                 {editable ? (
                   <EffectivityEdit
                     value={f("effectivity")}
-                    invalid={tried && requiredKeys.includes("effectivity") && !f("effectivity")}
+                    penalty={f("penalty")}
+                    invalid={
+                      tried &&
+                      requiredKeys.includes("effectivity") &&
+                      !isValidEffectivity(f("effectivity"), f("penalty"))
+                    }
                     onChange={(value) => onFieldChange?.("effectivity", value)}
                   />
                 ) : (
                   <p className="whitespace-pre-wrap">
-                    {formatEffectivity(f("effectivity")) || (
+                    {formatEffectivity(f("effectivity"), f("penalty")) || (
                       <span className="italic text-[#9AA8BA]">Not filled in yet.</span>
                     )}
                   </p>
@@ -941,9 +950,9 @@ export function DocumentSheet({
                     onChange={(value) => onFieldChange?.(d.key, value)}
                   />
                 ) : (
-                  (d.key === "effectivity" ? formatEffectivity(f(d.key)) : f(d.key)) || (
-                    <span className="italic text-[#9AA8BA]">Not filled in yet.</span>
-                  )
+                  (d.key === "effectivity"
+                    ? formatEffectivity(f(d.key), f("penalty"))
+                    : f(d.key)) || <span className="italic text-[#9AA8BA]">Not filled in yet.</span>
                 )}
               </p>
             </section>
@@ -1039,53 +1048,116 @@ function SignatureBlock({
 
 function EffectivityEdit({
   value,
+  penalty,
   invalid,
   onChange,
 }: {
   value: string;
+  penalty: string;
   invalid?: boolean;
   onChange: (value: string) => void;
 }) {
+  const isSuspension = isSuspensionDecision(penalty);
+  const range = /^Effective from (.*?) to(?: (.*))?$/.exec(value);
   const mode =
     value === "Effective immediately"
       ? "immediately"
-      : value.startsWith("Effective on")
-        ? "specific"
-        : "";
+      : value === EFFECTIVE_UPON_RECEIPT
+        ? "receipt"
+        : value.startsWith("Effective on")
+          ? "specific"
+          : range
+            ? "suspension_range"
+            : "";
   const date = mode === "specific" ? value.slice("Effective on".length).trim() : "";
+  const startDate = mode === "suspension_range" ? (range?.[1] ?? "") : "";
+  const endDate = mode === "suspension_range" ? (range?.[2] ?? "") : "";
+  const sentence = isValidEffectivity(value, penalty) ? formatEffectivity(value, penalty) : "";
+  const options = [
+    { value: "immediately", label: "Effective immediately" },
+    { value: "specific", label: "Effective on a specific date" },
+    { value: "receipt", label: "Effective upon receipt of this notice" },
+    ...(isSuspension ? [{ value: "suspension_range", label: "For suspension: a date range" }] : []),
+  ];
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <PillSelect
-        ariaLabel="Effectivity"
-        value={mode}
-        placeholder="Choose effectivity"
-        invalid={invalid}
-        onChange={(next) => {
-          if (next === "immediately") onChange("Effective immediately");
-          else if (next === "specific") onChange("Effective on ");
-          else onChange("");
-        }}
-        options={[
-          { value: "immediately", label: "Immediately" },
-          { value: "specific", label: "On a specific date" },
-        ]}
-        className="h-10 min-w-44 rounded-lg border-[#D6E4F0] bg-[#F5F9FE] px-3 py-2 text-[12.5px]"
-      />
-      {mode === "specific" && (
-        <input
-          type="date"
-          value={date}
-          onChange={(event) =>
-            onChange(event.target.value ? `Effective on ${event.target.value}` : "Effective on ")
-          }
-          aria-label="Effectivity date"
-          aria-invalid={invalid || undefined}
+    <div className="space-y-2">
+      <div className="no-print flex flex-wrap items-center gap-2">
+        <PillSelect
+          ariaLabel="Effectivity"
+          value={mode}
+          placeholder="Choose effectivity"
+          invalid={invalid}
+          onChange={(next) => {
+            if (next === "immediately") onChange("Effective immediately");
+            else if (next === "specific") onChange("Effective on ");
+            else if (next === "receipt") onChange(EFFECTIVE_UPON_RECEIPT);
+            else if (next === "suspension_range") onChange("Effective from  to ");
+            else onChange("");
+          }}
+          options={options}
           className={cn(
-            "doc-date-input rounded-md border border-[#D6E4F0] px-3 py-2",
+            "h-10 min-w-56 rounded-lg border-[#D6E4F0] bg-[#F5F9FE] px-3 py-2 text-[12.5px]",
             invalid && "doc-required-empty",
           )}
         />
-      )}
+        {mode === "specific" && (
+          <input
+            type="date"
+            value={date}
+            onChange={(event) =>
+              onChange(event.target.value ? `Effective on ${event.target.value}` : "Effective on ")
+            }
+            aria-label="Effectivity date"
+            aria-invalid={invalid || undefined}
+            className={cn(
+              "doc-date-input rounded-md border border-[#D6E4F0] px-3 py-2",
+              invalid && "doc-required-empty",
+            )}
+          />
+        )}
+        {mode === "suspension_range" && isSuspension && (
+          <>
+            <label className="flex items-center gap-2 text-xs">
+              From
+              <input
+                type="date"
+                value={startDate}
+                onChange={(event) => onChange(`Effective from ${event.target.value} to ${endDate}`)}
+                aria-label="Suspension start date"
+                aria-invalid={invalid || undefined}
+                className={cn(
+                  "doc-date-input rounded-md border border-[#D6E4F0] px-3 py-2",
+                  invalid && "doc-required-empty",
+                )}
+              />
+            </label>
+            <label className="flex items-center gap-2 text-xs">
+              To
+              <input
+                type="date"
+                value={endDate}
+                onChange={(event) =>
+                  onChange(`Effective from ${startDate} to ${event.target.value}`)
+                }
+                aria-label="Suspension end date"
+                aria-invalid={invalid || undefined}
+                className={cn(
+                  "doc-date-input rounded-md border border-[#D6E4F0] px-3 py-2",
+                  invalid && "doc-required-empty",
+                )}
+              />
+            </label>
+          </>
+        )}
+      </div>
+      <p aria-live="polite" className="no-print whitespace-pre-wrap text-[12.5px] text-[#0F2340]">
+        {sentence || (
+          <span className="italic text-[#9AA8BA]">
+            Choose an option and complete any required date fields.
+          </span>
+        )}
+      </p>
+      <p className="hidden whitespace-pre-wrap print:block">{sentence}</p>
     </div>
   );
 }

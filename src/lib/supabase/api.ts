@@ -20,6 +20,7 @@
 import type { AuthError, PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { normalizeEvidenceUrl } from "../evidence";
 import { cocPublishProblem } from "../coc";
+import { isValidEffectivity } from "../documents";
 import { assistReply } from "../mock/assist";
 import { CocReadError, readCocFile } from "../mock/coc-reader";
 import {
@@ -851,6 +852,12 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
     },
 
     async saveDocument(caseId, kind, fields, { submit, signature, aiAssisted }) {
+      // Same rule as demo mode (H-023); drafts may still be unfinished.
+      if (submit && kind === "nod")
+        need(
+          isValidEffectivity(fields["effectivity"], fields["penalty"]),
+          "Choose a valid effectivity before submitting.",
+        );
       const { data, error } = await sb.rpc("save_document", {
         p_case: caseId,
         p_kind: kind,

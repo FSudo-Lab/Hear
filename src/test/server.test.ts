@@ -630,17 +630,32 @@ describe("full workflow", () => {
         { submit: true },
       ),
     ).rejects.toThrow(/Employment status/);
+    const nodFields = {
+      to: "Ethan",
+      subject: "NOD",
+      employmentStatus: "Regular",
+      findings: "Found liable.",
+      penalty: "Written warning",
+      resolutionSummary: "Warning issued.",
+    };
+    await expect(hr.saveDocument("c2", "nod", nodFields, { submit: true })).rejects.toThrow(
+      /valid effectivity/,
+    );
+    await expect(
+      hr.saveDocument(
+        "c2",
+        "nod",
+        {
+          ...nodFields,
+          effectivity: "Effective from 2026-12-15 to 2026-12-19",
+        },
+        { submit: true },
+      ),
+    ).rejects.toThrow(/valid effectivity/);
     await hr.saveDocument(
       "c2",
       "nod",
-      {
-        to: "Ethan",
-        subject: "NOD",
-        employmentStatus: "Regular",
-        findings: "Found liable.",
-        penalty: "Written warning",
-        resolutionSummary: "Warning issued.",
-      },
+      { ...nodFields, effectivity: "Effective immediately" },
       { submit: true },
     );
     const nod = (await paula.getCase("c2")).documents.find((d) => d.kind === "nod")!;
@@ -1030,9 +1045,9 @@ describe("case invitations", () => {
     expect(result.invite?.status).toBe("pending");
     const before = await hr.getCase(filed.id);
     expect(before.participants.some((person) => person.id === "u_mia")).toBe(false);
-    expect(before.invites.some((invite) => invite.userId === "u_mia" && invite.status === "pending")).toBe(
-      true,
-    );
+    expect(
+      before.invites.some((invite) => invite.userId === "u_mia" && invite.status === "pending"),
+    ).toBe(true);
 
     const mia = await as("mia@demo.com");
     await expect(mia.getCase(filed.id)).rejects.toThrow(/do not have access/);
