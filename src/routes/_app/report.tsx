@@ -42,7 +42,6 @@ import {
   MAX_EVIDENCE_BYTES,
   MAX_EVIDENCE_MB,
   MAX_EVIDENCE_LINKS,
-  policyLabel,
   type PersonRef,
   type CasePerson,
   type ReportInput,
@@ -75,8 +74,8 @@ type Form = {
   departmentOther: string;
   description: string;
   evidenceLinks: string[];
-  /** Published Code of Conduct section id, "none" for not sure, "" before choosing. */
-  policySectionId: string;
+  /** The reporter confirms the report is true and agrees to the Terms. */
+  termsAck: boolean;
 };
 const EMPTY: Form = {
   accusedId: "",
@@ -95,7 +94,6 @@ const EMPTY: Form = {
   departmentOther: "",
   description: "",
   evidenceLinks: [],
-  policySectionId: "",
   termsAck: false,
 };
 type Errors = Partial<Record<keyof Form | "files", string>>;
@@ -173,21 +171,28 @@ function Section({
   title,
   children,
   hint,
+  className,
 }: {
   n: number;
   title: string;
   hint?: string;
   children: React.ReactNode;
+  className?: string;
 }) {
   return (
-    <section className="space-y-5 border-t border-border pt-6">
+    <section
+      className={cn(
+        className,
+        "space-y-5 border-t border-border pt-6 first:border-t-0 first:pt-0 xl:space-y-3 xl:border-t-0 xl:pt-0",
+      )}
+    >
       <div className="flex items-start gap-3">
-        <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-info-soft text-xs font-bold text-primary">
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-info-soft text-xs font-bold text-primary xl:size-6">
           {n}
         </span>
         <div>
-          <h2 className="font-semibold leading-7">{title}</h2>
-          {hint && <p className="text-sm text-muted-foreground">{hint}</p>}
+          <h2 className="font-semibold leading-7 xl:leading-6">{title}</h2>
+          {hint && <p className="text-sm text-muted-foreground xl:text-xs">{hint}</p>}
         </div>
       </div>
       {children}
@@ -202,7 +207,6 @@ function ReportPage() {
   const people = useHear(["people"], (api) => api.listPeople());
   const refData = useHear(["ref"], (api) => api.getReferenceData());
   const companySettings = useHear(["company-settings"], (api) => api.getCompanySettings());
-  const coc = useHear(["coc"], (api) => api.getCodeOfConduct());
   const reporterVisibility: ReporterNameVisibility =
     companySettings.data?.reporterNameVisibility ?? "hidden";
   const visibilityNotice =
@@ -284,17 +288,6 @@ function ReportPage() {
     })),
     { value: "other", label: "Other", detail: "Not in the list — describe it" },
   ];
-  // Only the live version: drafts never reach the report form.
-  const policyOpts: ComboOption[] = [
-    { value: "none", label: "I'm not sure", detail: "HR will match it to the right section" },
-    ...(coc.data?.sections ?? []).map((s) => ({
-      value: s.id,
-      label: policyLabel(s),
-      ...(s.content ? { detail: s.content.slice(0, 90) } : {}),
-      keywords: s.content.slice(0, 300),
-    })),
-  ];
-  const policyValid = !!coc.data?.sections.some((s) => s.id === f.policySectionId);
   const deptOpts: ComboOption[] = [
     ...(ref?.departments ?? []).map((d) => ({ value: d.id, label: d.name })),
     { value: "other", label: "Other", detail: "Type the department name" },
@@ -315,7 +308,8 @@ function ReportPage() {
   const isBlank = (v: Form) => JSON.stringify(v) === JSON.stringify(EMPTY);
   const draft = useDraft(`report:${me.id}`, f, {
     isEmpty: isBlank,
-    onRestore: (v) => {
+    onRestore: (saved) => {
+      const { policySectionId: _policy, ...v } = saved as Form & { policySectionId?: string };
       const legacyIds = (v as Form & { involvedIds?: string[] }).involvedIds ?? [];
       const restoredPeople =
         v.people ??
@@ -416,7 +410,6 @@ function ReportPage() {
       locationId: f.locationId,
       departmentId: f.departmentId,
       description: f.description.trim(),
-      ...(policyValid ? { policySectionId: f.policySectionId } : {}),
       evidenceLinks: f.evidenceLinks.filter((link) => link.trim()).map((link) => link.trim()),
       termsAccepted: true,
       ...(f.categoryId === "other" ? { categoryOther: f.categoryOther.trim() } : {}),
@@ -470,7 +463,17 @@ function ReportPage() {
     <>
       <PageHeader
         title="File a report"
-        description="Tell HR what happened. Fields marked * are required."
+        description={
+          <span data-tour-feature="report" className="flex items-start gap-1.5">
+            <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+            <span>
+              <span className="font-semibold text-foreground">
+                {reporterVisibility === "shown" ? "Reporter visibility:" : "Confidential:"}
+              </span>{" "}
+              {visibilityNotice} HR and the approvers will see it. Fields marked * are required.
+            </span>
+          </span>
+        }
       />
       <AlertDialog open={confirmSubmit} onOpenChange={setConfirmSubmit}>
         <ConfirmationContent
@@ -481,546 +484,537 @@ function ReportPage() {
         />
       </AlertDialog>
       <UnsavedGuard when={dirty && !busy} />
-      <Panel>
-        <form ref={formRef} onSubmit={submit} noValidate className="space-y-6">
-          <div
-            data-tour-feature="report"
-            className="flex items-start gap-3 rounded-xl bg-accent/50 p-4 text-sm"
-          >
-            <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
-            <p>
-              <span className="font-semibold">
-                {reporterVisibility === "shown"
-                  ? "Reporter Visibility Notice."
-                  : "Confidentiality Notice."}
-              </span>{" "}
-              <span className="text-muted-foreground">
-                {visibilityNotice} HR and the approvers who review it will also see your name.
-              </span>
-            </p>
-          </div>
+      <Panel className="xl:p-5">
+        {/* H-025: on laptop screens (xl and up) the form fits one screen in three columns;
+            long lists and the description scroll inside their own area. Phones and tablets stack. */}
+        <form ref={formRef} onSubmit={submit} noValidate className="space-y-5 xl:space-y-3">
           <FormError>{serverError}</FormError>
-
-          <Section n={1} title="Who is involved">
-            <Field
-              label="Reported Person *"
-              htmlFor="accused"
-              error={errors.accusedId ?? null}
-              hint="Search by name or employee ID. The ID tells apart people with the same name."
+          {/* Columns: Who is involved | What happened | When and where + Evidence. "What happened"
+              sets the height; the other two columns take no height of their own (h-0 +
+              min-h-full), so their lists scroll inside instead of growing the page. */}
+          <div className="space-y-5 xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)] xl:gap-6 xl:space-y-0 [&>*]:min-w-0">
+            <Section
+              n={1}
+              title="Who is involved"
+              className="xl:flex xl:h-0 xl:min-h-full xl:flex-col xl:overflow-y-auto xl:overscroll-contain"
             >
-              <Combobox
-                id="accused"
-                value={f.accusedId}
-                invalid={!!errors.accusedId}
-                options={personOpts}
-                placeholder={people.isLoading ? "Loading people…" : "Choose a person"}
-                searchPlaceholder="Search name or ID…"
-                onChange={(v) => {
-                  set("accusedId", v);
-                  setF((s) => ({
-                    ...s,
-                    accusedId: v,
-                    people: s.people.filter((p) => p.employeeId !== v),
-                  }));
-                }}
-              />
-            </Field>
-            <CasePeopleFields
-              value={f.people}
-              options={involvedOpts}
-              showErrors={!!errors.people}
-              onChange={(people) => {
-                set("people", people);
-                setF((s) => ({ ...s, people }));
-              }}
-            />
-            {errors.people && (
-              <p data-invalid className="text-xs text-destructive">
-                {errors.people}
-              </p>
-            )}
-          </Section>
-
-          <Section n={2} title="What happened">
-            <div className="grid min-w-0 gap-5 sm:grid-cols-2 [&>*]:min-w-0">
-              <Field label="Category *" htmlFor="category" error={errors.categoryId ?? null}>
+              <Field
+                label="Reported Person *"
+                htmlFor="accused"
+                error={errors.accusedId ?? null}
+                hint="Search by name or employee ID."
+              >
                 <Combobox
-                  id="category"
-                  invalid={!!errors.categoryId}
-                  value={f.categoryId}
-                  options={categoryOpts}
-                  placeholder="Choose a Category"
-                  searchPlaceholder="Search categories…"
+                  id="accused"
+                  value={f.accusedId}
+                  invalid={!!errors.accusedId}
+                  options={personOpts}
+                  placeholder={people.isLoading ? "Loading people…" : "Choose a person"}
+                  searchPlaceholder="Search name or ID…"
                   onChange={(v) => {
-                    set("categoryId", v);
-                    set("subcategory", "");
-                    set("subcategoryOther", "");
+                    set("accusedId", v);
+                    setF((s) => ({
+                      ...s,
+                      accusedId: v,
+                      people: s.people.filter((p) => p.employeeId !== v),
+                    }));
                   }}
                 />
               </Field>
-              {f.categoryId === "other" ? (
+              <CasePeopleFields
+                className="xl:flex xl:min-h-0 xl:flex-1 xl:flex-col"
+                value={f.people}
+                options={involvedOpts}
+                showErrors={!!errors.people}
+                onChange={(people) => {
+                  set("people", people);
+                  setF((s) => ({ ...s, people }));
+                }}
+              />
+              {errors.people && (
+                <p data-invalid className="text-xs text-destructive">
+                  {errors.people}
+                </p>
+              )}
+            </Section>
+
+            <Section n={2} title="What happened">
+              <div className="grid min-w-0 gap-5 sm:grid-cols-2 xl:gap-3 [&>*]:min-w-0">
+                <Field label="Category *" htmlFor="category" error={errors.categoryId ?? null}>
+                  <Combobox
+                    id="category"
+                    invalid={!!errors.categoryId}
+                    value={f.categoryId}
+                    options={categoryOpts}
+                    placeholder="Choose a Category"
+                    searchPlaceholder="Search categories…"
+                    onChange={(v) => {
+                      set("categoryId", v);
+                      set("subcategory", "");
+                      set("subcategoryOther", "");
+                    }}
+                  />
+                </Field>
+                {f.categoryId === "other" ? (
+                  <Field
+                    label="Describe the category *"
+                    htmlFor="catOther"
+                    error={errors.categoryOther ?? null}
+                  >
+                    <input
+                      id="catOther"
+                      className={cn(inputClass, errors.categoryOther && "border-destructive")}
+                      aria-invalid={!!errors.categoryOther || undefined}
+                      value={f.categoryOther}
+                      onChange={(e) => set("categoryOther", e.target.value)}
+                      placeholder="e.g. Misuse of company vehicle"
+                      maxLength={80}
+                    />
+                  </Field>
+                ) : (
+                  <Field label="Subcategory *" htmlFor="sub" error={errors.subcategory ?? null}>
+                    <Combobox
+                      id="sub"
+                      disabled={!category}
+                      invalid={!!errors.subcategory}
+                      value={f.subcategory}
+                      onChange={(v) => set("subcategory", v)}
+                      placeholder={category ? "Choose a subcategory" : "Pick a category first"}
+                      searchPlaceholder="Search subcategories…"
+                      options={
+                        category
+                          ? [
+                              ...category.subcategories.map((s) => ({ value: s, label: s })),
+                              { value: "Other", label: "Other" },
+                            ]
+                          : []
+                      }
+                    />
+                  </Field>
+                )}
+              </div>
+              {f.subcategory === "Other" && (
                 <Field
-                  label="Describe the category *"
-                  htmlFor="catOther"
-                  error={errors.categoryOther ?? null}
+                  label="Describe the subcategory *"
+                  htmlFor="subOther"
+                  error={errors.subcategoryOther ?? null}
                 >
                   <input
-                    id="catOther"
-                    className={cn(inputClass, errors.categoryOther && "border-destructive")}
-                    aria-invalid={!!errors.categoryOther || undefined}
-                    value={f.categoryOther}
-                    onChange={(e) => set("categoryOther", e.target.value)}
-                    placeholder="e.g. Misuse of company vehicle"
+                    id="subOther"
+                    className={cn(inputClass, errors.subcategoryOther && "border-destructive")}
+                    aria-invalid={!!errors.subcategoryOther || undefined}
+                    value={f.subcategoryOther}
+                    onChange={(e) => set("subcategoryOther", e.target.value)}
                     maxLength={80}
                   />
                 </Field>
-              ) : (
-                <Field label="Subcategory *" htmlFor="sub" error={errors.subcategory ?? null}>
-                  <Combobox
-                    id="sub"
-                    disabled={!category}
-                    invalid={!!errors.subcategory}
-                    value={f.subcategory}
-                    onChange={(v) => set("subcategory", v)}
-                    placeholder={category ? "Choose a subcategory" : "Choose a category first"}
-                    searchPlaceholder="Search subcategories…"
-                    options={
-                      category
-                        ? [
-                            ...category.subcategories.map((s) => ({ value: s, label: s })),
-                            { value: "Other", label: "Other" },
-                          ]
-                        : []
-                    }
-                  />
-                </Field>
               )}
-            </div>
-            {f.subcategory === "Other" && (
-              <Field
-                label="Describe the subcategory *"
-                htmlFor="subOther"
-                error={errors.subcategoryOther ?? null}
-              >
-                <input
-                  id="subOther"
-                  className={cn(inputClass, errors.subcategoryOther && "border-destructive")}
-                  aria-invalid={!!errors.subcategoryOther || undefined}
-                  value={f.subcategoryOther}
-                  onChange={(e) => set("subcategoryOther", e.target.value)}
-                  maxLength={80}
-                />
-              </Field>
-            )}
 
-            <Field
-              label="Policy concerned"
-              htmlFor="policy"
-              hint={
-                coc.data
-                  ? "The Code of Conduct section this goes against, if you know it."
-                  : "No Code of Conduct is published yet. HR will match the policy."
-              }
-            >
-              <Combobox
-                id="policy"
-                disabled={!coc.data}
-                value={policyValid || f.policySectionId === "none" ? f.policySectionId : ""}
-                onChange={(v) => set("policySectionId", v)}
-                placeholder={
-                  coc.isPending ? "Loading the Code of Conduct…" : "Choose a section (optional)"
-                }
-                searchPlaceholder="Search by number, title or words…"
-                empty="No section matches."
-                options={policyOpts}
-              />
-            </Field>
-
-            <Field
-              label="How do you know about this? *"
-              htmlFor="source"
-              error={errors.sourceId ?? null}
-            >
-              <Combobox
-                id="source"
-                invalid={!!errors.sourceId}
-                value={f.sourceId}
-                onChange={(v) => set("sourceId", v)}
-                placeholder="Choose one"
-                searchPlaceholder="Search sources…"
-                options={[
-                  ...(ref?.sources ?? []).map((s) => ({ value: s.id, label: s.name })),
-                  { value: "other", label: "Other" },
-                ]}
-              />
-            </Field>
-            {f.sourceId === "other" && (
               <Field
-                label="Please specify how you know about this *"
-                htmlFor="sourceOther"
-                error={errors.sourceOther ?? null}
-              >
-                <input
-                  id="sourceOther"
-                  className={cn(inputClass, errors.sourceOther && "border-destructive")}
-                  aria-invalid={!!errors.sourceOther || undefined}
-                  value={f.sourceOther}
-                  onChange={(e) => set("sourceOther", e.target.value)}
-                  maxLength={300}
-                />
-              </Field>
-            )}
-          </Section>
-
-          <Section n={3} title="When and where">
-            <div className="grid gap-5 sm:grid-cols-2">
-              <Field
-                label={f.multiDay ? "First date *" : "Date it happened *"}
-                htmlFor="from"
-                error={errors.incidentDateFrom ?? null}
-              >
-                <DatePicker
-                  id="from"
-                  max={todayIso()}
-                  invalid={!!errors.incidentDateFrom}
-                  value={f.incidentDateFrom}
-                  onChange={(value) => set("incidentDateFrom", value)}
-                />
-              </Field>
-              {f.multiDay && (
-                <Field label="Last date *" htmlFor="to" error={errors.incidentDateTo ?? null}>
-                  <DatePicker
-                    id="to"
-                    min={f.incidentDateFrom || undefined}
-                    max={todayIso()}
-                    invalid={!!errors.incidentDateTo}
-                    value={f.incidentDateTo}
-                    onChange={(value) => set("incidentDateTo", value)}
-                  />
-                </Field>
-              )}
-            </div>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                className="size-4 accent-[var(--primary)]"
-                checked={f.multiDay}
-                onChange={(e) =>
-                  setF((s) => ({ ...s, multiDay: e.target.checked, incidentDateTo: "" }))
-                }
-              />
-              It happened over more than one day
-            </label>
-            <div className="grid gap-5 sm:grid-cols-2">
-              <Field label="Location *" htmlFor="loc" error={errors.locationId ?? null}>
-                {ref && ref.locations.length === 0 ? (
-                  <p
-                    id="loc"
-                    role="status"
-                    className="rounded-xl border border-dashed border-border bg-muted px-3 py-2.5 text-sm text-muted-foreground"
-                  >
-                    No locations available. Ask HR to add one in Settings.
-                  </p>
-                ) : (
-                  <Combobox
-                    id="loc"
-                    invalid={!!errors.locationId}
-                    value={f.locationId === "unknown" ? "" : f.locationId}
-                    disabled={f.locationId === "unknown"}
-                    onChange={pickLocation}
-                    placeholder="Choose a location"
-                    searchPlaceholder="Search locations…"
-                    options={(ref?.locations ?? []).map((s) => ({ value: s.id, label: s.name }))}
-                  />
-                )}
-                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-normal">
-                  <input
-                    type="checkbox"
-                    className="size-4 accent-[var(--primary)]"
-                    checked={f.locationId === "unknown"}
-                    onChange={(e) => pickLocation(e.target.checked ? "unknown" : "")}
-                  />
-                  I don&apos;t remember the location
-                </label>
-              </Field>
-              <Field
-                label="Department where it happened *"
-                htmlFor="dep"
-                error={errors.departmentId ?? null}
-                hint={ref?.departments.length === 0 ? "No departments set up yet." : null}
+                label="How do you know about this? *"
+                htmlFor="source"
+                error={errors.sourceId ?? null}
               >
                 <Combobox
-                  id="dep"
-                  invalid={!!errors.departmentId}
-                  value={f.departmentId}
-                  onChange={(v) => set("departmentId", v)}
-                  placeholder="Choose a department"
-                  searchPlaceholder="Search departments…"
-                  options={deptOpts}
+                  id="source"
+                  invalid={!!errors.sourceId}
+                  value={f.sourceId}
+                  onChange={(v) => set("sourceId", v)}
+                  placeholder="Choose one"
+                  searchPlaceholder="Search sources…"
+                  options={[
+                    ...(ref?.sources ?? []).map((s) => ({ value: s.id, label: s.name })),
+                    { value: "other", label: "Other" },
+                  ]}
                 />
               </Field>
-            </div>
-            {f.departmentId === "other" && (
-              <Field
-                label="Department name *"
-                htmlFor="depOther"
-                error={errors.departmentOther ?? null}
-              >
-                <input
-                  id="depOther"
-                  className={cn(inputClass, errors.departmentOther && "border-destructive")}
-                  aria-invalid={!!errors.departmentOther || undefined}
-                  value={f.departmentOther}
-                  onChange={(e) => set("departmentOther", e.target.value)}
-                  maxLength={60}
-                />
-              </Field>
-            )}
-          </Section>
-
-          <Section
-            n={4}
-            title="Describe what happened"
-            hint="Stick to facts: what you saw or heard, when, and who was there."
-          >
-            <div className="space-y-1.5">
-              <label htmlFor="desc" className="sr-only">
-                Description *
-              </label>
-              <textarea
-                id="desc"
-                rows={8}
-                maxLength={DESCRIPTION_MAX + 200}
-                value={f.description}
-                onChange={(e) => set("description", e.target.value)}
-                aria-invalid={!!errors.description || undefined}
-                aria-describedby={cn("desc-count desc-minimum", errors.description && "desc-error")}
-                className={cn(
-                  inputClass,
-                  "h-auto min-h-[180px] resize-y py-2.5 leading-6",
-                  errors.description && "border-destructive",
-                )}
-                placeholder="On [date], at [place], I saw…"
-              />
-              <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 text-xs">
-                <span id="desc-minimum" className="text-muted-foreground">
-                  Minimum of {DESCRIPTION_MIN} characters.
-                </span>
-                <span
-                  id="desc-count"
-                  className={cn(
-                    "shrink-0 tabular-nums",
-                    descLen > DESCRIPTION_MAX
-                      ? "font-bold text-destructive"
-                      : descLen < DESCRIPTION_MIN
-                        ? "text-muted-foreground"
-                        : "font-semibold text-success",
-                  )}
+              {f.sourceId === "other" && (
+                <Field
+                  label="Please specify how you know about this *"
+                  htmlFor="sourceOther"
+                  error={errors.sourceOther ?? null}
                 >
-                  {descLen} {descLen === 1 ? "character" : "characters"}
-                </span>
-              </div>
-              {errors.description && (
-                <p id="desc-error" className="text-xs font-medium text-destructive">
-                  {errors.description}
-                </p>
+                  <input
+                    id="sourceOther"
+                    className={cn(inputClass, errors.sourceOther && "border-destructive")}
+                    aria-invalid={!!errors.sourceOther || undefined}
+                    value={f.sourceOther}
+                    onChange={(e) => set("sourceOther", e.target.value)}
+                    maxLength={300}
+                  />
+                </Field>
               )}
-              <PrivacyNote>
-                {reporterVisibility === "shown"
-                  ? "HR and the approvers read this. The person you report does not see your raw words — they receive a formal Notice to Explain from HR — though your name will be visible to them."
-                  : "HR and the approvers read this. The person you report does not see your words or your name — they receive a formal Notice to Explain from HR."}
-              </PrivacyNote>
-            </div>
-          </Section>
 
-          <Section
-            n={5}
-            title="Evidence"
-            hint={`Optional. Photos, videos, audio or PDF — up to ${MAX_FILES} files, ${MAX_EVIDENCE_MB} MB each. You can also attach up to ${MAX_EVIDENCE_LINKS} links.`}
-          >
-            <PrivacyNote>
-              Only HR and the people assigned to the case can open your files. Each view is checked.
-            </PrivacyNote>
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDrag(true);
-              }}
-              onDragLeave={() => setDrag(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDrag(false);
-                addFiles(e.dataTransfer.files);
-              }}
-              className={cn(
-                "flex flex-col items-center rounded-xl border-2 border-dashed px-4 py-8 text-center transition-colors",
-                drag ? "border-brand bg-secondary" : "border-input bg-muted/60",
-              )}
-              data-invalid={!!errors.files || undefined}
-            >
-              <Upload className="size-6 text-primary" />
-              <p className="mt-2 text-sm font-semibold">Drag files here or</p>
-              <Button
-                type="button"
-                variant="outline"
-                className="mt-2"
-                onClick={() => fileInput.current?.click()}
-                disabled={files.length >= MAX_FILES}
-              >
-                <Paperclip />
-                Choose files
-              </Button>
-              <input
-                ref={fileInput}
-                type="file"
-                multiple
-                hidden
-                accept="image/*,video/*,audio/*,application/pdf"
-                onChange={(e) => {
-                  addFiles(e.target.files);
-                  e.target.value = "";
-                }}
-              />
-            </div>
-            {errors.files && <p className="text-xs font-medium text-destructive">{errors.files}</p>}
-            {files.length > 0 && (
-              <ul className="space-y-2">
-                {files.map((file, i) => {
-                  const Icon = fileIcon(file.type);
-                  return (
-                    <li
-                      key={`${file.name}-${i}`}
-                      className="flex items-center gap-3 rounded-lg border border-border px-3 py-2"
-                    >
-                      <Icon className="size-5 shrink-0 text-primary" />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium">{file.name}</span>
-                        <span className="text-xs text-muted-foreground">{fileSize(file.size)}</span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setFiles((s) => s.filter((_, j) => j !== i))}
-                        aria-label={`Remove ${file.name}`}
-                        className="flex size-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                      >
-                        <Trash2 className="size-4" />
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            <div className="space-y-3 rounded-xl border border-border p-4">
-              <div>
-                <h3 className="flex items-center gap-2 text-sm font-semibold">
-                  <Link2 className="size-4 text-primary" />
-                  Evidence links
-                </h3>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Add a Google Drive, OneDrive, Dropbox, or other shared link. Make sure HR and the
-                  approvers have access.
+              <div className="space-y-1.5">
+                <label htmlFor="desc" className="block text-sm font-semibold">
+                  Describe what happened *
+                </label>
+                <p id="desc-hint" className="text-xs text-muted-foreground">
+                  Stick to facts: what you saw or heard, when, and who was there.
                 </p>
+                <textarea
+                  id="desc"
+                  rows={8}
+                  maxLength={DESCRIPTION_MAX + 200}
+                  value={f.description}
+                  onChange={(e) => set("description", e.target.value)}
+                  aria-invalid={!!errors.description || undefined}
+                  aria-describedby={cn(
+                    "desc-hint desc-count desc-minimum",
+                    errors.description && "desc-error",
+                  )}
+                  className={cn(
+                    inputClass,
+                    "h-auto min-h-[180px] resize-y py-2.5 leading-6",
+                    "xl:h-28 xl:min-h-0 xl:resize-none xl:overflow-y-auto",
+                    errors.description && "border-destructive",
+                  )}
+                  placeholder="On [date], at [place], I saw…"
+                />
+                <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 text-xs">
+                  <span id="desc-minimum" className="text-muted-foreground">
+                    Minimum of {DESCRIPTION_MIN} characters.
+                  </span>
+                  <span
+                    id="desc-count"
+                    className={cn(
+                      "shrink-0 tabular-nums",
+                      descLen > DESCRIPTION_MAX
+                        ? "font-bold text-destructive"
+                        : descLen < DESCRIPTION_MIN
+                          ? "text-muted-foreground"
+                          : "font-semibold text-success",
+                    )}
+                  >
+                    {descLen} {descLen === 1 ? "character" : "characters"}
+                  </span>
+                </div>
+                {errors.description && (
+                  <p id="desc-error" className="text-xs font-medium text-destructive">
+                    {errors.description}
+                  </p>
+                )}
+                <PrivacyNote>
+                  {reporterVisibility === "shown"
+                    ? "Only HR and the approvers read this. The person you report gets a formal Notice to Explain, not your words."
+                    : "Only HR and the approvers read this. The person you report gets a formal Notice to Explain, not your words or your name."}
+                </PrivacyNote>
               </div>
-              {f.evidenceLinks.map((link, i) => {
-                const invalid = !!link.trim() && !normalizeEvidenceUrl(link);
-                return (
-                  <div key={i} className="flex items-end gap-2">
-                    <div className="min-w-0 flex-1">
-                      <Field label={`Evidence link ${i + 1}`} htmlFor={`evidence-link-${i}`}>
-                        <input
-                          id={`evidence-link-${i}`}
-                          type="url"
-                          value={link}
-                          maxLength={2048}
-                          placeholder="https://drive.google.com/…"
-                          className={cn(
-                            inputClass,
-                            errors.evidenceLinks && invalid && "border-destructive",
-                          )}
-                          aria-invalid={(!!errors.evidenceLinks && invalid) || undefined}
-                          aria-describedby={
-                            errors.evidenceLinks ? "evidence-links-error" : undefined
-                          }
-                          onChange={(e) =>
-                            set(
-                              "evidenceLinks",
-                              f.evidenceLinks.map((v, j) => (j === i ? e.target.value : v)),
-                            )
-                          }
+            </Section>
+
+            <div className="space-y-5 border-t border-border pt-6 xl:flex xl:h-0 xl:min-h-full xl:flex-col xl:gap-3 xl:space-y-0 xl:overflow-y-auto xl:overscroll-contain xl:border-t-0 xl:pt-0">
+              <Section n={3} title="When and where" className="xl:shrink-0">
+                {/* On laptops the "more than one day" box sits beside the date label to save a row. */}
+                <div className="relative space-y-5 xl:space-y-0">
+                  <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-1 xl:gap-3">
+                    <Field
+                      label={f.multiDay ? "First date *" : "Date it happened *"}
+                      htmlFor="from"
+                      error={errors.incidentDateFrom ?? null}
+                    >
+                      <DatePicker
+                        id="from"
+                        max={todayIso()}
+                        invalid={!!errors.incidentDateFrom}
+                        value={f.incidentDateFrom}
+                        onChange={(value) => set("incidentDateFrom", value)}
+                      />
+                    </Field>
+                    {f.multiDay && (
+                      <Field label="Last date *" htmlFor="to" error={errors.incidentDateTo ?? null}>
+                        <DatePicker
+                          id="to"
+                          min={f.incidentDateFrom || undefined}
+                          max={todayIso()}
+                          invalid={!!errors.incidentDateTo}
+                          value={f.incidentDateTo}
+                          onChange={(value) => set("incidentDateTo", value)}
                         />
                       </Field>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="size-11 shrink-0"
-                      aria-label={`Remove evidence link ${i + 1}`}
-                      onClick={() =>
-                        set(
-                          "evidenceLinks",
-                          f.evidenceLinks.filter((_, j) => j !== i),
-                        )
-                      }
-                    >
-                      <Trash2 className="size-4" />
-                    </Button>
+                    )}
                   </div>
-                );
-              })}
-              {errors.evidenceLinks && (
+                  <label className="flex items-center gap-2 text-sm xl:absolute xl:right-0 xl:top-0 xl:h-5 xl:text-xs">
+                    <input
+                      type="checkbox"
+                      className="size-4 accent-[var(--primary)]"
+                      checked={f.multiDay}
+                      onChange={(e) =>
+                        setF((s) => ({ ...s, multiDay: e.target.checked, incidentDateTo: "" }))
+                      }
+                    />
+                    <span className="xl:hidden">It happened over more than one day</span>
+                    <span className="hidden xl:inline">More than one day</span>
+                  </label>
+                </div>
+                <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-1 xl:gap-3">
+                  <Field label="Location *" htmlFor="loc" error={errors.locationId ?? null}>
+                    {ref && ref.locations.length === 0 ? (
+                      <p
+                        id="loc"
+                        role="status"
+                        className="rounded-xl border border-dashed border-border bg-muted px-3 py-2.5 text-sm text-muted-foreground"
+                      >
+                        No locations available. Ask HR to add one in Settings.
+                      </p>
+                    ) : (
+                      <Combobox
+                        id="loc"
+                        invalid={!!errors.locationId}
+                        value={f.locationId === "unknown" ? "" : f.locationId}
+                        disabled={f.locationId === "unknown"}
+                        onChange={pickLocation}
+                        placeholder="Choose a location"
+                        searchPlaceholder="Search locations…"
+                        options={(ref?.locations ?? []).map((s) => ({
+                          value: s.id,
+                          label: s.name,
+                        }))}
+                      />
+                    )}
+                    <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-normal xl:min-h-5">
+                      <input
+                        type="checkbox"
+                        className="size-4 accent-[var(--primary)]"
+                        checked={f.locationId === "unknown"}
+                        onChange={(e) => pickLocation(e.target.checked ? "unknown" : "")}
+                      />
+                      I don&apos;t remember the location
+                    </label>
+                  </Field>
+                  <Field
+                    label="Department where it happened *"
+                    htmlFor="dep"
+                    error={errors.departmentId ?? null}
+                    hint={ref?.departments.length === 0 ? "No departments set up yet." : null}
+                  >
+                    <Combobox
+                      id="dep"
+                      invalid={!!errors.departmentId}
+                      value={f.departmentId}
+                      onChange={(v) => set("departmentId", v)}
+                      placeholder="Choose a department"
+                      searchPlaceholder="Search departments…"
+                      options={deptOpts}
+                    />
+                  </Field>
+                </div>
+                {f.departmentId === "other" && (
+                  <Field
+                    label="Department name *"
+                    htmlFor="depOther"
+                    error={errors.departmentOther ?? null}
+                  >
+                    <input
+                      id="depOther"
+                      className={cn(inputClass, errors.departmentOther && "border-destructive")}
+                      aria-invalid={!!errors.departmentOther || undefined}
+                      value={f.departmentOther}
+                      onChange={(e) => set("departmentOther", e.target.value)}
+                      maxLength={60}
+                    />
+                  </Field>
+                )}
+              </Section>
+
+              <Section
+                n={4}
+                className="xl:flex xl:min-h-0 xl:flex-1 xl:flex-col"
+                title="Evidence"
+                hint={`Optional. Up to ${MAX_FILES} files and ${MAX_EVIDENCE_LINKS} links. Only HR and reviewers can open them.`}
+              >
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDrag(true);
+                  }}
+                  onDragLeave={() => setDrag(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDrag(false);
+                    addFiles(e.dataTransfer.files);
+                  }}
+                  className={cn(
+                    "flex flex-wrap items-center gap-2 rounded-xl border-2 border-dashed px-3 py-2.5 transition-colors xl:px-2 xl:py-1",
+                    drag ? "border-brand bg-secondary" : "border-input bg-muted/60",
+                  )}
+                  data-invalid={!!errors.files || undefined}
+                >
+                  <Upload
+                    className="size-5 shrink-0 text-primary max-xl:inline xl:hidden"
+                    aria-hidden
+                  />
+                  <span className="text-sm font-semibold xl:hidden">
+                    Drag photos, video, audio or PDF ({MAX_EVIDENCE_MB} MB each) here, or
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-9"
+                    onClick={() => fileInput.current?.click()}
+                    disabled={files.length >= MAX_FILES}
+                    title={`Or drag them here. Photos, video, audio or PDF, up to ${MAX_EVIDENCE_MB} MB each.`}
+                  >
+                    <Paperclip />
+                    Choose files
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-9"
+                    disabled={f.evidenceLinks.length >= MAX_EVIDENCE_LINKS}
+                    onClick={() => set("evidenceLinks", [...f.evidenceLinks, ""])}
+                  >
+                    <Link2 className="size-4" />
+                    Add link
+                  </Button>
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    multiple
+                    hidden
+                    accept="image/*,video/*,audio/*,application/pdf"
+                    onChange={(e) => {
+                      addFiles(e.target.files);
+                      e.target.value = "";
+                    }}
+                  />
+                </div>
+                {errors.files && (
+                  <p className="text-xs font-medium text-destructive">{errors.files}</p>
+                )}
+                {(files.length > 0 || f.evidenceLinks.length > 0) && (
+                  <div className="space-y-2 xl:min-h-16 xl:flex-1 xl:overflow-y-auto xl:overscroll-contain xl:pr-1">
+                    {files.length > 0 && (
+                      <ul className="space-y-2">
+                        {files.map((file, i) => {
+                          const Icon = fileIcon(file.type);
+                          return (
+                            <li
+                              key={`${file.name}-${i}`}
+                              className="flex items-center gap-3 rounded-lg border border-border px-3 py-1.5"
+                            >
+                              <Icon className="size-5 shrink-0 text-primary" />
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-sm font-medium">
+                                  {file.name}
+                                </span>
+                                <span className="text-xs text-muted-foreground">
+                                  {fileSize(file.size)}
+                                </span>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setFiles((s) => s.filter((_, j) => j !== i))}
+                                aria-label={`Remove ${file.name}`}
+                                className="flex size-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                              >
+                                <Trash2 className="size-4" />
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                    {f.evidenceLinks.map((link, i) => {
+                      const invalid = !!link.trim() && !normalizeEvidenceUrl(link);
+                      return (
+                        <div key={i} className="flex items-end gap-2">
+                          <div className="min-w-0 flex-1">
+                            <Field label={`Evidence link ${i + 1}`} htmlFor={`evidence-link-${i}`}>
+                              <input
+                                id={`evidence-link-${i}`}
+                                type="url"
+                                value={link}
+                                maxLength={2048}
+                                placeholder="https://drive.google.com/…"
+                                className={cn(
+                                  inputClass,
+                                  errors.evidenceLinks && invalid && "border-destructive",
+                                )}
+                                aria-invalid={(!!errors.evidenceLinks && invalid) || undefined}
+                                aria-describedby={
+                                  errors.evidenceLinks ? "evidence-links-error" : undefined
+                                }
+                                onChange={(e) =>
+                                  set(
+                                    "evidenceLinks",
+                                    f.evidenceLinks.map((v, j) => (j === i ? e.target.value : v)),
+                                  )
+                                }
+                              />
+                            </Field>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="size-11 shrink-0"
+                            aria-label={`Remove evidence link ${i + 1}`}
+                            onClick={() =>
+                              set(
+                                "evidenceLinks",
+                                f.evidenceLinks.filter((_, j) => j !== i),
+                              )
+                            }
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                {errors.evidenceLinks && (
+                  <p
+                    id="evidence-links-error"
+                    data-invalid
+                    className="text-xs font-medium text-destructive"
+                  >
+                    {errors.evidenceLinks}
+                  </p>
+                )}
+              </Section>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-3 border-t border-border pt-5 sm:flex-row sm:items-end sm:justify-between xl:pt-3">
+            <div className="space-y-1">
+              <label className="flex items-start gap-3 text-sm">
+                <Checkbox
+                  id="terms-ack"
+                  checked={f.termsAck}
+                  onCheckedChange={(v) => set("termsAck", v === true)}
+                  aria-invalid={!!errors.termsAck}
+                  className="mt-0.5"
+                />
+                <span>
+                  I confirm this report is true to the best of my knowledge and I agree to the{" "}
+                  <Link to="/terms" className="font-semibold text-primary hover:underline">
+                    Terms and Conditions
+                  </Link>
+                </span>
+              </label>
+              {errors.termsAck && (
                 <p
-                  id="evidence-links-error"
+                  id="terms-ack-error"
                   data-invalid
                   className="text-xs font-medium text-destructive"
                 >
-                  {errors.evidenceLinks}
+                  {errors.termsAck}
                 </p>
               )}
-              <Button
-                type="button"
-                variant="outline"
-                disabled={f.evidenceLinks.length >= MAX_EVIDENCE_LINKS}
-                onClick={() => set("evidenceLinks", [...f.evidenceLinks, ""])}
-              >
-                <Plus className="size-4" />
-                Add link
-              </Button>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-7 text-xs text-muted-foreground">
+                <span>You'll get a case code and a tracking key to follow your report.</span>
+                <DraftStatus savedAt={draft.savedAt} dirty={dirty} />
+              </div>
             </div>
-          </Section>
-
-          <div className="space-y-2 border-t border-border pt-6">
-            <label className="flex items-start gap-3 text-sm">
-              <Checkbox
-                id="terms-ack"
-                checked={f.termsAck}
-                onCheckedChange={(v) => set("termsAck", v === true)}
-                aria-invalid={!!errors.termsAck}
-                className="mt-0.5"
-              />
-              <span>
-                I confirm this report is true to the best of my knowledge and I agree to the{" "}
-                <Link to="/terms" className="font-semibold text-primary hover:underline">
-                  Terms and Conditions
-                </Link>
-              </span>
-            </label>
-            {errors.termsAck && (
-              <p id="terms-ack-error" data-invalid className="text-xs font-medium text-destructive">
-                {errors.termsAck}
-              </p>
-            )}
-          </div>
-
-          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="space-y-1">
-              <p className="text-xs font-medium text-foreground">{visibilityNotice}</p>
-              <p className="text-xs text-muted-foreground">
-                You'll get a case code and a tracking key to follow your report.
-              </p>
-              <DraftStatus savedAt={draft.savedAt} dirty={dirty} />
-            </div>
-            <Button type="submit" disabled={busy || !f.termsAck} className="h-11 rounded-xl px-6">
+            <Button
+              type="submit"
+              disabled={busy || !f.termsAck}
+              className="h-11 shrink-0 rounded-xl px-6"
+            >
               {busy ? "Submitting…" : "Submit report"}
               <Send />
             </Button>
