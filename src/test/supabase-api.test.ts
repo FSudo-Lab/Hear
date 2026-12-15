@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { NOT_YET, createSupabaseApi, isValidSignatureDataUrl } from "../lib/supabase/api";
+import { createSupabaseApi, isValidSignatureDataUrl } from "../lib/supabase/api";
 
 /** A small stand-in for the Supabase client: auth calls and `from(table)` reads. */
 function fakeSupabase(opts: {
@@ -201,9 +201,10 @@ describe("Supabase backend (H-019)", () => {
     ).rejects.toThrow("HR can invite employees and approvers only.");
   });
 
-  it("says clearly which features are not on Supabase yet", async () => {
-    const { sb } = fakeSupabase({});
-    await expect(createSupabaseApi(sb).listCases({})).rejects.toThrow(NOT_YET);
+  it("reads the case chat through the database function", async () => {
+    const { sb, calls } = fakeSupabase({});
+    await createSupabaseApi(sb).listMessages("c1", "group");
+    expect(calls.rpc).toContainEqual(["list_messages", { p_case: "c1", p_channel: "group" }]);
   });
 
   it("requires agreeing to the terms at sign-up and records it with the account", async () => {
@@ -329,9 +330,16 @@ describe("Supabase backend (H-020 Approver privilege)", () => {
     );
   });
 
-  it("sends the Give approver privilege choice with the invitation", async () => {
+  it("creates the account with a temporary password and the Give approver privilege choice", async () => {
     const { sb, rpcs } = recordingSupabase({
-      data: { id: "i1", email: "n@acme.test", name: "N", role: "employee", give_approver: true },
+      data: {
+        profile: profile({
+          email: "n@acme.test",
+          approver_tagged: true,
+          must_change_password: true,
+        }),
+        tempPassword: "Hear-ABC234",
+      },
     });
     const inv = await createSupabaseApi(sb).inviteUser({
       name: "N",
@@ -341,7 +349,7 @@ describe("Supabase backend (H-020 Approver privilege)", () => {
       giveApprover: true,
     });
     expect(rpcs[0]).toEqual([
-      "invite_user",
+      "create_account",
       {
         p_name: "N",
         p_email: "n@acme.test",
@@ -350,7 +358,8 @@ describe("Supabase backend (H-020 Approver privilege)", () => {
         p_give_approver: true,
       },
     ]);
-    expect(inv.giveApprover).toBe(true);
+    expect("tempPassword" in inv && inv.tempPassword).toBe("Hear-ABC234");
+    expect("profile" in inv && inv.profile.isApprover && inv.profile.mustChangePassword).toBe(true);
   });
 
   it("filters approvers only, pages, and keeps search text from changing the filter", async () => {
@@ -403,5 +412,160 @@ describe("Supabase backend (H-020 Approver privilege)", () => {
     const { sb, rpcs } = recordingSupabase({ data: 2 });
     expect(await createSupabaseApi(sb).countPendingApprovals("u2")).toBe(2);
     expect(rpcs[0]).toEqual(["count_pending_approvals", { p_user: "u2" }]);
+  });
+});
+
+describe("Supabase backend (H-019.2 reports)", () => {
+  const row = (over: object) => ({
+    id: "c1",
+    code: "HEAR-26-AAAA",
+    status: "investigation",
+    category: "Misconduct",
+    subcategory: "Attendance",
+    severity: "low",
+    department: "Sales",
+    accusedName: "Leo Garcia",
+    relation: "hr",
+    incidentDate: "2026-12-01",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    updatedAt: "2026-12-02T00:00:00.000Z",
+    nteDueAt: null,
+    needsMyAction: false,
+    categoryId: "cat1",
+    departmentId: "dep1",
+    ...over,
+  });
+
+  it("filters and sorts cases from the database and drops the filter ids", async () => {
+    const { sb, rpcs } = recordingSupabase({
+      data: [
+        row({ id: "a", severity: "low" }),
+        row({ id: "b", severity: "critical", status: "closed" }),
+        row({ id: "c", severity: "high", categoryId: "cat2" }),
+      ],
+    });
+    const api = createSupabaseApi(sb);
+    const open = await api.listCases({ status: "open", sort: "severity" });
+    expect(rpcs[0]![0]).toBe("list_cases");
+    expect(open.map((c) => c.id)).toEqual(["c", "a"]);
+    expect(open[0]).not.toHaveProperty("categoryId");
+    expect(open[0]).not.toHaveProperty("departmentId");
+    const byCat = await api.listCases({ categoryId: "cat2" });
+    expect(byCat.map((c) => c.id)).toEqual(["c"]);
+    const search = await api.listCases({ q: "hear-26" });
+    expect(search).toHaveLength(3);
+  });
+
+  it("files a report with cleaned links and checks files before filing", async () => {
+    const { sb, rpcs } = recordingSupabase({
+      data: { id: "c9", code: "HEAR-26-BBBB" },
+    });
+    const api = createSupabaseApi(sb);
+    const input = {
+      accusedId: "u2",
+      involvedIds: [],
+      categoryId: "cat1",
+      subcategory: "Attendance",
+      severity: "low" as const,
+      sourceId: "src1",
+      incidentDateFrom: "2026-12-01",
+      locationId: "unknown",
+      departmentId: "dep1",
+      description: "x".repeat(60),
+      evidenceLinks: [" https://Drive.example.com/a "],
+      termsAccepted: true,
+    };
+    await expect(
+      api.submitReport(input, [new File(["x"], "a.html", { type: "text/html" })]),
+    ).rejects.toThrow(/is not supported/);
+    expect(rpcs).toHaveLength(0);
+    const r = await api.submitReport(input, []);
+    expect(r.code).toBe("HEAR-26-BBBB");
+    expect(rpcs[0]![0]).toBe("submit_report");
+    expect((rpcs[0]![1] as { p: { evidenceLinks: string[] } }).p.evidenceLinks).toEqual([
+      "https://drive.example.com/a",
+    ]);
+    await expect(api.submitReport({ ...input, evidenceLinks: ["ftp://x"] }, [])).rejects.toThrow(
+      /valid evidence link/,
+    );
+  });
+
+  it("decides through the database and passes its first-decision message through", async () => {
+    const { sb, calls } = fakeSupabase({
+      rpcError: {
+        message: "This report was already decided by Paula Lim. Refresh to see the latest status.",
+      },
+    });
+    await expect(
+      createSupabaseApi(sb).decideReport("c1", false, "Not enough proof."),
+    ).rejects.toThrow("already decided by Paula Lim");
+    expect(calls.rpc).toContainEqual([
+      "decide_report",
+      { p_case: "c1", p_approve: false, p_remarks: "Not enough proof." },
+    ]);
+  });
+
+  it("reads departments without a location (H-012.3)", async () => {
+    const { sb } = recordingSupabase({
+      data: [{ id: "d1", name: "Sales", active: true, location_id: null, subcategories: [] }],
+    });
+    const ref = await createSupabaseApi(sb).getReferenceData();
+    expect(ref.departments).toEqual([{ id: "d1", name: "Sales", active: true }]);
+  });
+
+  it("saves report options through the database function", async () => {
+    const { sb, rpcs } = recordingSupabase({ data: null });
+    await createSupabaseApi(sb).saveRefItem("categories", {
+      name: "Theft",
+      subcategories: ["Cash"],
+    });
+    expect(rpcs[0]).toEqual([
+      "save_ref_item",
+      { p_kind: "categories", p_id: null, p_name: "Theft", p_subcategories: ["Cash"] },
+    ]);
+  });
+});
+
+describe("Supabase backend (H-019.2 notices)", () => {
+  it("saves and sends notices through the database", async () => {
+    const doc = { id: "d1", kind: "nte", version: 1, status: "pending_approval", fields: {} };
+    const { sb, rpcs } = recordingSupabase({ data: doc });
+    const api = createSupabaseApi(sb);
+    const saved = await api.saveDocument(
+      "c1",
+      "nte",
+      { to: "Leo" },
+      { submit: true, signature: false, aiAssisted: true },
+    );
+    expect(saved.id).toBe("d1");
+    expect(rpcs[0]).toEqual([
+      "save_document",
+      {
+        p_case: "c1",
+        p_kind: "nte",
+        p_fields: { to: "Leo" },
+        p_submit: true,
+        p_signature: false,
+        p_ai_assisted: true,
+      },
+    ]);
+    await api.proceedWithoutExplanation("c1");
+    expect(rpcs[1]).toEqual(["proceed_without_explanation", { p_case: "c1" }]);
+  });
+
+  it("passes the first-decision message through when a notice was already decided", async () => {
+    const { sb, calls } = fakeSupabase({
+      rpcError: {
+        message:
+          "This Notice to Explain was already decided by Dante Villanueva. Refresh to see the latest version.",
+      },
+    });
+    await expect(createSupabaseApi(sb).decideDocument("d1", true, "", true)).rejects.toThrow(
+      "already decided by Dante Villanueva",
+    );
+    expect(calls.rpc).toContainEqual([
+      "decide_document",
+      { p_doc: "d1", p_approve: true, p_remarks: "", p_sign: true },
+    ]);
   });
 });

@@ -222,7 +222,6 @@ function ReportPage() {
   const [done, setDone] = useState<{
     id: string;
     code: string;
-    trackingToken: string;
     reporterNameVisibility: ReporterNameVisibility;
     reportedName: string;
     noticeError: string | null;
@@ -1006,7 +1005,7 @@ function ReportPage() {
                 </p>
               )}
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-7 text-xs text-muted-foreground">
-                <span>You'll get a case code and a tracking key to follow your report.</span>
+                <span>You'll get a case code. Follow your report under My cases.</span>
                 <DraftStatus savedAt={draft.savedAt} dirty={dirty} />
               </div>
             </div>
@@ -1074,7 +1073,6 @@ function Confirmation({
   result: {
     id: string;
     code: string;
-    trackingToken: string;
     reporterNameVisibility: ReporterNameVisibility;
     reportedName: string;
     noticeError: string | null;
@@ -1087,14 +1085,11 @@ function Confirmation({
         <CheckCircle2 className="mx-auto size-12 text-success" />
         <h1 className="mt-4 text-2xl font-semibold">Report submitted</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Thank you for speaking up. Save these two codes — you need both to check the status
-          without signing in.
+          Thank you for speaking up. Follow your report under My cases; this case code identifies
+          it.
         </p>
         <dl className="mt-6 space-y-3 text-left">
-          {[
-            { k: "Case code", v: result.code },
-            { k: "Tracking key", v: result.trackingToken },
-          ].map((r) => (
+          {[{ k: "Case code", v: result.code }].map((r) => (
             <div
               key={r.k}
               className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted px-4 py-3"
@@ -1107,13 +1102,6 @@ function Confirmation({
             </div>
           ))}
         </dl>
-        <div className="mt-3">
-          <CopyButton
-            text={`Hear case code: ${result.code}\nTracking key: ${result.trackingToken}`}
-            label="both codes"
-            caption="Copy both codes"
-          />
-        </div>
         <p className="mt-5 flex items-center justify-center gap-2 text-xs text-muted-foreground">
           <Lock className="size-3.5" />
           {result.reporterNameVisibility === "shown"

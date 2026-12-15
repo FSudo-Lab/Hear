@@ -48,7 +48,6 @@ export interface UserRec {
 export interface CaseRec {
   id: string;
   code: string;
-  trackingToken: string;
   reporterId: string;
   accusedId: string;
   involvedIds: string[];
@@ -494,7 +493,6 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
   const c1: CaseRec = {
     id: "c1",
     code: "HEAR-26-7KQ4",
-    trackingToken: "K9P2XM",
     reporterId: "u_ethan",
     accusedId: "u_leo",
     involvedIds: ["u_mia"],
@@ -528,7 +526,6 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
   const c2: CaseRec = {
     id: "c2",
     code: "HEAR-26-M3TD",
-    trackingToken: "R7WQ4B",
     reporterId: "u_mia",
     accusedId: "u_ethan",
     involvedIds: [],

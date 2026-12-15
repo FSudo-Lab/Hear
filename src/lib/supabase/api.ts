@@ -6,18 +6,51 @@
  * password reset and change, the signed-in user's profile and eSignature,
  * invitations, company settings, notifications and the Terms and Conditions. H-020 adds the
  * account list and edits, the Approver privilege, the approver picker, reference lists (read
- * only) and the System Admin's audit log. The other methods say
- * clearly that the feature is not on Supabase yet; each moves over in its own
- * ticket. Access rules live in the database (RLS), not here: this file only
+ * only) and the System Admin's audit log. H-019.2 adds reports: filing, listing, opening,
+ * and deciding them, the dashboard and recent activity, the people picker, the
+ * published Code of Conduct (read only) and editing the report options, then the
+ * notices: drafting and sending the NTE and NOD, approving or returning them, the
+ * written explanation and proceeding after the explanation deadline, and finally everything
+ * else: people in a case and case invitations, the case chat, evidence files (private Storage
+ * bucket), statistics and the CSV export, HR's activity log, company settings, Code of Conduct
+ * editing and imports, Hear Assist, and accounts created with a temporary password (H-016).
+ * Access rules live in the database (RLS and SQL functions), not here: this file only
  * shapes requests and turns errors into sentences people can act on.
  */
 import type { AuthError, PostgrestError, SupabaseClient } from "@supabase/supabase-js";
+import { normalizeEvidenceUrl } from "../evidence";
+import { cocPublishProblem } from "../coc";
+import { isValidEffectivity } from "../documents";
+import { assistReply } from "../mock/assist";
+import { CocReadError, readCocFile } from "../mock/coc-reader";
+import {
+  EVIDENCE_TYPES,
+  MAX_EVIDENCE_BYTES,
+  MAX_EVIDENCE_MB,
+  STATUS_LABEL,
+  type ActivityLogEntry,
+  type CaseInvitePreview,
+  type CaseInviteResult,
+  type CocDraft,
+  type CocSection,
+  type Evidence,
+  type Message,
+  type PendingCaseInvite,
+  type Stats,
+} from "../types";
 import type {
+  CaseDocument,
   AppNotification,
   AuditEntry,
+  CaseFilters,
+  CaseSummary,
+  CaseView,
+  CocVersion,
   CompanySettings,
+  DashboardCounts,
   HearApi,
   Invitation,
+  LogEntry,
   NotificationPrefs,
   PersonRef,
   Profile,
@@ -66,6 +99,8 @@ interface ProfileRow {
   notification_prefs: NotificationPrefs;
   terms_accepted_version: number | null;
   terms_accepted_at: string | null;
+  /** H-016: set on accounts created with a temporary password until the person picks their own. */
+  must_change_password?: boolean;
 }
 
 interface TermsRow {
@@ -107,6 +142,7 @@ export const toProfile = (p: ProfileRow, hasSignature: boolean): Profile => ({
   active: p.active,
   createdAt: p.created_at,
   hasSignature,
+  mustChangePassword: !!p.must_change_password,
   notificationPrefs: p.notification_prefs,
   termsAcceptance:
     p.terms_accepted_version != null && p.terms_accepted_at
@@ -152,46 +188,43 @@ export function friendly(
   return fail(fallback);
 }
 
-/** The methods each later ticket moves to Supabase; until then they say so. */
-const LATER = [
-  "listPeople",
-  "updateCompanySettings",
-  "saveRefItem",
-  "setRefActive",
-  "submitReport",
-  "listCases",
-  "getCase",
-  "trackPublic",
-  "decideReport",
-  "saveDocument",
-  "decideDocument",
-  "proceedWithoutExplanation",
-  "addParticipant",
-  "removeParticipant",
-  "listEvidence",
-  "uploadEvidence",
-  "openEvidence",
-  "listMessages",
-  "sendMessage",
-  "getDashboard",
-  "getRecentActivity",
-  "listActivityLog",
-  "getStats",
-  "exportCsv",
-  "getCodeOfConduct",
-  "getCocDraft",
-  "saveCocDraft",
-  "discardCocDraft",
-  "publishCoc",
-  "importCocFile",
-  "openCocSource",
-  "assist",
-] as const satisfies readonly (keyof HearApi)[];
+/** Signed links to private files stay valid this long (seconds). */
+const SIGNED_URL_SECONDS = 300;
 
-type Later = (typeof LATER)[number];
+/** Checks files before anything is uploaded, with the same messages as demo mode. */
+function checkEvidenceFiles(files: File[]) {
+  need(files.length <= 5, "Attach up to 5 files at a time.");
+  for (const f of files) {
+    need(
+      EVIDENCE_TYPES.some((t) => f.type.startsWith(t)),
+      `"${f.name}" is not supported. Attach images, videos, audio or PDF files.`,
+    );
+    need(f.size <= MAX_EVIDENCE_BYTES, `"${f.name}" is larger than ${MAX_EVIDENCE_MB} MB.`);
+  }
+}
 
-export const NOT_YET =
-  "This part of Hear is not connected to Supabase yet. It still runs on the demo backend.";
+/** A storage-safe object name that still shows the original file name. */
+const objectName = (folder: string, file: File) =>
+  `${folder}/${crypto.randomUUID()}-${file.name.replace(/[^\w.-]+/g, "_").slice(-80) || "file"}`;
+
+/** Drafts may be unfinished; this only fixes the shape. The database checks sizes again. */
+function cleanCocSections(input: CocSection[]): CocSection[] {
+  need(Array.isArray(input), "The draft could not be saved.");
+  const ids = new Set<string>();
+  return input.map((s) => {
+    const str = (v: unknown) => (typeof v === "string" ? v : "");
+    let id = /^[\w-]{1,40}$/.test(str(s?.id)) ? s.id : "";
+    if (!id || ids.has(id)) id = `sec_${crypto.randomUUID().slice(0, 8)}`;
+    ids.add(id);
+    return {
+      id,
+      number: str(s?.number).slice(0, 20),
+      title: str(s?.title),
+      content: str(s?.content),
+      ...(s?.unsure ? { unsure: true, unsureReason: str(s.unsureReason).slice(0, 500) } : {}),
+    };
+  });
+}
 
 interface RefRow {
   id: string;
@@ -218,6 +251,19 @@ const toRef = (
 
 /** Keeps search text from changing the meaning of a PostgREST filter. */
 const searchTerm = (q: string | undefined) => (q ?? "").replace(/[%*"\\(),]/g, " ").trim();
+
+const OPEN_STATUSES = new Set([
+  "pending_approval",
+  "investigation",
+  "nte_review",
+  "nte_issued",
+  "explanation_received",
+  "nod_review",
+]);
+const SEVERITY_RANK = { critical: 0, high: 1, medium: 2, low: 3 } as const;
+
+/** A case summary row from list_cases(), with the ids the filters need. */
+type CaseRow = CaseSummary & { categoryId: string; departmentId: string };
 
 export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()): HearApi {
   async function userId(): Promise<string> {
@@ -269,13 +315,42 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
     return p?.name ?? "—";
   }
 
-  const later = Object.fromEntries(
-    LATER.map((m) => [m, () => Promise.reject(new SupabaseApiError(NOT_YET))]),
-  ) as unknown as Pick<HearApi, Later>;
+  /** Uploads one file to a private bucket and returns its object name. */
+  async function upload(bucket: string, folder: string, file: File): Promise<string> {
+    const path = objectName(folder, file);
+    const { error } = await sb.storage
+      .from(bucket)
+      .upload(path, file, { contentType: file.type || "application/octet-stream", upsert: false });
+    if (error)
+      friendly(
+        error as unknown as PostgrestError,
+        `"${file.name}" could not be uploaded. Try again.`,
+      );
+    return path;
+  }
+
+  async function signedUrl(bucket: string, path: string, fallback: string): Promise<string> {
+    const { data, error } = await sb.storage.from(bucket).createSignedUrl(path, SIGNED_URL_SECONDS);
+    if (error || !data?.signedUrl) friendly(error as unknown as PostgrestError, fallback);
+    return data!.signedUrl;
+  }
+
+  /** Puts files in the case's evidence folder, then lists them on the case. */
+  async function attachEvidence(caseId: string, files: File[], withReport: boolean) {
+    const meta = [];
+    for (const f of files) {
+      const path = await upload("evidence", caseId, f);
+      meta.push({ path, name: f.name, mime: f.type, size: f.size });
+    }
+    const { error } = await sb.rpc("add_evidence_files", {
+      p_case: caseId,
+      p_files: meta,
+      p_with_report: withReport,
+    });
+    if (error) friendly(error, "The files could not be attached. Try again.");
+  }
 
   const api: HearApi = {
-    ...later,
-
     getSession: loadSession,
 
     async signIn(email, password) {
@@ -390,6 +465,12 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
       await activity("Changed account password");
     },
 
+    async completeTemporaryPassword(next) {
+      const { error } = await sb.rpc("complete_temporary_password", { p_new: next });
+      if (error) friendly(error, "Your new password could not be saved. Try again.");
+      return (await loadSession()) ?? fail("Your session ended. Sign in again to continue.");
+    },
+
     async updateProfile(patch) {
       const id = await userId();
       const row: Record<string, unknown> = {};
@@ -428,15 +509,18 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
     },
 
     async inviteUser({ name, email, role, departmentId, giveApprover = false }) {
-      const { data, error } = await sb.rpc("invite_user", {
+      // H-016: the account is created at once with a temporary password, which the screen
+      // emails to the person. They choose their own password at first sign-in.
+      const { data, error } = await sb.rpc("create_account", {
         p_name: name,
         p_email: email,
         p_role: role,
         p_department_id: departmentId,
         p_give_approver: giveApprover,
       });
-      if (error) friendly(error, "The invitation could not be created. Try again.");
-      return toInvitation(data as InvitationRow, await myName());
+      if (error) friendly(error, "The account could not be created. Try again.");
+      const made = data as { profile: ProfileRow; tempPassword: string };
+      return { profile: toProfile(made.profile, false), tempPassword: made.tempPassword };
     },
 
     async listInvitations() {
@@ -540,7 +624,7 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
       };
       const [cats, deps, locs, srcs, poss] = await Promise.all([
         read<RefRow & { subcategories: string[] }>("categories"),
-        read<RefRow & { location_id: string }>("departments"),
+        read<RefRow>("departments"),
         read<RefRow>("locations"),
         read<RefRow>("sources"),
         read<RefRow>("positions"),
@@ -548,17 +632,341 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
       const keep = <T extends { active: boolean }>(xs: T[]) =>
         includeInactive ? xs : xs.filter((x) => x.active);
       const plain = (x: RefRow) => ({ id: x.id, name: x.name, active: x.active });
-      // A turned-off location hides its departments too.
-      const openLocations = new Set(locs.filter((l) => l.active).map((l) => l.id));
+      // Departments stand on their own since H-012.3; they no longer belong to a location.
       return {
         categories: keep(cats).map((c) => ({ ...plain(c), subcategories: c.subcategories })),
-        departments: deps
-          .filter((d) => includeInactive || (d.active && openLocations.has(d.location_id)))
-          .map((d) => ({ ...plain(d), locationId: d.location_id })),
+        departments: keep(deps).map(plain),
         locations: keep(locs).map(plain),
         sources: keep(srcs).map(plain),
         positions: keep(poss).map(plain),
       };
+    },
+
+    async saveRefItem(kind, item) {
+      const { error } = await sb.rpc("save_ref_item", {
+        p_kind: kind,
+        p_id: item.id ?? null,
+        p_name: item.name,
+        p_subcategories: kind === "categories" ? (item.subcategories ?? null) : null,
+      });
+      if (error) friendly(error, "The list could not be saved. Try again.");
+    },
+
+    async setRefActive(kind, id, active) {
+      const { error } = await sb.rpc("set_ref_active", {
+        p_kind: kind,
+        p_id: id,
+        p_active: active,
+      });
+      if (error) friendly(error, "The list could not be saved. Try again.");
+    },
+
+    async listPeople(): Promise<PersonRef[]> {
+      const { data, error } = await sb.rpc("list_people");
+      if (error) friendly(error, "People could not be loaded. Try again.");
+      return (data ?? []) as PersonRef[];
+    },
+
+    async getCodeOfConduct(): Promise<CocVersion | null> {
+      const { data, error } = await sb.rpc("get_coc");
+      if (error) friendly(error, "The Code of Conduct could not be loaded. Try again.");
+      return (data as CocVersion | null) ?? null;
+    },
+
+    // ---------- reports (H-019.2) ----------
+    async submitReport(input, files) {
+      checkEvidenceFiles(files);
+      const links = (input.evidenceLinks ?? []).map(
+        (l) =>
+          normalizeEvidenceUrl(l) ??
+          fail("Enter a valid evidence link starting with https:// or http://."),
+      );
+      const { data, error } = await sb.rpc("submit_report", {
+        p: { ...input, evidenceLinks: links },
+      });
+      if (error) friendly(error, "Your report could not be filed. Try again.");
+      const filed = data as { id: string; code: string; reported: { name: string; email: string } };
+      if (files.length) {
+        try {
+          await attachEvidence(filed.id, files, true);
+        } catch {
+          // The report itself is filed: say so, so it is not filed twice.
+          fail(
+            `Your report ${filed.code} was filed, but the files could not be uploaded. Open it under My cases and attach them there.`,
+          );
+        }
+      }
+      return filed;
+    },
+
+    async listCases(f: CaseFilters): Promise<CaseSummary[]> {
+      const { data, error } = await sb.rpc("list_cases");
+      if (error) friendly(error, "Cases could not be loaded. Try again.");
+      const q = (f.q ?? "").trim().toLowerCase();
+      const rows = ((data ?? []) as CaseRow[]).filter(
+        (s) =>
+          (!q ||
+            [s.code, s.category, s.subcategory, s.department, s.accusedName ?? ""].some((x) =>
+              x.toLowerCase().includes(q),
+            )) &&
+          (!f.status ||
+            f.status === "all" ||
+            (f.status === "open" ? OPEN_STATUSES.has(s.status) : s.status === f.status)) &&
+          (!f.relation || f.relation === "all" || s.relation === f.relation) &&
+          (!f.categoryId || s.categoryId === f.categoryId) &&
+          (!f.departmentId || s.departmentId === f.departmentId),
+      );
+      const sort = f.sort ?? "updated";
+      rows.sort((a, b) =>
+        sort === "newest"
+          ? b.createdAt.localeCompare(a.createdAt)
+          : sort === "oldest"
+            ? a.createdAt.localeCompare(b.createdAt)
+            : sort === "severity"
+              ? SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]
+              : b.updatedAt.localeCompare(a.updatedAt),
+      );
+      return rows.map(({ categoryId: _c, departmentId: _d, ...summary }) => summary);
+    },
+
+    async getCase(id): Promise<CaseView> {
+      const { data, error } = await sb.rpc("get_case", { p_case: id });
+      if (error) friendly(error, "This case does not exist or you do not have access to it.");
+      const view = data as CaseView;
+      // Case invitations (H-016) are listed for HR only.
+      if (view.relation !== "hr") return { ...view, invites: [] };
+      const inv = await sb.rpc("list_case_invites", { p_case: id });
+      if (inv.error) friendly(inv.error, "This case could not be loaded. Try again.");
+      return { ...view, invites: (inv.data ?? []) as CaseView["invites"] };
+    },
+
+    // ---------- people in a case and case invitations ----------
+    async addParticipant(caseId, userId) {
+      const { error } = await sb.rpc("add_participant", { p_case: caseId, p_user: userId });
+      if (error) friendly(error, "That person could not be added. Try again.");
+    },
+
+    async removeParticipant(caseId, userId) {
+      const { error } = await sb.rpc("remove_participant", { p_case: caseId, p_user: userId });
+      if (error) friendly(error, "That person could not be removed. Try again.");
+    },
+
+    async inviteToCase(caseId, input): Promise<CaseInviteResult> {
+      const { data, error } = await sb.rpc("invite_to_case", {
+        p_case: caseId,
+        p_user: input.userId ?? null,
+        p_email: input.email ?? null,
+        p_role: input.role,
+      });
+      if (error) friendly(error, "The invitation could not be created. Try again.");
+      return data as CaseInviteResult;
+    },
+
+    async removeCaseInvite(inviteId) {
+      const { error } = await sb.rpc("remove_case_invite", { p_invite: inviteId });
+      if (error) friendly(error, "The invitation could not be removed. Try again.");
+    },
+
+    async getCaseInvite(token): Promise<CaseInvitePreview> {
+      const { data, error } = await sb.rpc("get_case_invite", { p_token: token });
+      if (error) friendly(error, "This invitation could not be loaded. Try again.");
+      return data as CaseInvitePreview;
+    },
+
+    async myPendingCaseInvites(): Promise<PendingCaseInvite[]> {
+      const { data, error } = await sb.rpc("my_pending_case_invites");
+      if (error) friendly(error, "Case invitations could not be loaded. Try again.");
+      return (data ?? []) as PendingCaseInvite[];
+    },
+
+    async acceptCaseInvite(token) {
+      const { data, error } = await sb.rpc("accept_case_invite", { p_token: token });
+      if (error) friendly(error, "The invitation could not be accepted. Try again.");
+      return data as { caseId: string };
+    },
+
+    // ---------- evidence ----------
+    async listEvidence(caseId): Promise<Evidence[]> {
+      const { data, error } = await sb.rpc("list_evidence", { p_case: caseId });
+      if (error) friendly(error, "Evidence could not be loaded. Try again.");
+      return (data ?? []) as Evidence[];
+    },
+
+    async uploadEvidence(caseId, files) {
+      need(files.length > 0, "Choose at least one file.");
+      checkEvidenceFiles(files);
+      await attachEvidence(caseId, files, false);
+    },
+
+    async openEvidence(evidenceId) {
+      const { data, error } = await sb.rpc("open_evidence", { p_evidence: evidenceId });
+      if (error) friendly(error, "This file could not be opened. Try again.");
+      const where = data as { url: string | null; path: string | null };
+      if (where.url)
+        return normalizeEvidenceUrl(where.url) ?? fail("This evidence link is invalid.");
+      return signedUrl("evidence", where.path!, "This file could not be opened. Try again.");
+    },
+
+    // ---------- chat ----------
+    async listMessages(caseId, ch): Promise<Message[]> {
+      const { data, error } = await sb.rpc("list_messages", { p_case: caseId, p_channel: ch });
+      if (error) friendly(error, "Messages could not be loaded. Try again.");
+      return (data ?? []) as Message[];
+    },
+
+    async sendMessage(caseId, ch, body) {
+      const { error } = await sb.rpc("send_message", {
+        p_case: caseId,
+        p_channel: ch,
+        p_body: body,
+      });
+      if (error) friendly(error, "Your message could not be sent. Try again.");
+    },
+
+    // ---------- Hear Assist: the same assistant as demo mode, fed only what this user may see ----------
+    async assist(caseId, prompt) {
+      const v = await api.getCase(caseId);
+      need(
+        v.permissions.useAssistant,
+        "Hear Assist is available to HR, approvers and employees replying to a notice.",
+      );
+      const priv = v.permissions.viewPrivateChat ? await api.listMessages(caseId, "private") : [];
+      const group = v.permissions.viewGroupChat ? await api.listMessages(caseId, "group") : [];
+      const me = await profileRow(await userId());
+      return assistReply(
+        v,
+        [...priv, ...group],
+        prompt,
+        { name: me?.name ?? "", position: me?.position ?? "" },
+        Date.now(),
+      );
+    },
+
+    async decideReport(caseId, approve, remarks) {
+      const { error } = await sb.rpc("decide_report", {
+        p_case: caseId,
+        p_approve: approve,
+        p_remarks: remarks,
+      });
+      if (error) friendly(error, "The decision could not be saved. Try again.");
+    },
+
+    async saveDocument(caseId, kind, fields, { submit, signature, aiAssisted }) {
+      // Same rule as demo mode (H-023); drafts may still be unfinished.
+      if (submit && kind === "nod")
+        need(
+          isValidEffectivity(fields["effectivity"], fields["penalty"]),
+          "Choose a valid effectivity before submitting.",
+        );
+      const { data, error } = await sb.rpc("save_document", {
+        p_case: caseId,
+        p_kind: kind,
+        p_fields: fields,
+        p_submit: !!submit,
+        p_signature: !!signature,
+        p_ai_assisted: !!aiAssisted,
+      });
+      if (error) friendly(error, "The document could not be saved. Try again.");
+      return data as CaseDocument;
+    },
+
+    async decideDocument(docId, approve, remarks, sign) {
+      const { error } = await sb.rpc("decide_document", {
+        p_doc: docId,
+        p_approve: approve,
+        p_remarks: remarks,
+        p_sign: !!sign,
+      });
+      if (error) friendly(error, "The decision could not be saved. Try again.");
+    },
+
+    async proceedWithoutExplanation(caseId) {
+      const { error } = await sb.rpc("proceed_without_explanation", { p_case: caseId });
+      if (error) friendly(error, "The case could not be moved on. Try again.");
+    },
+
+    async getDashboard(): Promise<DashboardCounts> {
+      const { data, error } = await sb.rpc("get_dashboard");
+      if (error) friendly(error, "The dashboard could not be loaded. Try again.");
+      return data as DashboardCounts;
+    },
+
+    async getRecentActivity(): Promise<LogEntry[]> {
+      const { data, error } = await sb.rpc("get_recent_activity");
+      if (error) friendly(error, "Recent activity could not be loaded. Try again.");
+      return (data ?? []) as LogEntry[];
+    },
+
+    async listActivityLog(filter = "all"): Promise<ActivityLogEntry[]> {
+      const { data, error } = await sb.rpc("list_activity_log", { p_filter: filter });
+      if (error) friendly(error, "The activity log could not be loaded. Try again.");
+      return (data ?? []) as ActivityLogEntry[];
+    },
+
+    async getStats({ from, to, categoryId }): Promise<Stats> {
+      const { data, error } = await sb.rpc("get_stats", {
+        p_from: from || null,
+        p_to: to || null,
+        p_category: categoryId || null,
+      });
+      if (error) friendly(error, "Statistics could not be loaded. Try again.");
+      const s = data as Stats;
+      return {
+        ...s,
+        byStatus: s.byStatus.map((x) => ({
+          label: STATUS_LABEL[x.label as keyof typeof STATUS_LABEL] ?? x.label,
+          value: x.value,
+        })),
+        byMonth: s.byMonth.map((x) => ({
+          label: new Date(x.label + "-01T00:00:00").toLocaleDateString("en-PH", { month: "short" }),
+          value: x.value,
+        })),
+      };
+    },
+
+    async exportCsv(f) {
+      const role = await myRole();
+      need(role === "hr" || role === "admin", "Only HR and the System Admin can export case data.");
+      const ids = role === "hr" ? (await api.listCases(f)).map((c) => c.id) : [];
+      const { data, error } = await sb.rpc("export_case_rows", { p_ids: ids });
+      if (error) friendly(error, "The export could not be made. Try again.");
+      type Row = Record<string, string | number | null>;
+      const rows = (data ?? []) as Row[];
+      const head = [
+        "Case code",
+        "Status",
+        "Category",
+        "Subcategory",
+        "Severity",
+        "Department",
+        "Location",
+        "Incident date",
+        "Filed",
+        "Last update",
+        "Approver no.",
+        ...(role === "hr" ? ["Reported person", "Assigned HR"] : []),
+      ];
+      const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const lines = rows.map((r) =>
+        [
+          r["code"],
+          STATUS_LABEL[r["status"] as keyof typeof STATUS_LABEL] ?? r["status"],
+          r["category"],
+          r["subcategory"],
+          r["severity"],
+          r["department"],
+          r["location"],
+          r["incidentDate"],
+          r["filed"],
+          r["lastUpdate"],
+          r["approverNumber"],
+          ...(role === "hr" ? [r["reportedPerson"], r["assignedHr"]] : []),
+        ]
+          .map(esc)
+          .join(","),
+      );
+      // Reporter identity is never exported, for any role.
+      return [head.map(esc).join(","), ...lines].join("\n");
     },
 
     async listAudit(): Promise<AuditEntry[]> {
@@ -618,6 +1026,87 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
           (data as { reporter_name_visibility: "hidden" | "shown" } | null)
             ?.reporter_name_visibility ?? "hidden",
       };
+    },
+
+    async updateCompanySettings(patch): Promise<CompanySettings> {
+      const { data, error } = await sb.rpc("update_company_settings", {
+        p_visibility: patch.reporterNameVisibility ?? null,
+      });
+      if (error) friendly(error, "Company settings could not be saved. Try again.");
+      return data as CompanySettings;
+    },
+
+    // ---------- Code of Conduct editing (HR) ----------
+    async getCocDraft(): Promise<CocDraft> {
+      const { data, error } = await sb.rpc("get_coc_draft");
+      if (error) friendly(error, "The draft could not be loaded. Try again.");
+      return data as CocDraft;
+    },
+
+    async saveCocDraft(sections): Promise<CocDraft> {
+      const { data, error } = await sb.rpc("save_coc_draft", {
+        p_sections: cleanCocSections(sections),
+      });
+      if (error) friendly(error, "The draft could not be saved. Try again.");
+      return data as CocDraft;
+    },
+
+    async discardCocDraft(): Promise<CocDraft> {
+      const { data, error } = await sb.rpc("discard_coc_draft");
+      if (error) friendly(error, "The draft could not be discarded. Try again.");
+      return data as CocDraft;
+    },
+
+    async publishCoc(): Promise<CocVersion> {
+      const draft = await api.getCocDraft();
+      need(draft.dirty, "Nothing to publish. Make a change to the draft first.");
+      const problem = cocPublishProblem(
+        draft.sections.map((s) => ({
+          ...s,
+          number: s.number.trim(),
+          title: s.title.trim(),
+          content: s.content.trim(),
+        })),
+      );
+      need(!problem, problem ?? "");
+      const { data, error } = await sb.rpc("publish_coc");
+      if (error) friendly(error, "The Code of Conduct could not be published. Try again.");
+      return data as CocVersion;
+    },
+
+    async importCocFile(file): Promise<CocDraft> {
+      need((await myRole()) === "hr", "Only HR can edit and publish the Code of Conduct.");
+      let read;
+      try {
+        read = await readCocFile(file);
+      } catch (e) {
+        if (e instanceof CocReadError) fail(e.message);
+        fail(`"${file.name}" could not be read. Try another copy of the file.`);
+      }
+      const path = await upload("coc-sources", "drafts", file);
+      const { data, error } = await sb.rpc("save_coc_import", {
+        p_sections: cleanCocSections(read!.sections.map((s) => ({ ...s, id: "" }))),
+        p_source: {
+          path,
+          fileName: file.name,
+          mime: file.type || "application/octet-stream",
+          size: file.size,
+          text: read!.text,
+          warnings: read!.warnings,
+        },
+      });
+      if (error) friendly(error, "The file could not be imported. Try again.");
+      return data as CocDraft;
+    },
+
+    async openCocSource() {
+      const { data, error } = await sb.rpc("coc_source_path");
+      if (error) friendly(error, "The original file could not be opened. Try again.");
+      return signedUrl(
+        "coc-sources",
+        data as string,
+        "The original file could not be opened. Try again.",
+      );
     },
 
     async listNotifications(): Promise<AppNotification[]> {

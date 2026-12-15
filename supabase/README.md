@@ -3,17 +3,16 @@
 Hear uses the team's shared Supabase project by default: its URL and browser
 (publishable) key are in `src/lib/supabase/project.ts` (H-019.1). Set
 `VITE_HEAR_BACKEND=demo` in `.env` to run on the built-in demo backend instead.
-Unit tests always use the demo backend. Features not moved yet show
-"This part of Hear is not connected to Supabase yet."
+Unit tests always use the demo backend. Every feature runs on Supabase:
 
-| On Supabase now (H-019) | Still on the demo backend |
+| Area | On Supabase (H-019, H-020, H-019.2, H-016) |
 |---|---|
-| Sign in, sign up from an invitation, sign out, sessions | Cases, reports and public tracking |
-| Forgot / reset password (real email), change password | NTE / NOD documents, approvals |
-| Own profile, notification preferences, eSignature | Evidence, chat, participants |
-| Invitations (create, list, invite links, "Give approver privilege") | People directory, Approver privilege switch, account list and edits |
-| Company settings (read), notifications (read, mark read) | Reference data, dashboards, statistics, CSV, Code of Conduct, assistant |
-| Terms and Conditions (read, accept, publish new versions) | |
+| Accounts | Sign in and out, sessions, forgot / reset / change password, own profile, notification preferences, eSignature, accounts created with a temporary password, account list and edits, Approver privilege |
+| Reports | Filing (evidence files and links), case list, case view, deciding reports, dashboard, recent activity, people picker |
+| Notices | NTE and NOD drafting, sending and approval; the written explanation; proceeding after the deadline |
+| Case work | People in a case, case invitations, private and group chat, evidence files, Hear Assist |
+| HR and admin | Statistics, CSV export, activity log, audit log, company settings, report options, Terms and Conditions |
+| Code of Conduct | Reading, editing, importing from a file, publishing |
 
 The database schema for every feature is already in the migrations, with
 row-level security on every table. Tables of features that are not moved yet
@@ -28,8 +27,15 @@ are read-only and are written through functions added in each feature's ticket.
    `20261214020000_h019_client_table_grants.sql`, then
    `20261215000000_h020_approver_privilege.sql`, then
    `20261215010000_h020_1_hr_invites_hr.sql`, then
-   `20261216000000_h021_auto_send_approvers.sql`. With the Supabase CLI linked to the
+   `20261216000000_h021_auto_send_approvers.sql`, then
+   `20261217000000_h019_2_reports.sql`, then
+   `20261218000000_h019_2_notices.sql`, then
+   `20261219000000_h019_2_everything_else.sql`. With the Supabase CLI linked to the
    project, `supabase db push` does the same.
+
+   **Report options.** Run `seed/demo_reference.sql` for the same categories,
+   departments, locations, sources and positions as demo mode, or add your own
+   in Settings. The report form needs at least one of each.
 2. **Auth URLs.** In **Authentication → URL Configuration**, set **Site URL** to
    the app's address (for example `http://localhost:8080` in development) and
    add `<site>/signin` and `<site>/reset-password` to **Redirect URLs**.
@@ -75,7 +81,19 @@ are read-only and are written through functions added in each feature's ticket.
   first decision counts and `cases.approver_id` records who made it (empty until
   then). Running the H-021 file clears the chosen approver from reports still
   waiting, so any eligible approver can decide them.
-- The accused cannot read case rows directly; what they may see will be served
-  field by field when cases move to Supabase.
-- Storage buckets `evidence` and `coc-sources` exist and are private, with no
-  access yet; their policies come with the evidence and Code of Conduct tickets.
+- Nobody writes case rows directly: filing, deciding and every case view go
+  through database functions that apply the same rules as the demo backend
+  (H-019.2). The view is built per person in the database, so the reported
+  employee never receives the reporter's hidden name, the allegations or
+  staff-only timeline lines. There is no public case tracking: reporters follow
+  their reports under My cases.
+- Storage buckets `evidence` and `coc-sources` are private. Evidence files live
+  under `<case id>/`: the reporter and HR of an open case may upload there, and
+  a file opens (through a 5-minute signed link) only for someone who may see that
+  case's evidence. Code of Conduct source files are HR only. Supabase's own upload
+  limit applies on top of Hear's 500 MB: on the Free plan it is 50 MB per file
+  (raise it under **Storage → Settings** on a paid plan).
+- Accounts made by HR or the System Admin get a temporary password and are
+  confirmed at once (the emailed password proves the address). The person must
+  choose their own password at first sign-in; only Hear's functions can clear
+  that flag.

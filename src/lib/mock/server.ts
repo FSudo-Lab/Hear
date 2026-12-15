@@ -47,7 +47,6 @@ import type {
   Message,
   PersonRef,
   Profile,
-  PublicTrack,
   ReferenceData,
   RefItem,
   RefKind,
@@ -1398,7 +1397,6 @@ export function createLocalApi(
       const c: CaseRec = {
         id: uid("c"),
         code,
-        trackingToken: rand(6),
         ...base,
         ...(people ? { people } : {}),
         categoryId: input.categoryId,
@@ -1478,7 +1476,6 @@ export function createLocalApi(
       return {
         id: c.id,
         code: c.code,
-        trackingToken: c.trackingToken,
         reported: { name: accused!.name, email: accused!.email },
       };
     },
@@ -1526,27 +1523,6 @@ export function createLocalApi(
       const u = me(db);
       const { c, rel } = getCaseFor(db, id, u);
       return view(db, c, u, rel);
-    },
-
-    async trackPublic(code, token): Promise<PublicTrack> {
-      const db = await load();
-      const c = db.cases.find(
-        (x) =>
-          x.code === code.trim().toUpperCase() && x.trackingToken === token.trim().toUpperCase(),
-      );
-      need(c, "No case matches that code and tracking key. Check both and try again.");
-      // Safe summary only: no names, allegations, documents or messages.
-      return {
-        code: c!.code,
-        status: c!.status,
-        stage: STATUS_STAGE[c!.status],
-        filedAt: c!.createdAt,
-        updatedAt: c!.updatedAt,
-        timeline: db.logs
-          .filter((l) => l.caseId === c!.id && l.publicLabel)
-          .sort((a, b) => a.at.localeCompare(b.at))
-          .map((l) => ({ label: l.publicLabel!, at: l.at })),
-      };
     },
 
     async decideReport(caseId, approve, remarks) {
