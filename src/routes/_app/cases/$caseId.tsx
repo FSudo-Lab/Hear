@@ -5,7 +5,7 @@ import {
   useNavigate,
   useRouter,
 } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ChevronLeft,
   FileText,
@@ -23,15 +23,42 @@ import { DocumentsColumn } from "@/components/case/documents-column";
 import { ChatColumn } from "@/components/case/chat-column";
 import { AssistPanel } from "@/components/case/assist-panel";
 import { cn } from "@/lib/utils";
-import { errorText, useHear } from "@/lib/hear";
+import { errorText, getApi, useHear, useSession } from "@/lib/hear";
 import { fmtDate } from "@/lib/format";
+import {
+  clearPendingCaseInvite,
+  rememberCaseInvite,
+  storedCaseInvite,
+  storedCaseReturn,
+} from "@/lib/safe-redirect";
+import { CASE_INVITE_ROLE_LABEL, type CaseInvitePreview } from "@/lib/types";
 
 export const Route = createFileRoute("/_app/cases/$caseId")({
+  validateSearch: (search: Record<string, unknown>): { invite?: string } => {
+    const raw = search["invite"];
+    const invite = typeof raw === "string" ? raw.trim() : "";
+    return /^[A-HJ-NP-Z2-9]{10,40}$/.test(invite) ? { invite } : {};
+  },
   head: () => ({ meta: [{ title: "Case — Hear" }] }),
   component: CaseWorkspace,
 });
 
 type Tab = "details" | "documents" | "chat";
+
+function inviteToken(raw?: string | null): string | undefined {
+  const token = raw?.trim() ?? "";
+  return /^[A-HJ-NP-Z2-9]{10,40}$/.test(token) ? token : undefined;
+}
+
+function inviteForCase(caseId: string, routeInvite?: string): string | undefined {
+  const fromUrl =
+    typeof window !== "undefined"
+      ? inviteToken(new URLSearchParams(window.location.search).get("invite"))
+      : undefined;
+  const token = inviteToken(routeInvite) || fromUrl || storedCaseInvite(caseId);
+  if (token) rememberCaseInvite(`/cases/${caseId}?invite=${token}`);
+  return token;
+}
 
 /**
  * Case workspace, kept as the original large modal with three fixed-height columns
@@ -40,10 +67,19 @@ type Tab = "details" | "documents" | "chat";
  */
 function CaseWorkspace() {
   const { caseId } = Route.useParams();
+  const { invite: routeInvite } = Route.useSearch();
+  const [heldInvite, setHeldInvite] = useState<string | undefined>();
+  const invite = routeInvite || heldInvite;
   const router = useRouter();
   const canGoBack = useCanGoBack();
   const navigate = useNavigate();
-  const q = useHear(["case", caseId], (api) => api.getCase(caseId));
+  const preview = useHear(
+    ["case-invite", invite ?? ""],
+    (api) => api.getCaseInvite(invite!),
+    !!invite,
+  );
+  const loadCase = !invite || preview.data?.state === "accepted";
+  const q = useHear(["case", caseId], (api) => api.getCase(caseId), loadCase);
   const c = q.data;
   const [tab, setTab] = useState<Tab>("details");
   const [assist, setAssist] = useState(false);
@@ -118,6 +154,23 @@ function CaseWorkspace() {
     },
     { id: "chat", label: "Chat", icon: MessageSquare },
   ];
+
+  useLayoutEffect(() => {
+    const token = inviteForCase(caseId, routeInvite);
+    if (token) setHeldInvite(token);
+  }, [caseId, routeInvite]);
+
+  useEffect(() => {
+    if (preview.data?.state === "accepted") clearPendingCaseInvite();
+  }, [preview.data?.state]);
+
+  if (invite && preview.isLoading) return <InviteGate>Loading invitation…</InviteGate>;
+  if (invite && preview.isError) return <InviteGate>{errorText(preview.error)}</InviteGate>;
+  if (invite && preview.data?.state === "wrong-user") return <WrongAccount />;
+  if (invite && preview.data?.state === "inactive")
+    return <InviteGate>This invitation is no longer active.</InviteGate>;
+  if (invite && preview.data?.state === "pending")
+    return <InviteJoin preview={preview.data} token={invite} />;
 
   return (
     <div
@@ -283,6 +336,93 @@ function CaseWorkspace() {
             </div>
           </>
         )}
+      </div>
+    </div>
+  );
+}
+
+function InviteGate({ children }: { children: string }) {
+  return (
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-foreground/30 p-4 backdrop-blur-[2px]">
+      <div className="card-soft w-full max-w-md rounded-2xl p-6 text-sm">{children}</div>
+    </div>
+  );
+}
+
+function WrongAccount() {
+  const { signOut } = useSession();
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+
+  async function switchAccount() {
+    setBusy(true);
+    try {
+      const pending = storedCaseReturn();
+      await signOut();
+      await navigate({
+        to: "/signin",
+        search: pending ? { redirect: pending.redirect, invite: pending.invite } : {},
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-foreground/30 p-4 backdrop-blur-[2px]">
+      <div className="card-soft w-full max-w-md space-y-4 rounded-2xl p-6">
+        <h1 className="text-lg font-semibold">You don't have access to this case.</h1>
+        <p className="text-sm text-muted-foreground">
+          This invitation was sent to a different Hear account. Sign in with the email address that
+          received the invitation.
+        </p>
+        <Button className="rounded-xl" disabled={busy} onClick={() => void switchAccount()}>
+          {busy ? "Signing out…" : "Sign in with a different account"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function InviteJoin({
+  preview,
+  token,
+}: {
+  preview: Extract<CaseInvitePreview, { state: "pending" }>;
+  token: string;
+}) {
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function join() {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await getApi().acceptCaseInvite(token);
+      await navigate({
+        to: "/cases/$caseId",
+        params: { caseId: result.caseId },
+        search: {},
+      });
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-foreground/30 p-4 backdrop-blur-[2px]">
+      <div className="card-soft w-full max-w-md space-y-3 rounded-2xl p-6">
+        <h1 className="text-lg font-semibold">You've been invited to a case</h1>
+        <p className="text-sm text-muted-foreground">
+          {preview.invitedBy} invited you to {preview.code} as {CASE_INVITE_ROLE_LABEL[preview.role]}.
+        </p>
+        {error && <p className="text-sm text-destructive">{error}</p>}
+        <Button className="rounded-xl" disabled={busy} onClick={() => void join()}>
+          {busy ? "Joining…" : "Join case"}
+        </Button>
       </div>
     </div>
   );

@@ -20,6 +20,11 @@ import type {
   CasePerson,
   Category,
   CaseFilters,
+  CaseInvitePreview,
+  CaseInviteResult,
+  CaseInviteRole,
+  CaseInviteSummary,
+  PendingCaseInvite,
   CasePermissions,
   CaseStatus,
   CaseSummary,
@@ -54,6 +59,7 @@ import type {
 } from "../types";
 import {
   CASE_PERSON_ROLE_LABEL,
+  CASE_INVITE_ROLE_LABEL,
   ROLE_LABEL,
   COC_CONTENT_MAX,
   COC_TITLE_MAX,
@@ -128,11 +134,33 @@ const webKV = (s: Storage | undefined): KV | null =>
     ? { get: (k) => s.getItem(k), set: (k, v) => s.setItem(k, v), remove: (k) => s.removeItem(k) }
     : null;
 
+/** Keeps the demo database on the dev server so another browser can open an invitation. */
+function pushDemoDb(raw: string) {
+  if (typeof fetch === "undefined" || import.meta.env?.MODE === "test") return;
+  void fetch("/api/demo-db", {
+    method: "POST",
+    headers: { "content-type": "text/plain;charset=utf-8" },
+    body: raw,
+  }).catch(() => {});
+}
+
+function browserStore(): KV | null {
+  const web = webKV(typeof localStorage !== "undefined" ? localStorage : undefined);
+  if (!web) return null;
+  return {
+    get: (k) => web.get(k),
+    remove: (k) => web.remove(k),
+    set: (k, v) => {
+      web.set(k, v);
+      if (k === DB_KEY) pushDemoDb(v);
+    },
+  };
+}
+
 export function createLocalApi(
   opts: { store?: KV; sessionStore?: KV; now?: () => number } = {},
 ): HearApi {
-  const store =
-    opts.store ?? webKV(typeof localStorage !== "undefined" ? localStorage : undefined) ?? memKV();
+  const store = opts.store ?? browserStore() ?? memKV();
   // sessionStorage: each browser tab can be signed in as a different demo user, handy for testing chat.
   const sess =
     opts.sessionStore ??
@@ -217,6 +245,7 @@ export function createLocalApi(
       u.termsAcceptedVersion != null && u.termsAcceptedAt
         ? { version: u.termsAcceptedVersion, acceptedAt: u.termsAcceptedAt }
         : null,
+    mustChangePassword: !!u.mustChangePassword,
   });
   const toRef = (db: DB, u: UserRec): PersonRef => ({
     id: u.id,
@@ -615,6 +644,22 @@ export function createLocalApi(
           ? { ...participant, userCode: "—", department: null, position: "" }
           : participant;
       }),
+      invites:
+        rel === "hr"
+          ? (db.caseInvites ?? [])
+              .filter((invite) => invite.caseId === c.id && !invite.removedAt)
+              .map(
+                (invite): CaseInviteSummary => ({
+                  id: invite.id,
+                  name: invite.name,
+                  email: invite.email,
+                  role: invite.role,
+        status: invite.acceptedAt ? "accepted" : "pending",
+        token: invite.token,
+        userId: invite.userId,
+                }),
+              )
+          : [],
       permissions: p,
       documents: db.docs
         .filter((d) => d.caseId === c.id && docVisible(d, rel, u))
@@ -816,9 +861,30 @@ export function createLocalApi(
         "Your current password is incorrect.",
       );
       need(next.length >= 8, "Use at least 8 characters for your new password.");
+      need(
+        (await hashPassword(u.email, next)) !== u.passwordHash,
+        "Choose a password that is different from your current one.",
+      );
       u.passwordHash = await hashPassword(u.email, next);
+      u.mustChangePassword = false;
       recordActivity(db, u.id, "Changed account password");
       commit(db);
+    },
+
+    async completeTemporaryPassword(next) {
+      const db = await load();
+      const u = me(db);
+      need(u.mustChangePassword, "This account already has a password.");
+      need(next.length >= 8, "Use at least 8 characters for your new password.");
+      need(
+        (await hashPassword(u.email, next)) !== u.passwordHash,
+        "Choose a password that is different from the temporary one.",
+      );
+      u.passwordHash = await hashPassword(u.email, next);
+      u.mustChangePassword = false;
+      recordActivity(db, u.id, "Chose a new password");
+      commit(db);
+      return { user: toProfile(u), signature: u.signature };
     },
 
     async updateProfile(patch) {
@@ -941,43 +1007,58 @@ export function createLocalApi(
     async inviteUser({ name, email, role, departmentId, giveApprover = false }) {
       const db = await load();
       const u = me(db);
-      const allowed: Role[] =
-        u.role === "admin" ? ["hr", "employee"] : u.role === "hr" ? ["employee"] : [];
-      need(
-        allowed.includes(role),
-        u.role === "hr" ? "HR can invite employees only." : "You cannot send invitations.",
-      );
+      const allowed: Role[] = u.role === "admin" || u.role === "hr" ? ["hr", "employee"] : [];
+      need(allowed.includes(role), "You cannot send invitations.");
       need(!giveApprover || u.role === "hr", "Only HR can give the Approver privilege.");
       const em = email.trim().toLowerCase();
       need(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em), "Enter a valid email address.");
+      need(name.trim().length >= 2, "Enter the person's full name.");
       need(
         !db.users.some((x) => x.email.toLowerCase() === em),
         "Someone already has an account with this email.",
       );
-      need(
-        !db.invitations.some((x) => x.email === em && !x.acceptedAt),
-        "An invitation to this email is still pending.",
+      const pending = db.invitations.find((x) => x.email === em && !x.acceptedAt);
+      const tempPassword = `Hear-${rand(6)}`;
+      const position = role === "hr" ? "HR Officer" : "Associate";
+      const person = await newUser(
+        db,
+        {
+          name: name.trim(),
+          email: em,
+          role,
+          departmentId: departmentId ?? pending?.departmentId ?? null,
+          position,
+        },
+        tempPassword,
+        giveApprover && role !== "admin",
       );
-      const inv = {
-        id: uid("inv"),
-        email: em,
-        name: name.trim(),
-        role,
-        giveApprover,
-        departmentId,
-        token: rand(20),
-        invitedById: u.id,
-        createdAt: iso(),
-        acceptedAt: null,
-      };
-      db.invitations.unshift(inv);
+      person.mustChangePassword = true;
+      if (pending) {
+        pending.acceptedAt = iso();
+        pending.name = person.name;
+        pending.role = role;
+        pending.giveApprover = giveApprover;
+      } else {
+        db.invitations.unshift({
+          id: uid("inv"),
+          email: em,
+          name: person.name,
+          role,
+          giveApprover,
+          departmentId,
+          token: rand(20),
+          invitedById: u.id,
+          createdAt: iso(),
+          acceptedAt: iso(),
+        });
+      }
       audit(
         db,
         u.id,
         `Invited ${em} as ${ROLE_LABEL[role]}${giveApprover ? " with the Approver privilege" : ""}`,
       );
       commit(db);
-      return toInvitation(db, inv);
+      return { profile: toProfile(person), tempPassword };
     },
 
     async listInvitations() {
@@ -1393,7 +1474,11 @@ export function createLocalApi(
         `${c.code} (${cat}) is waiting for an approver's decision.`,
       );
       commit(db);
-      return { id: c.id, code: c.code };
+      return {
+        id: c.id,
+        code: c.code,
+        reported: { name: accused!.name, email: accused!.email },
+      };
     },
 
     async listCases(f: CaseFilters) {
@@ -1785,6 +1870,10 @@ export function createLocalApi(
         "Only HR can remove people from the case chat.",
       );
       c.participantIds = c.participantIds.filter((x) => x !== userId);
+      for (const invite of db.caseInvites ?? []) {
+        if (invite.caseId === caseId && invite.userId === userId && !invite.removedAt)
+          invite.removedAt = iso();
+      }
       touch(c);
       log(
         db,
@@ -1794,6 +1883,134 @@ export function createLocalApi(
         "staff",
       );
       commit(db);
+    },
+
+    async inviteToCase(caseId, input): Promise<CaseInviteResult> {
+      const db = await load();
+      const u = me(db);
+      const { c, rel } = getCaseFor(db, caseId, u);
+      need(permsFor(db, c, u, rel).manageParticipants, "Only HR can invite people to a case.");
+      const role = input.role;
+      need(
+        role === "witness" || role === "approver" || role === "involved",
+        "Choose a role for this invitation.",
+      );
+      const email = input.email?.trim().toLowerCase() ?? "";
+      const person = input.userId
+        ? db.users.find((x) => x.id === input.userId)
+        : db.users.find((x) => x.email.toLowerCase() === email);
+      const label = person?.name || email || "That person";
+      if (!person || !person.active) {
+        return {
+          sent: false,
+          message: `${label} doesn't have a Hear account yet, so they weren't sent an invitation.`,
+        };
+      }
+      need(person.role !== "admin", "System Admin accounts are not invited to a case.");
+      need(!c.participantIds.includes(person.id), `${person.name} is already in this case.`);
+      db.caseInvites ??= [];
+      const pending = db.caseInvites.find(
+        (invite) =>
+          invite.caseId === c.id &&
+          invite.userId === person.id &&
+          !invite.removedAt &&
+          !invite.acceptedAt,
+      );
+      need(!pending, `An invitation for ${person.name} is already pending.`);
+      const invite = {
+        id: uid("ci"),
+        caseId: c.id,
+        userId: person.id,
+        email: person.email,
+        name: person.name,
+        role: role as CaseInviteRole,
+        token: rand(20),
+        invitedById: u.id,
+        createdAt: iso(),
+        acceptedAt: null,
+        removedAt: null,
+      };
+      db.caseInvites.unshift(invite);
+      log(db, c, `${person.name} was invited to the case as ${CASE_INVITE_ROLE_LABEL[role]}`, u.id, "staff");
+      commit(db);
+      const summary: CaseInviteSummary = {
+        id: invite.id,
+        name: invite.name,
+        email: invite.email,
+        role: invite.role,
+        status: "pending",
+        token: invite.token,
+        userId: invite.userId,
+      };
+      return { sent: true, invite: { ...summary, code: c.code } };
+    },
+
+    async removeCaseInvite(inviteId) {
+      const db = await load();
+      const u = me(db);
+      const invite = (db.caseInvites ?? []).find((item) => item.id === inviteId);
+      need(invite, "This invitation is no longer active.");
+      const { c, rel } = getCaseFor(db, invite!.caseId, u);
+      need(permsFor(db, c, u, rel).manageParticipants, "Only HR can remove a case invitation.");
+      if (!invite!.removedAt) invite!.removedAt = iso();
+      c.participantIds = c.participantIds.filter((id) => id !== invite!.userId);
+      touch(c);
+      log(db, c, `${invite!.name} was removed from the case invitation`, u.id, "staff");
+      commit(db);
+    },
+
+    async getCaseInvite(token): Promise<CaseInvitePreview> {
+      const db = await load();
+      const u = me(db);
+      const invite = (db.caseInvites ?? []).find((item) => item.token === token.trim());
+      if (!invite || invite.removedAt) return { state: "inactive" };
+      if (invite.userId !== u.id) return { state: "wrong-user" };
+      if (invite.acceptedAt) return { state: "accepted", caseId: invite.caseId };
+      const c = db.cases.find((item) => item.id === invite.caseId);
+      if (!c) return { state: "inactive" };
+      return {
+        state: "pending",
+        caseId: c.id,
+        code: c.code,
+        role: invite.role,
+        invitedBy: userById(db, invite.invitedById)?.name ?? "HR",
+      };
+    },
+
+    async myPendingCaseInvites() {
+      const db = await load();
+      const u = me(db);
+      const pending: PendingCaseInvite[] = [];
+      for (const invite of db.caseInvites ?? []) {
+        if (invite.userId !== u.id || invite.removedAt || invite.acceptedAt) continue;
+        const c = db.cases.find((item) => item.id === invite.caseId);
+        if (!c) continue;
+        pending.push({
+          id: invite.id,
+          token: invite.token,
+          caseId: c.id,
+          code: c.code,
+          role: invite.role,
+          invitedBy: userById(db, invite.invitedById)?.name ?? "HR",
+        });
+      }
+      return pending;
+    },
+
+    async acceptCaseInvite(token) {
+      const db = await load();
+      const u = me(db);
+      const invite = (db.caseInvites ?? []).find((item) => item.token === token.trim());
+      need(invite && !invite.removedAt, "This invitation is no longer active.");
+      need(invite!.userId === u.id, "You don't have access to this case.");
+      const c = db.cases.find((item) => item.id === invite!.caseId);
+      need(c, "This invitation is no longer active.");
+      if (!invite!.acceptedAt) invite!.acceptedAt = iso();
+      if (!c!.participantIds.includes(u.id)) c!.participantIds.push(u.id);
+      touch(c!);
+      log(db, c!, `${u.name} joined the case`, u.id, "staff");
+      commit(db);
+      return { caseId: c!.id };
     },
 
     // ----- evidence -----

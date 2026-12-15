@@ -15,7 +15,8 @@ export function TermsGate() {
 
   const current = terms.data?.version;
   const accepted = session?.user.termsAcceptance?.version ?? null;
-  if (!session || current == null || accepted === current) return null;
+  if (!session || session.user.mustChangePassword || current == null || accepted === current)
+    return null;
 
   const firstTime = accepted == null;
 
@@ -37,7 +38,7 @@ export function TermsGate() {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-foreground/40 p-4 sm:items-center">
+    <div className="fixed inset-0 z-[90] flex items-end justify-center bg-foreground/40 p-4 sm:items-center">
       <div
         role="dialog"
         aria-modal="true"

@@ -33,6 +33,7 @@ import { PrivacyNote } from "@/components/privacy-note";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { errorText, getApi, useHear, useSession } from "@/lib/hear";
+import { sendReportedNoticeEmail } from "@/lib/invite-email";
 import { normalizeEvidenceUrl } from "@/lib/evidence";
 import {
   DESCRIPTION_MAX,
@@ -218,6 +219,8 @@ function ReportPage() {
     id: string;
     code: string;
     reporterNameVisibility: ReporterNameVisibility;
+    reportedName: string;
+    noticeError: string | null;
   } | null>(null);
   const [drag, setDrag] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -424,9 +427,22 @@ function ReportPage() {
     try {
       const submittedVisibility = reporterVisibility;
       const r = await getApi().submitReport(input, files);
+      let noticeError: string | null = null;
+      try {
+        await sendReportedNoticeEmail({
+          data: { to: r.reported.email, name: r.reported.name, code: r.code },
+        });
+      } catch (err) {
+        noticeError = errorText(err);
+      }
       draft.clear();
       await qc.invalidateQueries();
-      setDone({ ...r, reporterNameVisibility: submittedVisibility });
+      setDone({
+        ...r,
+        reporterNameVisibility: submittedVisibility,
+        reportedName: r.reported.name,
+        noticeError,
+      });
       window.scrollTo({ top: 0 });
     } catch (err) {
       setServerError(errorText(err));
@@ -1064,6 +1080,8 @@ function Confirmation({
     id: string;
     code: string;
     reporterNameVisibility: ReporterNameVisibility;
+    reportedName: string;
+    noticeError: string | null;
   };
   onAnother: () => void;
 }) {
@@ -1095,6 +1113,11 @@ function Confirmation({
           {result.reporterNameVisibility === "shown"
             ? "Your name will be visible to the employee you report."
             : "Your name will be kept confidential from the employee you report."}
+        </p>
+        <p className="mt-3 text-sm text-muted-foreground">
+          {result.noticeError
+            ? `The report was saved, but the email to ${result.reportedName} could not be sent. ${result.noticeError}`
+            : `${result.reportedName} was emailed that a report was filed. The email does not include what you wrote or your name.`}
         </p>
         <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
           <Button asChild className="h-11">

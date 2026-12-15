@@ -3,6 +3,7 @@ import { useNavigate, useRouterState } from "@tanstack/react-router";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Compass, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { tourShouldWait } from "@/lib/safe-redirect";
 import type { Profile } from "@/lib/types";
 
 const descriptions = {
@@ -130,6 +131,9 @@ export function Onboarding({
   const storageKey = `hear:tour:${user.id}`;
   const firstPage = pages[0]!.to;
   const start = useCallback(() => {
+    if (typeof window !== "undefined" && tourShouldWait(window.location.pathname + window.location.search)) {
+      return;
+    }
     setOpen(true);
     void navigate({ to: firstPage, replace: true });
   }, [firstPage, navigate]);

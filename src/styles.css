@@ -173,6 +173,14 @@
   .doc-inline-edit:empty::before {
     content: "";
   }
+  .doc-inline-edit[data-print-empty]:empty::before {
+    content: attr(data-print-empty);
+    color: #0f2340;
+    font-style: normal;
+  }
+  .doc-inline-placeholder {
+    display: none !important;
+  }
   .doc-required-empty {
     border: 0 !important;
     background: transparent !important;

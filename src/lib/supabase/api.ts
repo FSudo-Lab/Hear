@@ -616,7 +616,7 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
         p: { ...input, evidenceLinks: links },
       });
       if (error) friendly(error, "Your report could not be filed. Try again.");
-      return data as { id: string; code: string };
+      return data as { id: string; code: string; reported: { name: string; email: string } };
     },
 
     async listCases(f: CaseFilters): Promise<CaseSummary[]> {

@@ -12,7 +12,8 @@ import { Field, TextInput, inputClass } from "@/components/form-bits";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { getApi, useHear, useSession } from "@/lib/hear";
+import { getApi, errorText, useHear, useSession } from "@/lib/hear";
+import { sendAccountInviteEmail } from "@/lib/invite-email";
 import { fmtDate } from "@/lib/format";
 import { validateAccountSearch, type AccountSearch } from "@/lib/search";
 import {
@@ -64,7 +65,7 @@ function AccountsPage() {
         description={
           me.role === "admin"
             ? "Invite HR officers and manage every account in the workplace."
-            : "Invite employees, manage their accounts and switch the Approver privilege."
+            : "Invite employees and HR, manage their accounts and switch the Approver privilege."
         }
         actions={
           <>
@@ -483,10 +484,6 @@ function EditDialog({
   );
 }
 
-function inviteLink(token: string) {
-  return `${typeof window !== "undefined" ? window.location.origin : ""}/signup?invite=${token}`;
-}
-
 function CopyField({ value, label }: { value: string; label: string }) {
   const [ok, setOk] = useState(false);
   return (
@@ -537,28 +534,40 @@ function InviteDialog({
   onClose: () => void;
   onSent: () => void;
 }) {
-  const roles: Role[] = me.role === "admin" ? ["hr", "employee"] : ["employee"];
+  // The System Admin and HR both invite Employees and HR (H-020.1).
+  const roles: Role[] = me.role === "admin" ? ["hr", "employee"] : ["employee", "hr"];
   const [giveApprover, setGiveApprover] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>(roles[0]!);
   const [dep, setDep] = useState(me.role === "admin" ? "dep4" : "");
-  const [sent, setSent] = useState<Invitation | null>(null);
+  const [sent, setSent] = useState<{
+    email: string;
+    name: string;
+    role: Role;
+    giveApprover: boolean;
+    tempPassword: string;
+  } | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
   const { run, busy } = useRun();
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="app-ui max-w-md rounded-2xl">
         <DialogTitle>
           {sent
-            ? "Invitation created"
+            ? emailError
+              ? "Account created, email not sent"
+              : "Temporary password sent"
             : me.role === "admin"
               ? "Invite an HR officer"
               : "Invite someone"}
         </DialogTitle>
         <DialogDescription>
           {sent
-            ? "Demo mode: no email is sent. Share this link with them — it works once, for that email only."
-            : "They get a link to create their account. Their account type comes from the invitation; sign-up has no picker."}
+            ? emailError
+              ? `${emailError} Copy the temporary password below and give it to them.`
+              : `We emailed ${sent.email} a temporary password. They sign in with it, then choose a new password.`
+            : "They get an email with their address and a temporary password. The first time they sign in, Hear asks them to choose a new password."}
         </DialogDescription>
         {sent ? (
           <div className="space-y-4">
@@ -566,7 +575,7 @@ function InviteDialog({
               <b>{sent.name}</b> · {sent.email} · {ROLE_LABEL[sent.role]}
               {sent.giveApprover && " · Approver privilege"}
             </p>
-            <CopyField value={inviteLink(sent.token)} label="Invitation link" />
+            <CopyField value={sent.tempPassword} label="Temporary password" />
             <Button
               className="w-full rounded-xl"
               onClick={() => {
@@ -582,19 +591,39 @@ function InviteDialog({
             className="space-y-4"
             onSubmit={async (e) => {
               e.preventDefault();
-              let inv: Invitation | null = null;
-              if (
-                await run(async () => {
-                  inv = await getApi().inviteUser({
-                    name,
-                    email,
-                    role,
-                    departmentId: dep || null,
-                    ...(me.role === "hr" ? { giveApprover } : {}),
-                  });
-                }, "Invitation created.")
-              )
-                setSent(inv);
+              setEmailError(null);
+              const box: { created?: { profile: Profile; tempPassword: string } | Invitation } = {};
+              const ok = await run(async () => {
+                box.created = await getApi().inviteUser({
+                  name,
+                  email,
+                  role,
+                  departmentId: dep || null,
+                  ...(me.role === "hr" ? { giveApprover } : {}),
+                });
+              });
+              const created = box.created;
+              if (!ok || !created || !("tempPassword" in created)) return;
+              try {
+                await sendAccountInviteEmail({
+                  data: {
+                    to: created.profile.email,
+                    name: created.profile.name,
+                    role: created.profile.role,
+                    invitedBy: me.name,
+                    temporaryPassword: created.tempPassword,
+                  },
+                });
+              } catch (err) {
+                setEmailError(errorText(err));
+              }
+              setSent({
+                email: created.profile.email,
+                name: created.profile.name,
+                role: created.profile.role,
+                giveApprover: created.profile.isApprover,
+                tempPassword: created.tempPassword,
+              });
             }}
           >
             <TextInput label="Full name" value={name} onChange={(e) => setName(e.target.value)} />
@@ -645,7 +674,7 @@ function InviteDialog({
               disabled={busy || name.trim().length < 2 || !email.trim()}
             >
               <MailPlus className="h-4 w-4" />
-              Create invitation
+              Create account
             </Button>
           </form>
         )}
@@ -687,13 +716,56 @@ function InvitationsList() {
                   {i.acceptedAt ? `Accepted ${fmtDate(i.acceptedAt)}` : "Pending"}
                 </span>
               </div>
-              {!i.acceptedAt && (
-                <CopyField value={inviteLink(i.token)} label={`Invitation link for ${i.email}`} />
-              )}
+              {!i.acceptedAt && <ResendInvite invitation={i} />}
             </li>
           ))}
         </ul>
       )}
     </Panel>
+  );
+}
+
+function ResendInvite({ invitation }: { invitation: Invitation }) {
+  const [busy, setBusy] = useState(false);
+  const qc = useQueryClient();
+  async function resend() {
+    setBusy(true);
+    let created: { profile: Profile; tempPassword: string } | null = null;
+    try {
+      const result = await getApi().inviteUser({
+        name: invitation.name,
+        email: invitation.email,
+        role: invitation.role,
+        departmentId: null,
+        ...(invitation.giveApprover ? { giveApprover: true } : {}),
+      });
+      if (!("tempPassword" in result)) {
+        toast.success("Invitation created.");
+        await qc.invalidateQueries();
+        return;
+      }
+      created = result;
+      await sendAccountInviteEmail({
+        data: {
+          to: created.profile.email,
+          name: created.profile.name,
+          role: created.profile.role,
+          invitedBy: invitation.invitedByLabel,
+          temporaryPassword: created.tempPassword,
+        },
+      });
+      toast.success(`Temporary password sent to ${created.profile.email}.`);
+      await qc.invalidateQueries();
+    } catch (err) {
+      toast.error(errorText(err));
+      if (created) toast.message(`Temporary password: ${created.tempPassword}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void resend()}>
+      {busy ? "Sending…" : "Email a temporary password"}
+    </Button>
   );
 }

@@ -11,6 +11,7 @@ import type {
   Role,
   Severity,
   CaseStatus,
+  CaseInviteRole,
   Channel,
   CocImportSource,
   CocSection,
@@ -40,6 +41,8 @@ export interface UserRec {
   /** Absent on accounts created before terms were added. */
   termsAcceptedVersion?: number | null;
   termsAcceptedAt?: string | null;
+  /** Set when an invitation creates the account with a temporary password. */
+  mustChangePassword?: boolean;
 }
 
 export interface CaseRec {
@@ -178,6 +181,20 @@ export interface InviteRec {
   createdAt: string;
   acceptedAt: string | null;
 }
+
+export interface CaseInviteRec {
+  id: string;
+  caseId: string;
+  userId: string;
+  email: string;
+  name: string;
+  role: CaseInviteRole;
+  token: string;
+  invitedById: string;
+  createdAt: string;
+  acceptedAt: string | null;
+  removedAt: string | null;
+}
 export interface AuditRec {
   id: string;
   at: string;
@@ -217,6 +234,7 @@ export interface DB {
   evidence: EvidenceRec[];
   notifications: NotifRec[];
   invitations: InviteRec[];
+  caseInvites?: CaseInviteRec[];
   audit: AuditRec[];
   activities?: ActivityRec[];
   settings?: CompanySettings;

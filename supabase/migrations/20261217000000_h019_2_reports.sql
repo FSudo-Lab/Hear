@@ -718,7 +718,9 @@ begin
   perform public.request_approval(c.id, 'New report to review',
     c.code || ' (' || cat_label || ') is waiting for an approver''s decision.');
 
-  return jsonb_build_object('id', c.id, 'code', c.code);
+  -- The reporter's screen sends the reported employee a notice email (H-016).
+  return jsonb_build_object('id', c.id, 'code', c.code,
+    'reported', jsonb_build_object('name', accused.name, 'email', accused.email));
 end
 $$;
 

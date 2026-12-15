@@ -1,7 +1,9 @@
 # Hear on Supabase (H-019)
 
-Hear runs on the built-in demo backend until `.env` has both Supabase values.
-With them set, sign-in and accounts use Supabase; features not moved yet show
+Hear uses the team's shared Supabase project by default: its URL and browser
+(publishable) key are in `src/lib/supabase/project.ts` (H-019.1). Set
+`VITE_HEAR_BACKEND=demo` in `.env` to run on the built-in demo backend instead.
+Unit tests always use the demo backend. Features not moved yet show
 "This part of Hear is not connected to Supabase yet."
 
 | On Supabase now (H-019, H-020, H-019.2) | Still on the demo backend |
@@ -27,7 +29,9 @@ are read-only and are written through functions added in each feature's ticket.
    run the files in `migrations/` once each, in name order:
    `20261214000000_h019_foundation_and_auth.sql`, then
    `20261214010000_h019_terms.sql`, then
+   `20261214020000_h019_client_table_grants.sql`, then
    `20261215000000_h020_approver_privilege.sql`, then
+   `20261215010000_h020_1_hr_invites_hr.sql`, then
    `20261216000000_h021_auto_send_approvers.sql`, then
    `20261217000000_h019_2_reports.sql`, then
    `20261218000000_h019_2_notices.sql`. With the Supabase CLI linked to the
@@ -42,10 +46,11 @@ are read-only and are written through functions added in each feature's ticket.
 3. **Email confirmation.** With **Confirm email** on (the default), a new user
    must open the confirmation email before signing in; the sign-up page says
    so. Turn it off for faster testing in a dev project only.
-4. **Keys.** Copy `.env.example` to `.env` and fill in `VITE_SUPABASE_URL` and
-   `VITE_SUPABASE_ANON_KEY` from **Project Settings → API**. Restart
-   `npm run dev`. `.env` is git-ignored: never commit it, and never put the
-   `service_role` key in it.
+4. **Keys.** Nothing to do for the shared project. To use another project,
+   copy `.env.example` to `.env` and fill in `VITE_SUPABASE_URL` and
+   `VITE_SUPABASE_ANON_KEY` (the publishable key) from **Project Settings →
+   API**, then restart `npm run dev`. `.env` is git-ignored. Never put the
+   `service_role` (secret) key in `.env`, `project.ts` or anywhere in the app.
 5. **First System Admin.** Sign up once in the app, then run in the SQL Editor:
 
    ```sql
@@ -53,17 +58,17 @@ are read-only and are written through functions added in each feature's ticket.
    ```
 
    From then on, roles come only from invitations: the System Admin invites
-   HR and employees; HR invites employees. Approver is not an account type:
+   HR and employees, and so does HR (H-020.1). Approver is not an account type:
    HR switches the Approver privilege on Employee and HR accounts. On a
    project that already ran the H-019 files, running the H-020 file turns
    every approver account into an Employee with the privilege, keeping its
    APR- code, approver number, cases and history.
 
    **Development projects only:** instead of steps 5 and the invitations, run
-   `seed/demo_accounts.sql` in the SQL Editor. It creates the 8 demo-mode
-   accounts (System Admin, 2 HR, 3 employees, and 2 employees with the Approver
-   privilege as Approvers 1 and 2), already
-   confirmed, all with the public password `hear1234`. Never run it on
+   `seed/demo_accounts.sql` in the SQL Editor after all migrations. It creates
+   the 8 demo-mode accounts (System Admin, 2 HR, 3 employees, and 2 employees
+   with the Approver privilege as Approvers 1 and 2), already confirmed, all
+   with the public password `hear1234`. Never run it on
    production. Remove them with
    `delete from auth.users where email like '%@demo.com';`.
 
