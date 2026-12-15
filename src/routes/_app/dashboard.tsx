@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { Panel, WorkspaceCards, greeting } from "@/components/app-shell";
 import { useCardView } from "@/components/card-view";
+import { NoApproverAlert } from "@/components/no-approver-alert";
 import { CaseRows } from "@/components/case-rows";
 import { RowSkeleton, StatSkeleton } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
@@ -235,13 +236,21 @@ function Dashboard() {
   const all = cases.data ?? [];
   const cards = dash.data ? cardsFor(u, dash.data) : [];
 
-  if (cardView && view !== "overview") return <WorkspaceCards user={u} />;
+  if (cardView && view !== "overview")
+    return (
+      <>
+        {u.role === "hr" && <NoApproverAlert />}
+        <WorkspaceCards user={u} />
+      </>
+    );
 
   return (
     <>
       <h1 className="text-2xl font-semibold">
         {greeting()} {u.name.split(" ")[0]}!
       </h1>
+
+      {u.role === "hr" && <NoApproverAlert />}
 
       <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 sm:gap-5 xl:grid-cols-3">
         {dash.isLoading

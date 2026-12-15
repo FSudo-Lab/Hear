@@ -300,10 +300,11 @@ export function createLocalApi(
     caseId: string | null,
     title: string,
     body: string,
-    pref: PrefKey,
+    /** null = always sent: the person cannot turn this one off. */
+    pref: PrefKey | null,
   ) {
     const u = userById(db, userId);
-    if (!u || !u.active || !u.notificationPrefs[pref]) return;
+    if (!u || !u.active || (pref && !u.notificationPrefs[pref])) return;
     db.notifications.push({
       id: uid("n"),
       userId: u.id,
@@ -448,7 +449,7 @@ export function createLocalApi(
           c.id,
           "No approver available",
           `${c.code} has no available approver. Give someone the Approver privilege to review it.`,
-          "approvals",
+          null, // HR must act, so this is sent even when "Approvals" is off (H-021.1)
         ),
       );
   }
@@ -2277,6 +2278,11 @@ export function createLocalApi(
           },
           ...approverItems,
         ],
+        noApprover: vis
+          .filter(
+            (x) => x.rel === "hr" && awaitingApprover(x.c) && !eligibleApprovers(db, x.c).length,
+          )
+          .map((x) => ({ id: x.c.id, code: x.c.code })),
       };
     },
 

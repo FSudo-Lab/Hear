@@ -42,8 +42,9 @@ function SettingsPage() {
   const { session } = useSession();
   const me = session!.user;
   useEffect(() => {
-    if (window.location.hash === "#signature")
-      document.getElementById("signature")?.scrollIntoView({ behavior: "smooth" });
+    const id = window.location.hash.slice(1);
+    if (id === "signature" || id === "approvers")
+      document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
   }, []);
   return (
     <>
@@ -55,7 +56,11 @@ function SettingsPage() {
       <Profile />
       <TermsSettings />
       {(me.role === "hr" || me.role === "admin") && <HRSettings />}
-      {me.role === "hr" && <ApproverPrivileges />}
+      {me.role === "hr" && (
+        <section id="approvers" className="scroll-mt-4">
+          <ApproverPrivileges />
+        </section>
+      )}
       {me.role === "hr" && <LocationsLink />}
       <Signature />
       <Notifications />

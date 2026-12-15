@@ -388,6 +388,8 @@ export interface DashboardCounts {
   closed: number;
   needsAction: number;
   extra: { label: string; value: number }[];
+  /** HR only: cases waiting for a decision that no approver may make (H-021.1). */
+  noApprover?: { id: string; code: string }[];
 }
 
 export interface Stats {

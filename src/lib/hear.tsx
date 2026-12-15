@@ -26,6 +26,9 @@ export function errorText(e: unknown) {
   return e instanceof Error && e.message ? e.message : "Something went wrong. Try again.";
 }
 
+/** How often alerts caused by other people are checked while the page is visible. */
+export const ALERT_REFRESH_MS = 20_000;
+
 type SessionCtx = {
   session: Session | null;
   /** false until the browser has read the saved session (avoids SSR flashes). */
@@ -113,12 +116,22 @@ export function useSession() {
   return c;
 }
 
-/** Read data through the API; refetches automatically when shared data changes. */
-export function useHear<T>(key: QueryKey, fn: (api: HearApi) => Promise<T>, enabled = true) {
+/**
+ * Read data through the API; refetches automatically when shared data changes.
+ * `refreshMs` also refetches on a timer while the page is visible, for alerts that other
+ * people's actions cause.
+ */
+export function useHear<T>(
+  key: QueryKey,
+  fn: (api: HearApi) => Promise<T>,
+  enabled = true,
+  refreshMs?: number,
+) {
   const { session } = useSession();
   return useQuery({
     queryKey: [session?.user.id ?? "anon", ...key],
     queryFn: () => fn(getApi()),
     enabled,
+    refetchInterval: refreshMs ?? false,
   });
 }

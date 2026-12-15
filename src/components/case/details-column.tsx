@@ -1,5 +1,6 @@
 import { CASE_PERSON_ROLE_LABEL, policyLabel } from "@/lib/types";
 import { useRef, useState, type ReactNode } from "react";
+import { Link } from "@tanstack/react-router";
 import {
   CheckCircle2,
   ChevronLeft,
@@ -14,6 +15,7 @@ import {
   Paperclip,
   ShieldCheck,
   XCircle,
+  UserX,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -101,6 +103,7 @@ function Details({ c }: { c: CaseView }) {
     : fmtDate(`${c.incidentDate}T12:00:00`);
   return (
     <div className="space-y-3">
+      <NoApproverNotice c={c} />
       <div className="grid grid-cols-2 gap-2 text-sm">
         <Info label="Reported by">
           {c.reporter ? (
@@ -247,6 +250,8 @@ function Review({ c }: { c: CaseView }) {
         </ActionBox>
       )}
 
+      <NoApproverNotice c={c} />
+
       {c.status === "nte_issued" && due !== null && (
         <div
           className={cn(
@@ -294,6 +299,29 @@ function Review({ c }: { c: CaseView }) {
       <div className="flex items-start gap-3 rounded-xl bg-muted p-4">
         <InfoIcon className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
         <p>{nextStep(c)}</p>
+      </div>
+    </div>
+  );
+}
+
+/** HR only: nobody may decide this report or notice yet (H-021.1). */
+function NoApproverNotice({ c }: { c: CaseView }) {
+  if (c.relation !== "hr" || !c.noApproverAvailable) return null;
+  return (
+    <div role="alert" className="flex items-start gap-3 rounded-xl bg-destructive/10 p-4">
+      <UserX aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+      <div>
+        <p className="font-semibold">No approver available</p>
+        <p className="text-muted-foreground">
+          Give the Approver privilege to someone who is not part of this case.{" "}
+          <Link
+            to="/settings"
+            hash="approvers"
+            className="font-semibold text-primary hover:underline"
+          >
+            Choose approvers
+          </Link>
+        </p>
       </div>
     </div>
   );

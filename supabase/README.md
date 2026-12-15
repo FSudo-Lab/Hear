@@ -30,7 +30,8 @@ are read-only and are written through functions added in each feature's ticket.
    `20261216000000_h021_auto_send_approvers.sql`, then
    `20261217000000_h019_2_reports.sql`, then
    `20261218000000_h019_2_notices.sql`, then
-   `20261219000000_h019_2_everything_else.sql`. With the Supabase CLI linked to the
+   `20261219000000_h019_2_everything_else.sql`, then
+   `20261221000000_h021_1_no_approver_alert.sql`. With the Supabase CLI linked to the
    project, `supabase db push` does the same.
 
    **Report options.** Run `seed/demo_reference.sql` for the same categories,
