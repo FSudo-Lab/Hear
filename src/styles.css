@@ -311,21 +311,21 @@ select.hear-select {
 .app-ui a.card-soft .rounded-xl { transition: transform 0.2s ease; }
 .app-ui a.card-soft:hover .rounded-xl { transform: scale(1.08) rotate(-3deg); }
 
-/* Right nav (H-025): active item gets a brand accent bar on its outer edge and a blue icon. */
+/* Left nav (H-025.1): active item gets a brand accent bar on its outer edge and a blue icon. */
 .app-ui nav[aria-label="Main"] a { position: relative; }
 .app-ui aside nav[aria-label="Main"] a[aria-current="page"] { color: var(--primary); }
 .app-ui aside nav[aria-label="Main"] a[aria-current="page"]::before {
   content: "";
   position: absolute;
-  right: 0;
+  left: 0;
   top: 22%;
   bottom: 22%;
   width: 3px;
-  border-radius: 3px 0 0 3px;
+  border-radius: 0 3px 3px 0;
   background: linear-gradient(180deg, var(--brand), var(--primary));
 }
 .app-ui aside nav[aria-label="Main"] a svg { transition: transform 0.2s ease; }
-.app-ui aside nav[aria-label="Main"] a:hover svg { transform: translateX(-2px); }
+.app-ui aside nav[aria-label="Main"] a:hover svg { transform: translateX(2px); }
 
 /* Primary buttons: gentle brand gradient and lift. */
 .app-ui button.bg-primary, .app-ui a.bg-primary,
