@@ -30,11 +30,12 @@ import { ROLE_LABEL, type Profile, type Role } from "@/lib/types";
 
 /**
  * Signed-in frame, kept from the original Hear design: a glass header that spans the
- * full width (logo far left, controls far right), a narrow left nav and a content
- * column that alone scrolls. Recent activity has its own page (/activity).
+ * full width (logo far left, controls far right), a content column that alone
+ * scrolls and a narrow nav on the right (H-025), so the content starts at the left
+ * edge and gets the room. Recent activity has its own page (/activity).
  * Phones get a bottom tab bar (four main items + More). Tablets open this same
- * sidebar from a floating button on the left; it stays open until closed.
- * Desktop keeps the sidebar visible.
+ * sidebar from a floating button on the right; it slides in from the right and
+ * stays open until closed. Desktop keeps the sidebar visible.
  */
 type NavItem = {
   to: TourPage;
@@ -424,10 +425,11 @@ function AppFrame({ children, signOut }: { children: ReactNode; signOut: () => P
         </div>
       </header>
 
-      {/* Only the header spans the full width; the nav and content stay in the centered column. */}
+      {/* Content on the left, nav on the right, lined up with the header's logo and controls.
+          The nav stays first in the DOM so keyboard order is nav, then content. */}
       <div
         className={cn(
-          "mx-auto flex min-h-0 w-full max-w-7xl flex-1 overflow-hidden px-4 sm:px-6",
+          "flex min-h-0 w-full flex-1 flex-row-reverse overflow-hidden px-4 sm:px-6 lg:px-8",
           !cardView && "lg:gap-8",
           !cardView && (menuOpen ? "md:gap-8" : "md:gap-0"),
         )}
@@ -446,7 +448,7 @@ function AppFrame({ children, signOut }: { children: ReactNode; signOut: () => P
               className={cn(
                 "flex h-full w-48 flex-col overflow-y-auto overscroll-contain py-6 lg:py-8",
                 "transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
-                menuOpen ? "translate-x-0" : "-translate-x-full",
+                menuOpen ? "translate-x-0" : "translate-x-full",
                 "lg:translate-x-0",
                 !menuOpen && "max-lg:pointer-events-none",
               )}
@@ -472,7 +474,7 @@ function AppFrame({ children, signOut }: { children: ReactNode; signOut: () => P
           className={cn(
             "no-scrollbar relative min-w-0 flex-1 overflow-y-auto overscroll-contain pt-5 md:pt-8",
             cardView ? "pb-10" : "pb-28 md:pb-10",
-            !cardView && !menuOpen && "md:pl-16 lg:pl-0",
+            !cardView && !menuOpen && "md:pr-16 lg:pr-0",
           )}
         >
           {cardView && !onLauncher && (
@@ -500,7 +502,7 @@ function AppFrame({ children, signOut }: { children: ReactNode; signOut: () => P
           type="button"
           className={cn(
             "fixed z-40 hidden size-[3.25rem] items-center justify-center rounded-lg border border-border bg-background/80 text-foreground shadow-[0_10px_28px_rgba(15,35,64,0.12)] backdrop-blur-sm md:flex lg:hidden",
-            "left-[max(1rem,env(safe-area-inset-left))] top-[max(4.75rem,env(safe-area-inset-top))]",
+            "right-[max(1rem,env(safe-area-inset-right))] top-[max(4.75rem,env(safe-area-inset-top))]",
             "transition duration-300 motion-reduce:transition-none",
             menuOpen && "pointer-events-none scale-90 opacity-0",
           )}
