@@ -1,7 +1,13 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { DocumentSheet } from "@/components/case/document-sheet";
-import { PAPER_SIZES, defaultFields, formatEffectivity } from "@/lib/documents";
+import {
+  EFFECTIVE_UPON_RECEIPT,
+  PAPER_SIZES,
+  defaultFields,
+  formatEffectivity,
+  isValidEffectivity,
+} from "@/lib/documents";
 import type { CaseView } from "@/lib/types";
 
 const baseCase: CaseView = {
@@ -152,6 +158,19 @@ describe("Document format, paper size, and NOD effectivity", () => {
     expect(container.querySelector(".doc-inline-placeholder")).not.toBeNull();
   });
 
+  it("prints Not specified when NOD findings are empty", () => {
+    const { rerender } = render(
+      <DocumentSheet kind="nod" fields={{ findings: "" }} caseView={baseCase} editable />,
+    );
+
+    let findings = screen.getByText("Findings & Investigation Results").closest("section");
+    expect(findings?.querySelector('[data-print-empty="Not specified"]')).not.toBeNull();
+
+    rerender(<DocumentSheet kind="nod" fields={{ findings: "" }} caseView={baseCase} />);
+    findings = screen.getByText("Findings & Investigation Results").closest("section");
+    expect(findings).toHaveTextContent("Not specified");
+  });
+
   it("renders editable fields in one document page with required and internal states", () => {
     let changedKey = "";
     let changedValue = "";
@@ -223,6 +242,83 @@ describe("Document format, paper size, and NOD effectivity", () => {
     expect(formatEffectivity("Effective on 2026-12-15")).toBe("Effective on December 15, 2026");
     expect(formatEffectivity("Effective on ")).toBe("");
     expect(formatEffectivity("")).toBe("");
+    expect(formatEffectivity(EFFECTIVE_UPON_RECEIPT)).toBe(EFFECTIVE_UPON_RECEIPT);
+    expect(formatEffectivity("Effective from 2026-12-15 to 2026-12-19", "1-day suspension")).toBe(
+      "Effective December 15 to December 19, 2026",
+    );
+    expect(formatEffectivity("Effective from 2026-12-30 to 2027-01-03", "1-day suspension")).toBe(
+      "Effective December 30, 2026 to January 3, 2027",
+    );
+    expect(formatEffectivity("Effective from 2026-12-15 to 2026-12-19", "Written warning")).toBe(
+      "",
+    );
+
+    expect(isValidEffectivity("Effective immediately")).toBe(true);
+    expect(isValidEffectivity(EFFECTIVE_UPON_RECEIPT)).toBe(true);
+    expect(isValidEffectivity("Effective on 2026-12-15")).toBe(true);
+    expect(isValidEffectivity("Effective on 2026-02-30")).toBe(false);
+    expect(isValidEffectivity("Effective from 2026-12-15 to 2026-12-19", "1-day suspension")).toBe(
+      true,
+    );
+    expect(isValidEffectivity("Effective from 2026-12-19 to 2026-12-15", "1-day suspension")).toBe(
+      false,
+    );
+    expect(isValidEffectivity("Effective from 2026-12-15 to 2026-12-19", "Written warning")).toBe(
+      false,
+    );
+  });
+
+  it("shows a suspension date range only for suspension decisions", () => {
+    let changedValue = "";
+    const renderSheet = (penalty: string, effectivity = "") => (
+      <DocumentSheet
+        kind="nod"
+        fields={{ penalty, effectivity }}
+        caseView={baseCase}
+        editable
+        onFieldChange={(_key, value) => {
+          changedValue = value;
+        }}
+      />
+    );
+
+    const { rerender } = render(renderSheet("Written warning"));
+    fireEvent.click(screen.getByRole("button", { name: "Effectivity" }));
+    expect(
+      screen.getByRole("option", { name: "Effective upon receipt of this notice" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("option", { name: "For suspension: a date range" })).toBeNull();
+    fireEvent.click(screen.getByRole("option", { name: "Effective upon receipt of this notice" }));
+    expect(changedValue).toBe(EFFECTIVE_UPON_RECEIPT);
+
+    rerender(renderSheet("1-day suspension", "Effective from  to "));
+    fireEvent.click(screen.getByRole("button", { name: "Effectivity" }));
+    fireEvent.click(screen.getByRole("option", { name: "For suspension: a date range" }));
+    expect(screen.getByLabelText("Suspension start date")).toBeInTheDocument();
+    expect(screen.getByLabelText("Suspension end date")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Suspension start date"), {
+      target: { value: "2026-12-15" },
+    });
+    expect(changedValue).toBe("Effective from 2026-12-15 to ");
+    rerender(renderSheet("1-day suspension", "Effective from 2026-12-15 to 2026-12-19"));
+    expect(screen.getAllByText("Effective December 15 to December 19, 2026")).toHaveLength(2);
+  });
+
+  it("marks missing effectivity as invalid after a submit attempt", () => {
+    render(
+      <DocumentSheet
+        kind="nod"
+        fields={{ penalty: "Written warning", effectivity: "" }}
+        caseView={baseCase}
+        editable
+        tried
+        requiredKeys={["effectivity"]}
+      />,
+    );
+
+    const effectivity = screen.getByRole("button", { name: "Effectivity" });
+    expect(effectivity).toHaveAttribute("aria-invalid", "true");
+    expect(effectivity).toHaveClass("doc-required-empty");
   });
 
   it("renders NOD with selected paper size, effectivity text, and approver full name", () => {
@@ -296,5 +392,18 @@ describe("Document format, paper size, and NOD effectivity", () => {
     expect(article.style.maxWidth).toBe(`${PAPER_SIZES.legal.widthPx}px`);
     expect(article.style.minHeight).toBe(`${PAPER_SIZES.legal.minHeightPx}px`);
     expect(screen.getByText("Effective on December 20, 2026")).toBeInTheDocument();
+
+    rerender(
+      <DocumentSheet
+        kind="nod"
+        paperSize="legal"
+        fields={{
+          penalty: "1-day suspension",
+          effectivity: "Effective from 2026-12-15 to 2026-12-19",
+        }}
+        caseView={baseCase}
+      />,
+    );
+    expect(screen.getByText("Effective December 15 to December 19, 2026")).toBeInTheDocument();
   });
 });

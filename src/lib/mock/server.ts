@@ -75,6 +75,7 @@ import {
   STATUS_STAGE,
   DOC_LABEL,
 } from "../types";
+import { isValidEffectivity } from "../documents";
 import {
   defaultPrefs,
   hashPassword,
@@ -649,17 +650,15 @@ export function createLocalApi(
         rel === "hr"
           ? (db.caseInvites ?? [])
               .filter((invite) => invite.caseId === c.id && !invite.removedAt)
-              .map(
-                (invite): CaseInviteSummary => ({
-                  id: invite.id,
-                  name: invite.name,
-                  email: invite.email,
-                  role: invite.role,
-        status: invite.acceptedAt ? "accepted" : "pending",
-        token: invite.token,
-        userId: invite.userId,
-                }),
-              )
+              .map((invite): CaseInviteSummary => ({
+                id: invite.id,
+                name: invite.name,
+                email: invite.email,
+                role: invite.role,
+                status: invite.acceptedAt ? "accepted" : "pending",
+                token: invite.token,
+                userId: invite.userId,
+              }))
           : [],
       permissions: p,
       documents: db.docs
@@ -1634,8 +1633,11 @@ export function createLocalApi(
             (fields[k] ?? "").trim().length > 0,
             `Fill in "${k === "resolutionSummary" ? "Resolution summary" : k === "employmentStatus" ? "Employment status" : k[0]!.toUpperCase() + k.slice(1)}" before submitting.`,
           );
-        if (kind === "nod" && (fields["effectivity"] ?? "").trim() === "Effective on")
-          need(false, "Choose an effectivity date before submitting.");
+        if (kind === "nod")
+          need(
+            isValidEffectivity(fields["effectivity"], fields["penalty"]),
+            "Choose a valid effectivity before submitting.",
+          );
       }
       if (signature) need(u.signature, "Save your eSignature in Settings first.");
       const sig =
@@ -1955,7 +1957,13 @@ export function createLocalApi(
         removedAt: null,
       };
       db.caseInvites.unshift(invite);
-      log(db, c, `${person.name} was invited to the case as ${CASE_INVITE_ROLE_LABEL[role]}`, u.id, "staff");
+      log(
+        db,
+        c,
+        `${person.name} was invited to the case as ${CASE_INVITE_ROLE_LABEL[role]}`,
+        u.id,
+        "staff",
+      );
       commit(db);
       const summary: CaseInviteSummary = {
         id: invite.id,

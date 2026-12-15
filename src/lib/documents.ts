@@ -177,6 +177,36 @@ export const PENALTIES = [
   "Dismissal",
 ];
 
+export const EFFECTIVE_UPON_RECEIPT = "Effective upon receipt of this notice";
+
+export function isSuspensionDecision(decision: string | undefined) {
+  return decision?.toLowerCase().includes("suspension") ?? false;
+}
+
+function isIsoDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+export function isValidEffectivity(value: string | undefined, decision?: string) {
+  const effectivity = value ?? "";
+  if (effectivity === "Effective immediately" || effectivity === EFFECTIVE_UPON_RECEIPT)
+    return true;
+
+  const specificDate = /^Effective on (\d{4}-\d{2}-\d{2})$/.exec(effectivity);
+  if (specificDate) return isIsoDate(specificDate[1]!);
+
+  const dateRange = /^Effective from (\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})$/.exec(effectivity);
+  return !!(
+    dateRange &&
+    isSuspensionDecision(decision) &&
+    isIsoDate(dateRange[1]!) &&
+    isIsoDate(dateRange[2]!) &&
+    dateRange[1]! <= dateRange[2]!
+  );
+}
+
 export const DOC_FIELDS: Record<DocKind, FieldDef[]> = {
   nte: [
     { key: "to", label: "To" },
@@ -339,13 +369,38 @@ export function formatDocDate(iso: string) {
   return d.toLocaleDateString("en-PH", { year: "numeric", month: "long", day: "numeric" });
 }
 
-export function formatEffectivity(raw: string) {
+export function formatEffectivity(raw: string, decision?: string) {
   const v = raw.trim();
   if (!v) return "";
   if (v === "Effective immediately") return "Effective immediately";
-  if (v.startsWith("Effective on")) {
-    const datePart = v.slice("Effective on".length).trim();
-    return datePart ? `Effective on ${formatDocDate(datePart)}` : "";
+  if (v === EFFECTIVE_UPON_RECEIPT) return EFFECTIVE_UPON_RECEIPT;
+
+  const specificDate = /^Effective on (\d{4}-\d{2}-\d{2})$/.exec(v);
+  if (specificDate && isIsoDate(specificDate[1]!)) {
+    return `Effective on ${formatDocDate(specificDate[1]!)}`;
   }
+  if (v.startsWith("Effective on")) return "";
+
+  const dateRange = /^Effective from (\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})$/.exec(v);
+  if (
+    dateRange &&
+    isSuspensionDecision(decision) &&
+    isIsoDate(dateRange[1]!) &&
+    isIsoDate(dateRange[2]!) &&
+    dateRange[1]! <= dateRange[2]!
+  ) {
+    const [start, end] = [dateRange[1]!, dateRange[2]!];
+    const sameYear = start.slice(0, 4) === end.slice(0, 4);
+    const dateOnly = (iso: string) =>
+      new Date(`${iso}T00:00:00`).toLocaleDateString("en-PH", {
+        month: "long",
+        day: "numeric",
+      });
+    return sameYear
+      ? `Effective ${dateOnly(start)} to ${dateOnly(end)}, ${end.slice(0, 4)}`
+      : `Effective ${formatDocDate(start)} to ${formatDocDate(end)}`;
+  }
+  if (v.startsWith("Effective from")) return "";
+
   return v;
 }

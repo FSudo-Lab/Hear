@@ -1,13 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import {
-  CheckCircle2,
-  CircleAlert,
-  Printer,
-  Save,
-  Send,
-} from "lucide-react";
+import { CheckCircle2, CircleAlert, Printer, Save, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -28,6 +22,8 @@ import { getApi, useHear, useSession } from "@/lib/hear";
 import {
   DEFAULT_PAPER_SIZE,
   PAPER_SIZES,
+  isSuspensionDecision,
+  isValidEffectivity,
   parseNodViolations,
   type PaperSize,
   defaultFields,
@@ -49,19 +45,6 @@ const REQUIRED: Record<DocKind, string[]> = {
     "resolutionSummary",
   ],
 };
-
-function parseEffectivity(raw: string | undefined): {
-  mode: "" | "immediately" | "specific_date";
-  date: string;
-} {
-  const v = (raw ?? "").trim();
-  if (!v) return { mode: "", date: "" };
-  if (v === "Effective immediately") return { mode: "immediately", date: "" };
-  if (v.startsWith("Effective on")) {
-    return { mode: "specific_date", date: v.slice("Effective on".length).trim() };
-  }
-  return { mode: "", date: "" };
-}
 
 /** Where an editor should start: my open draft, else the last returned version, else a fresh template. */
 export function startingFields(c: CaseView, kind: DocKind, me: { name: string; position: string }) {
@@ -115,15 +98,23 @@ export function DocumentEditor({
   const [paperSize, setPaperSize] = useState<PaperSize>(DEFAULT_PAPER_SIZE);
   const [tried, setTried] = useState(false);
   const { run, busy } = useRun();
-  const eff = parseEffectivity(fields["effectivity"]);
-  const effDateMissing = kind === "nod" && eff.mode === "specific_date" && !eff.date;
-  const missing = [
-    ...REQUIRED[kind].filter((k) => !(fields[k] ?? "").trim()),
-    ...(effDateMissing ? ["effectivity"] : []),
-  ];
+  const effectivityInvalid =
+    kind === "nod" && !isValidEffectivity(fields["effectivity"], fields["penalty"]);
+  const missing = REQUIRED[kind].filter((key) =>
+    key === "effectivity" ? effectivityInvalid : !(fields[key] ?? "").trim(),
+  );
   const label = DOC_LABEL[kind];
   const isExplanation = kind === "explanation";
-  const set = (k: string, v: string) => setFields((f) => ({ ...f, [k]: v }));
+  const set = (k: string, v: string) =>
+    setFields((f) => ({
+      ...f,
+      [k]: v,
+      ...(k === "penalty" &&
+      !isSuspensionDecision(v) &&
+      f["effectivity"]?.startsWith("Effective from ")
+        ? { effectivity: "" }
+        : {}),
+    }));
   const violations = kind === "nod" ? parseNodViolations(fields["violations"]) : [];
   const violationOptions = (coc.data?.sections ?? []).map((section) => ({
     value: section.number,
@@ -207,7 +198,10 @@ export function DocumentEditor({
               "lg:col-span-2",
             )}
           >
-            <div className="mx-auto flex max-w-full flex-col items-center gap-4" style={{ zoom: zoom / 100 }}>
+            <div
+              className="mx-auto flex max-w-full flex-col items-center gap-4"
+              style={{ zoom: zoom / 100 }}
+            >
               <DocumentSheet
                 kind={kind}
                 fields={fields}
@@ -238,9 +232,7 @@ export function DocumentEditor({
                     onChange={(event) => set("resolutionSummary", event.target.value)}
                     placeholder="Add the internal resolution summary"
                     rows={4}
-                    aria-invalid={
-                      (tried && !(fields.resolutionSummary ?? "").trim()) || undefined
-                    }
+                    aria-invalid={(tried && !(fields.resolutionSummary ?? "").trim()) || undefined}
                     className={cn(
                       "w-full resize-y rounded-lg border border-border bg-background p-3 leading-6",
                       tried && !(fields.resolutionSummary ?? "").trim() && "border-destructive",
