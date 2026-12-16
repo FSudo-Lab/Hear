@@ -1,3 +1,4 @@
+import { Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { HearMark } from "@/components/brand/logo";
 import { PillSelect } from "@/components/case/pill-select";
@@ -252,9 +253,12 @@ export function DocumentSheet({
     const positionDisplay = caseView?.accused?.position || f("toPosition") || "—";
     const deptDisplay = caseView?.department || "—";
     const empIdDisplay = caseView?.accused?.userCode || "—";
-    const nodViolations = parseNodViolations(f("violations")).filter(
-      (violation) => violation.article.trim() || violation.description.trim(),
-    );
+    const parsedViolations = parseNodViolations(f("violations"));
+    const nodViolations = editable
+      ? parsedViolations
+      : parsedViolations.filter(
+          (violation) => violation.article.trim() || violation.description.trim(),
+        );
     const incidentDates = caseView
       ? caseView.incidentDateTo
         ? `${formatDocDate(caseView.incidentDate)} – ${formatDocDate(caseView.incidentDateTo)}`
@@ -664,6 +668,7 @@ export function DocumentSheet({
                               Code / Section
                             </th>
                             <th className="px-3 py-2">Description</th>
+                            {editable && <th className="no-print w-10" />}
                           </tr>
                         </thead>
                         <tbody>
@@ -719,6 +724,22 @@ export function DocumentSheet({
                                   violation.description || "—"
                                 )}
                               </td>
+                              {editable && (
+                                <td className="no-print px-1 py-1">
+                                  <button
+                                    type="button"
+                                    aria-label={`Remove violation ${index + 1}`}
+                                    onClick={() =>
+                                      onViolationsChange?.(
+                                        nodViolations.filter((_, itemIndex) => itemIndex !== index),
+                                      )
+                                    }
+                                    className="flex size-8 items-center justify-center rounded-md text-[#60748D] hover:bg-[#FDECEC] hover:text-destructive"
+                                  >
+                                    <Trash2 className="size-4" />
+                                  </button>
+                                </td>
+                              )}
                             </tr>
                           ))}
                         </tbody>
