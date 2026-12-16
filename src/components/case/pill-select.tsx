@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 export interface PillSelectOption<T extends string = string> {
   value: T;
   label: string;
+  disabled?: boolean;
 }
 
 /**
@@ -59,7 +60,7 @@ export function PillSelect<T extends string>({
       </PopoverTrigger>
       <PopoverContent
         align="end"
-        className="w-[max(var(--radix-popover-trigger-width),10rem)] rounded-2xl border-border bg-card p-1.5 shadow-lg"
+        className="max-h-[var(--radix-popper-available-height)] w-[max(var(--radix-popover-trigger-width),10rem)] overflow-y-auto overscroll-contain rounded-2xl border-border bg-card p-1.5 shadow-lg"
       >
         <div role="listbox" aria-label={ariaLabel} className="space-y-0.5">
           {options.map((opt) => {
@@ -70,12 +71,14 @@ export function PillSelect<T extends string>({
                 type="button"
                 role="option"
                 aria-selected={selected}
+                disabled={opt.disabled}
                 onClick={() => {
+                  if (opt.disabled) return;
                   onChange(opt.value);
                   setOpen(false);
                 }}
                 className={cn(
-                  "flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-left text-sm transition",
+                  "flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-left text-sm transition disabled:cursor-not-allowed disabled:opacity-50",
                   selected
                     ? "bg-info-soft font-semibold text-primary"
                     : "text-foreground hover:bg-secondary/60",

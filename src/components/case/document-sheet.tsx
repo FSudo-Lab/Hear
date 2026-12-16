@@ -684,6 +684,13 @@ export function DocumentSheet({
                                     value={violation.article}
                                     placeholder="Choose section"
                                     onChange={(article) => {
+                                      if (
+                                        nodViolations.some(
+                                          (item, itemIndex) =>
+                                            itemIndex !== index && item.article === article,
+                                        )
+                                      )
+                                        return;
                                       const selected = violationOptions.find(
                                         (option) => option.value === article,
                                       );
@@ -698,6 +705,10 @@ export function DocumentSheet({
                                     options={violationOptions.map((option) => ({
                                       value: option.value,
                                       label: option.label,
+                                      disabled: nodViolations.some(
+                                        (item, itemIndex) =>
+                                          itemIndex !== index && item.article === option.value,
+                                      ),
                                     }))}
                                     className="h-9 w-full min-w-44 rounded-lg border-[#D6E4F0] bg-white px-2 py-1 text-[12px]"
                                   />

@@ -352,19 +352,19 @@ export function DocumentEditor({
         </div>
       </DialogContent>
       <AlertDialog open={askClose} onOpenChange={setAskClose}>
-        <AlertDialogContent className="app-ui max-w-md rounded-2xl">
-          <AlertDialogHeader className="text-left">
+        <AlertDialogContent className="app-ui max-w-md overflow-x-hidden rounded-2xl">
+          <AlertDialogHeader className="min-w-0 text-left">
             <AlertDialogTitle className="text-base">Close without saving?</AlertDialogTitle>
             <AlertDialogDescription>
               You have changes to this {isExplanation ? "explanation" : label} that are not saved
               yet.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter className="gap-2 sm:gap-0">
-            <AlertDialogCancel className="rounded-xl">Keep editing</AlertDialogCancel>
+          <AlertDialogFooter className="flex-col-reverse gap-2 sm:flex-col sm:gap-2 sm:space-x-0">
+            <AlertDialogCancel className="mt-0 w-full rounded-xl">Keep editing</AlertDialogCancel>
             <Button
               variant="secondary"
-              className="rounded-xl text-destructive hover:text-destructive"
+              className="w-full rounded-xl text-destructive hover:text-destructive"
               onClick={() => {
                 setAskClose(false);
                 onOpenChange(false);
@@ -373,7 +373,7 @@ export function DocumentEditor({
               Discard changes
             </Button>
             <AlertDialogAction
-              className="rounded-xl"
+              className="w-full rounded-xl"
               onClick={async () => {
                 if (await save(false)) onOpenChange(false);
               }}

@@ -270,6 +270,42 @@ describe("Document format, paper size, and NOD effectivity", () => {
     expect(screen.getAllByPlaceholderText("Click to add violation description")).toHaveLength(1);
   });
 
+  it("prevents selecting a Code of Conduct violation already used in another row", () => {
+    const violations = [
+      { article: "4.1", description: "Conflicts of interest" },
+      { article: "", description: "" },
+    ];
+    const onViolationsChange = vi.fn();
+
+    render(
+      <DocumentSheet
+        kind="nod"
+        fields={{ violations: JSON.stringify(violations) }}
+        caseView={baseCase}
+        editable
+        violationOptions={[
+          {
+            value: "4.1",
+            label: "4.1 — Conflicts of interest",
+            description: "Conflicts of interest",
+          },
+          { value: "4.2", label: "4.2 — Gifts", description: "Gifts" },
+        ]}
+        onViolationsChange={onViolationsChange}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Violation 2 code or section" }));
+
+    const duplicateOption = screen.getByRole("option", {
+      name: "4.1 — Conflicts of interest",
+    });
+    expect(duplicateOption).toBeDisabled();
+    expect(screen.getByRole("option", { name: "4.2 — Gifts" })).toBeEnabled();
+    fireEvent.click(duplicateOption);
+    expect(onViolationsChange).not.toHaveBeenCalled();
+  });
+
   it("formats NOD effectivity values cleanly", () => {
     expect(formatEffectivity("Effective immediately")).toBe("Effective immediately");
     expect(formatEffectivity("Effective on 2026-12-15")).toBe("Effective on December 15, 2026");
