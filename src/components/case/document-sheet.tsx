@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { HearMark } from "@/components/brand/logo";
@@ -226,6 +227,8 @@ export function DocumentSheet({
   onViolationsChange?: (violations: NodViolation[]) => void;
 }) {
   const f = (k: string) => fields[k]?.trim() ?? "";
+  const specificFacts =
+    fields["specificFacts"] === undefined ? f("allegations") : f("specificFacts");
   const defs = DOC_FIELDS[kind];
   const meta = defs.filter((d) => ["to", "from", "date", "caseCode", "subject"].includes(d.key));
   const body = defs.filter(
@@ -498,14 +501,11 @@ export function DocumentSheet({
                         <td className="border-r border-[#D6E4F0] px-3 py-2">
                           <InlineEdit
                             editable={editable}
-                            value={f("allegations")}
+                            value={specificFacts}
                             placeholder="Describe the specific acts alleged"
                             emptyText="Not specified"
-                            invalid={
-                              tried && requiredKeys.includes("allegations") && !f("allegations")
-                            }
                             multiline
-                            onChange={(value) => onFieldChange?.("allegations", value)}
+                            onChange={(value) => onFieldChange?.("specificFacts", value)}
                           />
                         </td>
                         <td className="px-3 py-2">
@@ -682,6 +682,8 @@ export function DocumentSheet({
                                   <PillSelect
                                     ariaLabel={`Violation ${index + 1} code or section`}
                                     value={violation.article}
+                                    selectedLabel={violation.article || undefined}
+                                    showFullOptionLabels
                                     placeholder="Choose section"
                                     onChange={(article) => {
                                       if (
@@ -1213,6 +1215,18 @@ function InlineEdit({
   multiline?: boolean;
   className?: string;
 }) {
+  const editorRef = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const usesInnerText = "innerText" in editor;
+    const currentText = usesInnerText ? editor.innerText : (editor.textContent ?? "");
+    if (currentText !== value) {
+      if (usesInnerText) editor.innerText = value;
+      else editor.textContent = value;
+    }
+  }, [value]);
+
   if (!editable) {
     return (
       <>
@@ -1225,6 +1239,7 @@ function InlineEdit({
   return (
     <span
       role="textbox"
+      ref={editorRef}
       aria-multiline={multiline || undefined}
       aria-invalid={invalid || undefined}
       contentEditable
@@ -1234,15 +1249,13 @@ function InlineEdit({
       data-print-empty={emptyText}
       className={cn(
         "doc-inline-edit relative min-h-[1.5em] rounded-[3px] outline-none",
-        multiline ? "block min-w-full whitespace-pre-wrap" : "inline-block min-w-[5ch]",
+        multiline ? "block min-w-full whitespace-pre-wrap" : "block w-full min-w-[5ch]",
         invalid && "doc-required-empty",
         className,
       )}
       onInput={(event) => onChange?.(event.currentTarget.innerText)}
       onBlur={(event) => onChange?.(event.currentTarget.innerText)}
-    >
-      {value}
-    </span>
+    />
   );
 }
 

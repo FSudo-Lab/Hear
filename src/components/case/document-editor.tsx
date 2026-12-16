@@ -51,7 +51,12 @@ export function startingFields(c: CaseView, kind: DocKind, me: { name: string; p
   const mine = [...c.documents]
     .reverse()
     .find((d) => d.kind === kind && (d.status === "draft" || d.status === "rejected"));
-  return mine ? { ...defaultFields(kind, c, me), ...mine.fields } : defaultFields(kind, c, me);
+  const fields = mine
+    ? { ...defaultFields(kind, c, me), ...mine.fields }
+    : defaultFields(kind, c, me);
+  if (kind === "nte" && mine && !("specificFacts" in mine.fields))
+    fields["specificFacts"] = mine.fields["allegations"] ?? "";
+  return fields;
 }
 
 /**
@@ -76,13 +81,13 @@ export function DocumentEditor({
   const me = session!.user;
   const signatureImage = session!.signature;
   const coc = useHear(["coc"], (api) => api.getCodeOfConduct(), kind === "nod");
-  const initial = useMemo(
-    () =>
-      initialFields
-        ? { ...startingFields(c, kind, me), ...initialFields }
-        : startingFields(c, kind, me),
-    [c, kind, me, initialFields],
-  );
+  const initial = useMemo(() => {
+    if (!initialFields) return startingFields(c, kind, me);
+    const fields = { ...startingFields(c, kind, me), ...initialFields };
+    if (kind === "nte" && !("specificFacts" in initialFields))
+      fields["specificFacts"] = initialFields["allegations"] ?? "";
+    return fields;
+  }, [c, kind, me, initialFields]);
   const [fields, setFields] = useState<Record<string, string>>(initial);
   // What was last saved, to tell whether closing would lose changes.
   const [baseline, setBaseline] = useState(() => JSON.stringify(initial));

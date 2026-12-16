@@ -17,6 +17,8 @@ export function PillSelect<T extends string>({
   value,
   options,
   onChange,
+  selectedLabel,
+  showFullOptionLabels = false,
   placeholder = "Choose…",
   ariaLabel,
   invalid,
@@ -27,6 +29,8 @@ export function PillSelect<T extends string>({
   value: T | "";
   options: readonly PillSelectOption<T>[];
   onChange: (value: T) => void;
+  selectedLabel?: string;
+  showFullOptionLabels?: boolean;
   placeholder?: string;
   ariaLabel: string;
   invalid?: boolean;
@@ -53,14 +57,17 @@ export function PillSelect<T extends string>({
           )}
         >
           <span className={cn("truncate font-medium", !current && "text-muted-foreground")}>
-            {current?.label ?? placeholder}
+            {selectedLabel ?? current?.label ?? placeholder}
           </span>
           <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         </button>
       </PopoverTrigger>
       <PopoverContent
-        align="end"
-        className="max-h-[var(--radix-popper-available-height)] w-[max(var(--radix-popover-trigger-width),10rem)] overflow-y-auto overscroll-contain rounded-2xl border-border bg-card p-1.5 shadow-lg"
+        align={showFullOptionLabels ? "start" : "end"}
+        className={cn(
+          "max-h-[var(--radix-popper-available-height)] w-[max(var(--radix-popover-trigger-width),10rem)] overflow-y-auto overscroll-contain rounded-2xl border-border bg-card p-1.5 shadow-lg",
+          showFullOptionLabels && "w-[min(24rem,calc(100vw-2rem))]",
+        )}
       >
         <div role="listbox" aria-label={ariaLabel} className="space-y-0.5">
           {options.map((opt) => {
@@ -82,6 +89,7 @@ export function PillSelect<T extends string>({
                   selected
                     ? "bg-info-soft font-semibold text-primary"
                     : "text-foreground hover:bg-secondary/60",
+                  showFullOptionLabels && "items-start",
                 )}
               >
                 <Check
@@ -90,7 +98,11 @@ export function PillSelect<T extends string>({
                     selected ? "opacity-100" : "opacity-0",
                   )}
                 />
-                <span className="truncate">{opt.label}</span>
+                <span
+                  className={showFullOptionLabels ? "whitespace-normal break-words" : "truncate"}
+                >
+                  {opt.label}
+                </span>
               </button>
             );
           })}
