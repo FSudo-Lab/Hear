@@ -3,6 +3,7 @@ import {
   accountInviteMessage,
   appsScriptUrl,
   caseInviteMessage,
+  emailOrigin,
   readEnvFile,
   reportedNoticeMessage,
   sendAccountInvite,
@@ -75,6 +76,27 @@ BREVO_SENDER_EMAIL="hear.fsudolab@gmail.com"
     expect(message.text).toContain("does not describe what was reported");
     expect(message.html).not.toContain("allegation");
     expect(message.html).not.toContain("Ethan");
+  });
+
+  it("links emails to the live site, never to a developer's localhost or a preview", () => {
+    expect(emailOrigin("http://localhost:8080/report", true)).toBe("https://hear.fsudolab.com");
+    expect(emailOrigin("https://hear-git-x.vercel.app/report", true)).toBe(
+      "https://hear.fsudolab.com",
+    );
+    // The demo backend and other Supabase projects have their own accounts and cases.
+    expect(emailOrigin("http://localhost:8080/report", false)).toBe("http://localhost:8080");
+  });
+
+  it("escapes names in the email and keeps the sign-in link", () => {
+    const { html } = reportedNoticeMessage({
+      to: "leo@demo.com",
+      name: '<img src=x onerror="a">',
+      code: "HEAR-26-7KQ4",
+      origin: "https://hear.fsudolab.com",
+    });
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;img");
+    expect(html).toContain('href="https://hear.fsudolab.com/signin"');
   });
 
   it("posts the invitation to the Apps Script web app", async () => {
