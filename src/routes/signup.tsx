@@ -1,10 +1,11 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRight, MailCheck } from "lucide-react";
 import { PublicShell } from "@/components/public-header";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormError, PasswordInput, TextInput } from "@/components/form-bits";
+import { EmailConfirmationNeeded } from "@/lib/errors";
 import { errorText, getApi, useSession } from "@/lib/hear";
 import { ROLE_LABEL, type Invitation } from "@/lib/types";
 
@@ -34,6 +35,7 @@ function SignUp() {
   const [agreed, setAgreed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmEmail, setConfirmEmail] = useState<string | null>(null);
 
   useEffect(() => {
     if (!invite) return;
@@ -70,11 +72,14 @@ function SignUp() {
       await refresh();
       await navigate({ to: "/dashboard" });
     } catch (err) {
-      setError(errorText(err));
+      if (err instanceof EmailConfirmationNeeded) setConfirmEmail(err.email);
+      else setError(errorText(err));
     } finally {
       setBusy(false);
     }
   }
+
+  if (confirmEmail) return <CheckYourEmail email={confirmEmail} />;
 
   return (
     <PublicShell>
@@ -157,6 +162,40 @@ function SignUp() {
           </Link>
         </p>
       </form>
+    </PublicShell>
+  );
+}
+
+/** Replaces the form once the account exists and only the email confirmation is left. */
+function CheckYourEmail({ email }: { email: string }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  // The form that had focus is gone, so move focus here for keyboard and screen reader users.
+  useEffect(() => heading.current?.focus(), []);
+
+  return (
+    <PublicShell>
+      <h1 ref={heading} tabIndex={-1} className="text-4xl font-extrabold outline-none">
+        Check your email
+      </h1>
+      <div className="mt-6 space-y-5 rounded-2xl border border-border bg-card p-5 shadow-[var(--shadow-card)] sm:p-6">
+        <div className="flex items-start gap-3">
+          <MailCheck className="mt-0.5 size-5 shrink-0 text-primary" />
+          <p className="min-w-0 text-sm">
+            We sent a confirmation link to{" "}
+            <span className="font-semibold break-words">{email}</span>. Open it, then sign in with
+            your new password.
+          </p>
+        </div>
+        <p className="rounded-xl border border-brand/40 bg-secondary px-4 py-3 text-sm">
+          <span className="font-semibold">Can't find it?</span> Check your Spam or Junk folder.
+        </p>
+        <Button asChild className="h-11 w-full text-base">
+          <Link to="/signin">
+            Go to sign in
+            <ArrowRight />
+          </Link>
+        </Button>
+      </div>
     </PublicShell>
   );
 }

@@ -18,6 +18,7 @@
  * shapes requests and turns errors into sentences people can act on.
  */
 import type { AuthError, PostgrestError, SupabaseClient } from "@supabase/supabase-js";
+import { EmailConfirmationNeeded } from "@/lib/errors";
 import { normalizeEvidenceUrl } from "../evidence";
 import { cocPublishProblem } from "../coc";
 import { isValidEffectivity } from "../documents";
@@ -405,10 +406,7 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
       // With email confirmation on, Supabase hides existing emails behind a user with no identities.
       if (data.user && data.user.identities?.length === 0)
         fail("An account with this email already exists. Sign in instead.");
-      if (!data.session)
-        fail(
-          `Almost done: we sent a confirmation link to ${em}. Open it, then sign in with your new password.`,
-        );
+      if (!data.session) throw new EmailConfirmationNeeded(em);
       return (await loadSession()) ?? fail("Your account was created. Sign in to continue.");
     },
 
