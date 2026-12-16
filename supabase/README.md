@@ -39,7 +39,9 @@ are read-only and are written through functions added in each feature's ticket.
    in Settings. The report form needs at least one of each.
 2. **Auth URLs.** In **Authentication → URL Configuration**, set **Site URL** to
    the app's address (for example `http://localhost:8080` in development) and
-   add `<site>/signin` and `<site>/reset-password` to **Redirect URLs**.
+   add `<site>/**` to **Redirect URLs**. The wildcard matters: the password
+   reset link carries `?token=email`, which an exact `<site>/reset-password`
+   entry may not match, and Supabase then sends people to the Site URL instead.
 3. **Email confirmation.** With **Confirm email** on (the default), a new user
    must open the confirmation email before signing in; the sign-up page says
    so. Turn it off for faster testing in a dev project only.
@@ -68,6 +70,21 @@ are read-only and are written through functions added in each feature's ticket.
    with the public password `hear1234`. Never run it on
    production. Remove them with
    `delete from auth.users where email like '%@demo.com';`.
+
+## Branded emails
+
+The Hear-styled auth emails are in `templates/`. In the dashboard open
+**Authentication → Emails → Templates**, and for each one set the subject and
+paste the whole file into the message body:
+
+| Template | Subject | File |
+|---|---|---|
+| Confirm signup | Confirm your Hear account | `templates/confirm-signup.html` |
+| Reset password | Reset your Hear password | `templates/reset-password.html` |
+| Change email address | Confirm your new Hear email | `templates/change-email.html` |
+| Reauthentication | Your Hear confirmation code | `templates/reauthentication.html` |
+
+The files are not deployed with the app: after changing one, paste it again.
 
 ## Rules worth knowing
 
