@@ -17,7 +17,18 @@ export type ComboOption = {
   detail?: string;
   keywords?: string;
   disabled?: boolean;
+  /** Options sharing a group are listed under that heading, in first-seen order. */
+  group?: string;
 };
+
+function byGroup(options: ComboOption[]) {
+  const groups = new Map<string, ComboOption[]>();
+  for (const o of options) {
+    const k = o.group ?? "";
+    groups.set(k, [...(groups.get(k) ?? []), o]);
+  }
+  return [...groups];
+}
 
 /**
  * The menu is portaled, so it stays on screen while the page moves and can cover the header.
@@ -42,7 +53,7 @@ function useCloseOnScrollAway(open: boolean, setOpen: (open: boolean) => void) {
 }
 
 const triggerClass =
-  "flex min-h-11 w-full items-center gap-2 rounded-xl border border-input bg-card px-3 py-2 text-left text-sm outline-none transition-shadow focus-visible:border-brand focus-visible:ring-3 focus-visible:ring-brand/25 data-[state=open]:border-brand";
+  "flex min-h-11 min-w-0 w-full items-center gap-2 rounded-xl border border-input bg-card px-3 py-2 text-left text-sm outline-none transition-shadow focus-visible:border-brand focus-visible:ring-3 focus-visible:ring-brand/25 data-[state=open]:border-brand disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground";
 
 function OptionRow({ o, selected }: { o: ComboOption; selected: boolean }) {
   return (
@@ -60,7 +71,7 @@ function OptionRow({ o, selected }: { o: ComboOption; selected: boolean }) {
   );
 }
 
-/** Searchable single-choice list (people, categories). */
+/** Searchable single-choice list. */
 export function Combobox({
   id,
   value,
@@ -70,6 +81,7 @@ export function Combobox({
   searchPlaceholder,
   empty = "No match.",
   invalid,
+  disabled = false,
   footer,
 }: {
   id?: string;
@@ -80,6 +92,7 @@ export function Combobox({
   searchPlaceholder?: string;
   empty?: string;
   invalid?: boolean;
+  disabled?: boolean;
   footer?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -93,6 +106,7 @@ export function Combobox({
           id={id}
           type="button"
           role="combobox"
+          disabled={disabled}
           aria-expanded={open}
           aria-invalid={invalid || undefined}
           className={cn(triggerClass, invalid && "border-destructive")}
@@ -122,23 +136,25 @@ export function Combobox({
           <CommandInput placeholder={searchPlaceholder ?? "Search…"} className="h-11" />
           <CommandList>
             <CommandEmpty>{empty}</CommandEmpty>
-            <CommandGroup>
-              {options.map((o) => (
-                <CommandItem
-                  key={o.value}
-                  value={o.value}
-                  keywords={[o.label, o.detail ?? "", o.keywords ?? ""]}
-                  disabled={o.disabled ?? false}
-                  onSelect={() => {
-                    onChange(o.value);
-                    setOpen(false);
-                  }}
-                  className="gap-2 py-2"
-                >
-                  <OptionRow o={o} selected={o.value === value} />
-                </CommandItem>
-              ))}
-            </CommandGroup>
+            {byGroup(options).map(([group, items]) => (
+              <CommandGroup key={group} {...(group ? { heading: group } : {})}>
+                {items.map((o) => (
+                  <CommandItem
+                    key={o.value}
+                    value={o.value}
+                    keywords={[o.label, o.detail ?? "", o.keywords ?? "", o.group ?? ""]}
+                    disabled={o.disabled ?? false}
+                    onSelect={() => {
+                      onChange(o.value);
+                      setOpen(false);
+                    }}
+                    className="gap-2 py-2"
+                  >
+                    <OptionRow o={o} selected={o.value === value} />
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            ))}
           </CommandList>
           {footer}
         </Command>

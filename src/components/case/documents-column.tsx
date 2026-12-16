@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   CheckCircle2,
   FileText,
@@ -13,11 +14,17 @@ import { ConfirmButton } from "@/components/confirm";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { DocumentSheet } from "@/components/case/document-sheet";
 import { DocumentEditor } from "@/components/case/document-editor";
+import { PillSelect } from "@/components/case/pill-select";
 import { useRun } from "@/components/case/use-run";
 import { inputClass } from "@/components/form-bits";
 import { cn } from "@/lib/utils";
 import { getApi, useSession } from "@/lib/hear";
 import { fmtDateTime } from "@/lib/format";
+import {
+  DEFAULT_PAPER_SIZE,
+  PAPER_SIZES,
+  type PaperSize,
+} from "@/lib/documents";
 import {
   DOC_LABEL,
   type CaseDocument,
@@ -26,10 +33,14 @@ import {
   type DocStatus,
 } from "@/lib/types";
 
-/** The notice is laid out at paper width, then scaled so a phone still shows the print page. */
-const PAPER_WIDTH = 820;
-
-function PrintFrame({ children }: { children: ReactNode }) {
+function PrintFrame({
+  paperSize = DEFAULT_PAPER_SIZE,
+  children,
+}: {
+  paperSize?: PaperSize;
+  children: ReactNode;
+}) {
+  const paperWidth = PAPER_SIZES[paperSize].widthPx;
   const frame = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ scale: 1, height: 0 });
@@ -40,7 +51,7 @@ function PrintFrame({ children }: { children: ReactNode }) {
     if (!frameEl || !pageEl) return;
     const measure = () => {
       const width = frameEl.clientWidth;
-      const scale = width > 0 ? Math.min(1, width / PAPER_WIDTH) : 1;
+      const scale = width > 0 ? Math.min(1, width / paperWidth) : 1;
       const height = pageEl.offsetHeight * scale;
       setBox((prev) =>
         prev.scale === scale && prev.height === height ? prev : { scale, height },
@@ -51,9 +62,9 @@ function PrintFrame({ children }: { children: ReactNode }) {
     observer.observe(frameEl);
     observer.observe(pageEl);
     return () => observer.disconnect();
-  }, []);
+  }, [paperWidth]);
 
-  const fitted = Math.min(PAPER_WIDTH, PAPER_WIDTH * box.scale);
+  const fitted = Math.min(paperWidth, paperWidth * box.scale);
   return (
     <div ref={frame} className="print-frame w-full">
       <div
@@ -64,7 +75,7 @@ function PrintFrame({ children }: { children: ReactNode }) {
           ref={page}
           className="print-page absolute left-0 top-0"
           style={{
-            width: PAPER_WIDTH,
+            width: paperWidth,
             transform: `scale(${box.scale})`,
             transformOrigin: "top left",
           }}
@@ -92,6 +103,7 @@ export function DocumentsColumn({ c }: { c: CaseView }) {
   const docs = [...c.documents].reverse(); // newest first
   const [selectedId, setSelectedId] = useState<string | null>(docs[0]?.id ?? null);
   const [expanded, setExpanded] = useState(false);
+  const [paperSize, setPaperSize] = useState<PaperSize>(DEFAULT_PAPER_SIZE);
   useEffect(() => {
     if (!docs.some((d) => d.id === selectedId)) setSelectedId(docs[0]?.id ?? null);
   }, [docs, selectedId]);
@@ -139,15 +151,27 @@ export function DocumentsColumn({ c }: { c: CaseView }) {
               ))}
             </select>
             {doc && (
-              <Button
-                size="sm"
-                variant="secondary"
-                className="h-9 rounded-xl"
-                onClick={() => setExpanded(true)}
-              >
-                <Maximize2 className="h-4 w-4" />
-                Expand
-              </Button>
+              <>
+                <PillSelect
+                  ariaLabel="Paper size"
+                  value={paperSize}
+                  onChange={setPaperSize}
+                  options={(Object.keys(PAPER_SIZES) as PaperSize[]).map((k) => ({
+                    value: k,
+                    label: PAPER_SIZES[k].label,
+                  }))}
+                  className="w-24"
+                />
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="h-9 rounded-xl"
+                  onClick={() => setExpanded(true)}
+                >
+                  <Maximize2 className="h-4 w-4" />
+                  Expand
+                </Button>
+              </>
             )}
           </>
         )}
@@ -202,13 +226,14 @@ export function DocumentsColumn({ c }: { c: CaseView }) {
               className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               aria-label="Open the document full size"
             >
-              <PrintFrame>
+              <PrintFrame paperSize={paperSize}>
                 <DocumentSheet
                   kind={doc.kind}
                   fields={doc.fields}
                   signature={doc.signature}
                   approval={doc.approval}
                   caseView={c}
+                  paperSize={paperSize}
                 />
               </PrintFrame>
             </button>
@@ -223,6 +248,16 @@ export function DocumentsColumn({ c }: { c: CaseView }) {
             <DialogTitle className="mr-auto text-base font-semibold">
               {doc ? `${DOC_LABEL[doc.kind]} v${doc.version}` : "Document"}
             </DialogTitle>
+            <PillSelect
+              ariaLabel="Paper size"
+              value={paperSize}
+              onChange={setPaperSize}
+              options={(Object.keys(PAPER_SIZES) as PaperSize[]).map((k) => ({
+                value: k,
+                label: PAPER_SIZES[k].label,
+              }))}
+              className="w-24"
+            />
             <Button
               size="sm"
               variant="secondary"
@@ -235,19 +270,37 @@ export function DocumentsColumn({ c }: { c: CaseView }) {
           </div>
           <div className="print-area flex-1 overflow-y-auto bg-muted p-3 sm:p-8">
             {doc && (
-              <PrintFrame>
+              <PrintFrame paperSize={paperSize}>
                 <DocumentSheet
                   kind={doc.kind}
                   fields={doc.fields}
                   signature={doc.signature}
                   approval={doc.approval}
                   caseView={c}
+                  paperSize={paperSize}
                 />
               </PrintFrame>
             )}
           </div>
         </DialogContent>
       </Dialog>
+      {expanded &&
+        doc &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="print-only hidden print:block">
+            <style>{`@media print { @page { size: ${PAPER_SIZES[paperSize].cssSize}; margin: 12mm; } }`}</style>
+            <DocumentSheet
+              kind={doc.kind}
+              fields={doc.fields}
+              signature={doc.signature}
+              approval={doc.approval}
+              caseView={c}
+              paperSize={paperSize}
+            />
+          </div>,
+          document.body,
+        )}
     </section>
   );
 }

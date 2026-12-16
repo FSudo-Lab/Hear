@@ -1,9 +1,22 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { Eraser, PenLine, Redo2, Save, ShieldCheck, Trash2, Undo2, Upload } from "lucide-react";
+import {
+  ChevronRight,
+  Eraser,
+  MapPin,
+  PenLine,
+  Redo2,
+  Save,
+  ShieldCheck,
+  Trash2,
+  Undo2,
+  Upload,
+} from "lucide-react";
 import { PageHeader, Panel, roleTitle } from "@/components/app-shell";
 import { useCardView } from "@/components/card-view";
+import { ApproverBadge, ApproverPrivilegeButton } from "@/components/approver-privilege";
 import { ConfirmButton } from "@/components/confirm";
+import { DepartmentSelect } from "@/components/department-select";
 import { TakeTourButton } from "@/components/onboarding";
 import {
   SignaturePad,
@@ -16,8 +29,9 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
+import { TermsSettings } from "@/components/terms-settings";
 import { getApi, useHear, useSession } from "@/lib/hear";
-import type { NotificationPrefs } from "@/lib/types";
+import { ROLE_LABEL, type NotificationPrefs, type ReporterNameVisibility } from "@/lib/types";
 
 export const Route = createFileRoute("/_app/settings")({
   head: () => ({ meta: [{ title: "Settings — Hear" }] }),
@@ -28,8 +42,9 @@ function SettingsPage() {
   const { session } = useSession();
   const me = session!.user;
   useEffect(() => {
-    if (window.location.hash === "#signature")
-      document.getElementById("signature")?.scrollIntoView({ behavior: "smooth" });
+    const id = window.location.hash.slice(1);
+    if (id === "signature" || id === "approvers")
+      document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
   }, []);
   return (
     <>
@@ -39,11 +54,62 @@ function SettingsPage() {
         description={`${me.email} · ${roleTitle(me)} · ${me.userCode}`}
       />
       <Profile />
+      <TermsSettings />
+      {(me.role === "hr" || me.role === "admin") && <HRSettings />}
+      {me.role === "hr" && (
+        <section id="approvers" className="scroll-mt-4">
+          <ApproverPrivileges />
+        </section>
+      )}
+      {me.role === "hr" && <LocationsLink />}
       <Signature />
       <Notifications />
       <Appearance />
       <Password />
     </>
+  );
+}
+
+function ApproverPrivileges() {
+  const list = useHear(["approver-privileges"], (api) => api.listApproverPrivileges());
+  const [search, setSearch] = useState("");
+  const term = search.trim().toLowerCase();
+  return (
+    <Panel title="Approvers">
+      <p className="text-sm text-muted-foreground">
+        Approver is a privilege on an Employee or HR account. Every report and notice goes to
+        everyone with it, except people who are part of that case. System Admin accounts cannot be
+        approvers.
+      </p>
+      <Field label="Find an employee or HR user" htmlFor="approver-search">
+        <input
+          id="approver-search"
+          className={inputClass}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+      </Field>
+      <ul className="mt-3 max-h-80 overflow-y-auto divide-y">
+        {list.data
+          ?.filter(({ person }) =>
+            (person.name + " " + person.userCode).toLowerCase().includes(term),
+          )
+          .map(({ person, isApprover }) => (
+            <li key={person.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <span className="min-w-0">
+                <span className="flex flex-wrap items-center gap-2">
+                  {person.name}
+                  {isApprover && <ApproverBadge number={person.approverNumber ?? null} />}
+                </span>
+                <small className="block text-muted-foreground">
+                  {person.userCode} · {ROLE_LABEL[person.role]}
+                </small>
+              </span>
+              <ApproverPrivilegeButton person={person} isApprover={isApprover} />
+            </li>
+          ))}
+      </ul>
+    </Panel>
   );
 }
 
@@ -96,19 +162,7 @@ function Profile() {
           </select>
         </Field>
         <Field label="Department" htmlFor="dep">
-          <select
-            id="dep"
-            className={cn(inputClass, "hear-select")}
-            value={dep}
-            onChange={(e) => setDep(e.target.value)}
-          >
-            <option value="">None</option>
-            {ref.data?.departments.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name}
-              </option>
-            ))}
-          </select>
+          <DepartmentSelect id="dep" value={dep} onChange={setDep} />
         </Field>
         <div className="sm:col-span-2">
           <Button type="submit" className="rounded-xl" disabled={busy || !changed}>
@@ -117,6 +171,68 @@ function Profile() {
           </Button>
         </div>
       </form>
+    </Panel>
+  );
+}
+
+/** HR only: Locations & Departments has its own page so Settings stays short. */
+function LocationsLink() {
+  return (
+    <Link
+      to="/settings/locations"
+      className="mb-4 flex items-center gap-3 rounded-2xl border border-border bg-card p-4 shadow-sm transition hover:border-brand/40 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-brand/25"
+    >
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-info-soft text-primary">
+        <MapPin className="h-5 w-5" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-semibold">Locations &amp; Departments</span>
+        <span className="block text-sm text-muted-foreground">
+          Manage the locations and departments available on forms.
+        </span>
+      </span>
+      <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" />
+    </Link>
+  );
+}
+
+function HRSettings() {
+  const settings = useHear(["company-settings"], (api) => api.getCompanySettings());
+  const current = settings.data?.reporterNameVisibility ?? "hidden";
+  const { run, busy } = useRun();
+
+  function selectVisibility(next: ReporterNameVisibility) {
+    if (next === current || busy) return;
+    void run(
+      () => getApi().updateCompanySettings({ reporterNameVisibility: next }),
+      `Reporter name visibility set to ${next === "shown" ? "Shown" : "Hidden"} for new cases.`,
+    );
+  }
+
+  return (
+    <Panel title="Reporters Confidentiality">
+      <div className="flex items-center justify-between gap-4 py-3">
+        <label htmlFor="reporter-visibility" className="min-w-0">
+          <span className="block text-sm font-medium">
+            Reporter name visible to reported employee
+          </span>
+          <span className="block text-xs text-muted-foreground">
+            When on, the reported employee sees the reporter&apos;s full name. When off, they see
+            &quot;Confidential reporter&quot;. This is saved on each new case only. HR, approvers,
+            and other roles always see the name.
+          </span>
+        </label>
+        {settings.isLoading ? (
+          <div className="h-5 w-9 shrink-0 animate-pulse rounded-full bg-muted" />
+        ) : (
+          <Switch
+            id="reporter-visibility"
+            checked={current === "shown"}
+            disabled={busy}
+            onCheckedChange={(on) => selectVisibility(on ? "shown" : "hidden")}
+          />
+        )}
+      </div>
     </Panel>
   );
 }

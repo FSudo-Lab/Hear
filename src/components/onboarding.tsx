@@ -3,6 +3,7 @@ import { useNavigate, useRouterState } from "@tanstack/react-router";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Compass, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { tourShouldWait } from "@/lib/safe-redirect";
 import type { Profile } from "@/lib/types";
 
 const descriptions = {
@@ -12,11 +13,11 @@ const descriptions = {
   "/cases":
     "Search for a case by code or category. Use the filters to narrow the list, then open a result to review the case.",
   "/accounts": "Use Invite to send an invitation to an employee or approver.",
-  "/options":
-    "Choose a tab to manage the categories, departments or other options people see on report forms.",
+  "/options": "Choose a tab to manage the categories and other options people see on report forms.",
   "/audit": "Enter an action or a person's name here to find matching changes in the audit log.",
   "/stats": "Choose a date range here to update the case counts and charts below.",
-  "/activity-log": "Filter by actor, search, or pick a date range, then open any entry to inspect its details.",
+  "/activity-log":
+    "Filter by actor, search, or pick a date range, then open any entry to inspect its details.",
   "/activity": "Use this field to find a recent update by action or case code.",
   "/policies":
     "Switch between the Code of Conduct and the Sanction Table to look up a rule or its penalty.",
@@ -25,10 +26,11 @@ const descriptions = {
 
 export type TourPage = keyof typeof descriptions;
 
-function describePage(page: TourPage, role: Profile["role"]) {
+function describePage(page: TourPage, user: Pick<Profile, "role" | "isApprover">) {
+  const role = user.role;
   if (page === "/dashboard" && role === "admin")
     return "Open Active users to review the accounts in your workspace.";
-  if (page === "/dashboard" && role === "approver")
+  if (page === "/dashboard" && user.isApprover)
     return "Open Reports to approve to review the reports waiting for your decision.";
   if (page === "/accounts" && role === "admin")
     return "Use Invite HR to invite an HR officer to your workspace.";
@@ -129,6 +131,9 @@ export function Onboarding({
   const storageKey = `hear:tour:${user.id}`;
   const firstPage = pages[0]!.to;
   const start = useCallback(() => {
+    if (typeof window !== "undefined" && tourShouldWait(window.location.pathname + window.location.search)) {
+      return;
+    }
     setOpen(true);
     void navigate({ to: firstPage, replace: true });
   }, [firstPage, navigate]);
@@ -195,7 +200,7 @@ export function Onboarding({
               {step.label}
             </Dialog.Title>
             <Dialog.Description className="mt-2 text-sm leading-6 text-muted-foreground">
-              {describePage(step.to, user.role)}
+              {describePage(step.to, user)}
             </Dialog.Description>
           </div>
           <div className="mt-4 flex items-center gap-2">

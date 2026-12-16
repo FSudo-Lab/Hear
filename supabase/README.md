@@ -1,0 +1,100 @@
+# Hear on Supabase (H-019)
+
+Hear uses the team's shared Supabase project by default: its URL and browser
+(publishable) key are in `src/lib/supabase/project.ts` (H-019.1). Set
+`VITE_HEAR_BACKEND=demo` in `.env` to run on the built-in demo backend instead.
+Unit tests always use the demo backend. Every feature runs on Supabase:
+
+| Area | On Supabase (H-019, H-020, H-019.2, H-016) |
+|---|---|
+| Accounts | Sign in and out, sessions, forgot / reset / change password, own profile, notification preferences, eSignature, accounts created with a temporary password, account list and edits, Approver privilege |
+| Reports | Filing (evidence files and links), case list, case view, deciding reports, dashboard, recent activity, people picker |
+| Notices | NTE and NOD drafting, sending and approval; the written explanation; proceeding after the deadline |
+| Case work | People in a case, case invitations, private and group chat, evidence files, Hear Assist |
+| HR and admin | Statistics, CSV export, activity log, audit log, company settings, report options, Terms and Conditions |
+| Code of Conduct | Reading, editing, importing from a file, publishing |
+
+The database schema for every feature is already in the migrations, with
+row-level security on every table. Tables of features that are not moved yet
+are read-only and are written through functions added in each feature's ticket.
+
+## Set up a project
+
+1. **Create the database.** In the Supabase dashboard, open **SQL Editor** and
+   run the files in `migrations/` once each, in name order:
+   `20261214000000_h019_foundation_and_auth.sql`, then
+   `20261214010000_h019_terms.sql`, then
+   `20261214020000_h019_client_table_grants.sql`, then
+   `20261215000000_h020_approver_privilege.sql`, then
+   `20261215010000_h020_1_hr_invites_hr.sql`, then
+   `20261216000000_h021_auto_send_approvers.sql`, then
+   `20261217000000_h019_2_reports.sql`, then
+   `20261218000000_h019_2_notices.sql`, then
+   `20261219000000_h019_2_everything_else.sql`, then
+   `20261221000000_h021_1_no_approver_alert.sql`. With the Supabase CLI linked to the
+   project, `supabase db push` does the same.
+
+   **Report options.** Run `seed/demo_reference.sql` for the same categories,
+   departments, locations, sources and positions as demo mode, or add your own
+   in Settings. The report form needs at least one of each.
+2. **Auth URLs.** In **Authentication → URL Configuration**, set **Site URL** to
+   the app's address (for example `http://localhost:8080` in development) and
+   add `<site>/signin` and `<site>/reset-password` to **Redirect URLs**.
+3. **Email confirmation.** With **Confirm email** on (the default), a new user
+   must open the confirmation email before signing in; the sign-up page says
+   so. Turn it off for faster testing in a dev project only.
+4. **Keys.** Nothing to do for the shared project. To use another project,
+   copy `.env.example` to `.env` and fill in `VITE_SUPABASE_URL` and
+   `VITE_SUPABASE_ANON_KEY` (the publishable key) from **Project Settings →
+   API**, then restart `npm run dev`. `.env` is git-ignored. Never put the
+   `service_role` (secret) key in `.env`, `project.ts` or anywhere in the app.
+5. **First System Admin.** Sign up once in the app, then run in the SQL Editor:
+
+   ```sql
+   update public.profiles set role = 'admin' where email = 'you@company.com';
+   ```
+
+   From then on, roles come only from invitations: the System Admin invites
+   HR and employees, and so does HR (H-020.1). Approver is not an account type:
+   HR switches the Approver privilege on Employee and HR accounts. On a
+   project that already ran the H-019 files, running the H-020 file turns
+   every approver account into an Employee with the privilege, keeping its
+   APR- code, approver number, cases and history.
+
+   **Development projects only:** instead of steps 5 and the invitations, run
+   `seed/demo_accounts.sql` in the SQL Editor after all migrations. It creates
+   the 8 demo-mode accounts (System Admin, 2 HR, 3 employees, and 2 employees
+   with the Approver privilege as Approvers 1 and 2), already confirmed, all
+   with the public password `hear1234`. Never run it on
+   production. Remove them with
+   `delete from auth.users where email like '%@demo.com';`.
+
+## Rules worth knowing
+
+- The role is set by the database from a valid, unused invitation whose email
+  matches. Without an invitation, a new account is an Employee. The client
+  cannot choose or change a role.
+- Full profiles (with email) are readable by their owner, HR and the System
+  Admin only. eSignatures are readable only by their owner.
+- Reports, NTEs and NODs go to every approver (H-021): an active account with
+  the privilege that is not the reporter, the reported employee, a person listed
+  in the report or a case-chat participant may see and decide the case. The
+  first decision counts and `cases.approver_id` records who made it (empty until
+  then). Running the H-021 file clears the chosen approver from reports still
+  waiting, so any eligible approver can decide them.
+- Nobody writes case rows directly: filing, deciding and every case view go
+  through database functions that apply the same rules as the demo backend
+  (H-019.2). The view is built per person in the database, so the reported
+  employee never receives the reporter's hidden name, the allegations or
+  staff-only timeline lines. There is no public case tracking: reporters follow
+  their reports under My cases.
+- Storage buckets `evidence` and `coc-sources` are private. Evidence files live
+  under `<case id>/`: the reporter and HR of an open case may upload there, and
+  a file opens (through a 5-minute signed link) only for someone who may see that
+  case's evidence. Code of Conduct source files are HR only. Supabase's own upload
+  limit applies on top of Hear's 500 MB: on the Free plan it is 50 MB per file
+  (raise it under **Storage → Settings** on a paid plan).
+- Accounts made by HR or the System Admin get a temporary password and are
+  confirmed at once (the emailed password proves the address). The person must
+  choose their own password at first sign-in; only Hear's functions can clear
+  that flag.

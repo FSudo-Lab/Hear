@@ -41,10 +41,13 @@ function makeCaseView(overrides: Partial<CaseView> = {}): CaseView {
       id: "u_app",
       userCode: "APR-001",
       name: "Paula Reyes",
-      role: "approver",
+      role: "employee",
+      isApprover: true,
+      approverNumber: 1,
       department: null,
       position: "VP Operations",
     },
+    noApproverAvailable: false,
     assignedHr: {
       id: "u_hr",
       userCode: "HR-001",
@@ -60,6 +63,7 @@ function makeCaseView(overrides: Partial<CaseView> = {}): CaseView {
     explanationLapsed: false,
     resolutionSummary: null,
     participants: [],
+    invites: [],
     permissions: {
       viewReporter: true,
       viewEvidence: true,
@@ -161,5 +165,60 @@ describe("NTE Signatories", () => {
     ]);
     expect(signatories.some((s) => s.label === "Witness")).toBe(false);
     expect(signatories.some((s) => s.label === "Other person involved")).toBe(false);
+  });
+
+  it("displays the approver's full name instead of 'You' when viewed by the approver", () => {
+    const caseView = makeCaseView();
+    const signatories = buildNteSignatories({
+      caseView,
+      fields: { from: "Clara Lim", fromPosition: "HR Manager" },
+      signature: null,
+      approval: {
+        byLabel: "You",
+        byName: "Paula Reyes",
+        byPosition: "VP Operations",
+        at: "2026-12-04T11:00:00.000Z",
+        decision: "approved",
+        remarks: "",
+        signature: null,
+      },
+    });
+
+    const approver = signatories.find((s) => s.label === "Approved by (Approver)");
+    expect(approver?.name).toBe("Paula Reyes");
+    expect(approver?.name).not.toBe("You");
+    expect(approver?.role).toBe("VP Operations");
+  });
+
+  it("signs with the approver who decided the notice, not the one who decided the report (H-021)", () => {
+    const signatories = buildNteSignatories({
+      caseView: makeCaseView(),
+      fields: { from: "Clara Lim", fromPosition: "HR Manager" },
+      signature: null,
+      approval: {
+        byLabel: "Dante Villanueva",
+        byName: "Dante Villanueva",
+        byPosition: "Compliance Officer",
+        at: "2026-12-04T11:00:00.000Z",
+        decision: "approved",
+        remarks: "",
+        signature: null,
+      },
+    });
+    const approver = signatories.find((s) => s.label === "Approved by (Approver)");
+    expect(approver?.name).toBe("Dante Villanueva");
+    expect(approver?.role).toBe("Compliance Officer");
+  });
+
+  it("leaves the approver line blank until an approver decides", () => {
+    const signatories = buildNteSignatories({
+      caseView: makeCaseView({ approver: null }),
+      fields: { from: "Clara Lim", fromPosition: "HR Manager" },
+      signature: null,
+      approval: null,
+    });
+    const approver = signatories.find((s) => s.key === "approver");
+    expect(approver?.name).toBe("");
+    expect(approver?.muted).toBe(true);
   });
 });

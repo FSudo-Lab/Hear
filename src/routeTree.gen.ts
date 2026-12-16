@@ -15,19 +15,21 @@ import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SigninRouteImport } from './routes/signin'
 import { Route as SignupRouteImport } from './routes/signup'
-import { Route as TrackRouteImport } from './routes/track'
+import { Route as TermsRouteImport } from './routes/terms'
 import { Route as AppAccountsRouteImport } from './routes/_app/accounts'
 import { Route as AppActivityRouteImport } from './routes/_app/activity'
 import { Route as AppActivityLogRouteImport } from './routes/_app/activity-log'
 import { Route as AppAuditRouteImport } from './routes/_app/audit'
 import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
 import { Route as AppOptionsRouteImport } from './routes/_app/options'
-import { Route as AppPoliciesRouteImport } from './routes/_app/policies'
 import { Route as AppReportRouteImport } from './routes/_app/report'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppStatsRouteImport } from './routes/_app/stats'
 import { Route as AppCasesIndexRouteImport } from './routes/_app/cases/index'
 import { Route as AppCasesCaseIdRouteImport } from './routes/_app/cases/$caseId'
+import { Route as AppPoliciesIndexRouteImport } from './routes/_app/policies/index'
+import { Route as AppPoliciesEditRouteImport } from './routes/_app/policies/edit'
+import { Route as AppSettingsLocationsRouteImport } from './routes/_app/settings_.locations'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -58,9 +60,9 @@ const SignupRoute = SignupRouteImport.update({
   path: '/signup',
   getParentRoute: () => rootRouteImport,
 } as any)
-const TrackRoute = TrackRouteImport.update({
-  id: '/track',
-  path: '/track',
+const TermsRoute = TermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppAccountsRoute = AppAccountsRouteImport.update({
@@ -93,11 +95,6 @@ const AppOptionsRoute = AppOptionsRouteImport.update({
   path: '/options',
   getParentRoute: () => AppRoute,
 } as any)
-const AppPoliciesRoute = AppPoliciesRouteImport.update({
-  id: '/policies',
-  path: '/policies',
-  getParentRoute: () => AppRoute,
-} as any)
 const AppReportRoute = AppReportRouteImport.update({
   id: '/report',
   path: '/report',
@@ -123,6 +120,21 @@ const AppCasesCaseIdRoute = AppCasesCaseIdRouteImport.update({
   path: '/cases/$caseId',
   getParentRoute: () => AppRoute,
 } as any)
+const AppPoliciesIndexRoute = AppPoliciesIndexRouteImport.update({
+  id: '/policies/',
+  path: '/policies/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPoliciesEditRoute = AppPoliciesEditRouteImport.update({
+  id: '/policies/edit',
+  path: '/policies/edit',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSettingsLocationsRoute = AppSettingsLocationsRouteImport.update({
+  id: '/settings_/locations',
+  path: '/settings/locations',
+  getParentRoute: () => AppRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -130,19 +142,21 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/signin': typeof SigninRoute
   '/signup': typeof SignupRoute
-  '/track': typeof TrackRoute
+  '/terms': typeof TermsRoute
   '/accounts': typeof AppAccountsRoute
   '/activity': typeof AppActivityRoute
   '/activity-log': typeof AppActivityLogRoute
   '/audit': typeof AppAuditRoute
   '/dashboard': typeof AppDashboardRoute
   '/options': typeof AppOptionsRoute
-  '/policies': typeof AppPoliciesRoute
   '/report': typeof AppReportRoute
   '/settings': typeof AppSettingsRoute
   '/stats': typeof AppStatsRoute
   '/cases/$caseId': typeof AppCasesCaseIdRoute
+  '/policies/edit': typeof AppPoliciesEditRoute
+  '/settings/locations': typeof AppSettingsLocationsRoute
   '/cases/': typeof AppCasesIndexRoute
+  '/policies/': typeof AppPoliciesIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -150,19 +164,21 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/signin': typeof SigninRoute
   '/signup': typeof SignupRoute
-  '/track': typeof TrackRoute
+  '/terms': typeof TermsRoute
   '/accounts': typeof AppAccountsRoute
   '/activity': typeof AppActivityRoute
   '/activity-log': typeof AppActivityLogRoute
   '/audit': typeof AppAuditRoute
   '/dashboard': typeof AppDashboardRoute
   '/options': typeof AppOptionsRoute
-  '/policies': typeof AppPoliciesRoute
   '/report': typeof AppReportRoute
   '/settings': typeof AppSettingsRoute
   '/stats': typeof AppStatsRoute
   '/cases/$caseId': typeof AppCasesCaseIdRoute
+  '/policies/edit': typeof AppPoliciesEditRoute
+  '/settings/locations': typeof AppSettingsLocationsRoute
   '/cases': typeof AppCasesIndexRoute
+  '/policies': typeof AppPoliciesIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -172,19 +188,21 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/signin': typeof SigninRoute
   '/signup': typeof SignupRoute
-  '/track': typeof TrackRoute
+  '/terms': typeof TermsRoute
   '/_app/accounts': typeof AppAccountsRoute
   '/_app/activity': typeof AppActivityRoute
   '/_app/activity-log': typeof AppActivityLogRoute
   '/_app/audit': typeof AppAuditRoute
   '/_app/dashboard': typeof AppDashboardRoute
   '/_app/options': typeof AppOptionsRoute
-  '/_app/policies': typeof AppPoliciesRoute
   '/_app/report': typeof AppReportRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/stats': typeof AppStatsRoute
   '/_app/cases/$caseId': typeof AppCasesCaseIdRoute
+  '/_app/policies/edit': typeof AppPoliciesEditRoute
+  '/_app/settings_/locations': typeof AppSettingsLocationsRoute
   '/_app/cases/': typeof AppCasesIndexRoute
+  '/_app/policies/': typeof AppPoliciesIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -194,19 +212,21 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/signin'
     | '/signup'
-    | '/track'
+    | '/terms'
     | '/accounts'
     | '/activity'
     | '/activity-log'
     | '/audit'
     | '/dashboard'
     | '/options'
-    | '/policies'
     | '/report'
     | '/settings'
     | '/stats'
     | '/cases/$caseId'
+    | '/policies/edit'
+    | '/settings/locations'
     | '/cases/'
+    | '/policies/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -214,19 +234,21 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/signin'
     | '/signup'
-    | '/track'
+    | '/terms'
     | '/accounts'
     | '/activity'
     | '/activity-log'
     | '/audit'
     | '/dashboard'
     | '/options'
-    | '/policies'
     | '/report'
     | '/settings'
     | '/stats'
     | '/cases/$caseId'
+    | '/policies/edit'
+    | '/settings/locations'
     | '/cases'
+    | '/policies'
   id:
     | '__root__'
     | '/'
@@ -235,19 +257,21 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/signin'
     | '/signup'
-    | '/track'
+    | '/terms'
     | '/_app/accounts'
     | '/_app/activity'
     | '/_app/activity-log'
     | '/_app/audit'
     | '/_app/dashboard'
     | '/_app/options'
-    | '/_app/policies'
     | '/_app/report'
     | '/_app/settings'
     | '/_app/stats'
     | '/_app/cases/$caseId'
+    | '/_app/policies/edit'
+    | '/_app/settings_/locations'
     | '/_app/cases/'
+    | '/_app/policies/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -257,7 +281,7 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   SigninRoute: typeof SigninRoute
   SignupRoute: typeof SignupRoute
-  TrackRoute: typeof TrackRoute
+  TermsRoute: typeof TermsRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -304,11 +328,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignupRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/track': {
-      id: '/track'
-      path: '/track'
-      fullPath: '/track'
-      preLoaderRoute: typeof TrackRouteImport
+    '/terms': {
+      id: '/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/accounts': {
@@ -353,13 +377,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppOptionsRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/policies': {
-      id: '/_app/policies'
-      path: '/policies'
-      fullPath: '/policies'
-      preLoaderRoute: typeof AppPoliciesRouteImport
-      parentRoute: typeof AppRoute
-    }
     '/_app/report': {
       id: '/_app/report'
       path: '/report'
@@ -395,6 +412,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppCasesCaseIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/policies/': {
+      id: '/_app/policies/'
+      path: '/policies'
+      fullPath: '/policies/'
+      preLoaderRoute: typeof AppPoliciesIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/policies/edit': {
+      id: '/_app/policies/edit'
+      path: '/policies/edit'
+      fullPath: '/policies/edit'
+      preLoaderRoute: typeof AppPoliciesEditRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings_/locations': {
+      id: '/_app/settings_/locations'
+      path: '/settings/locations'
+      fullPath: '/settings/locations'
+      preLoaderRoute: typeof AppSettingsLocationsRouteImport
+      parentRoute: typeof AppRoute
+    }
   }
 }
 
@@ -405,12 +443,14 @@ interface AppRouteChildren {
   AppAuditRoute: typeof AppAuditRoute
   AppDashboardRoute: typeof AppDashboardRoute
   AppOptionsRoute: typeof AppOptionsRoute
-  AppPoliciesRoute: typeof AppPoliciesRoute
   AppReportRoute: typeof AppReportRoute
   AppSettingsRoute: typeof AppSettingsRoute
   AppStatsRoute: typeof AppStatsRoute
   AppCasesCaseIdRoute: typeof AppCasesCaseIdRoute
+  AppPoliciesEditRoute: typeof AppPoliciesEditRoute
+  AppSettingsLocationsRoute: typeof AppSettingsLocationsRoute
   AppCasesIndexRoute: typeof AppCasesIndexRoute
+  AppPoliciesIndexRoute: typeof AppPoliciesIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -420,12 +460,14 @@ const AppRouteChildren: AppRouteChildren = {
   AppAuditRoute: AppAuditRoute,
   AppDashboardRoute: AppDashboardRoute,
   AppOptionsRoute: AppOptionsRoute,
-  AppPoliciesRoute: AppPoliciesRoute,
   AppReportRoute: AppReportRoute,
   AppSettingsRoute: AppSettingsRoute,
   AppStatsRoute: AppStatsRoute,
   AppCasesCaseIdRoute: AppCasesCaseIdRoute,
+  AppPoliciesEditRoute: AppPoliciesEditRoute,
+  AppSettingsLocationsRoute: AppSettingsLocationsRoute,
   AppCasesIndexRoute: AppCasesIndexRoute,
+  AppPoliciesIndexRoute: AppPoliciesIndexRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
@@ -437,7 +479,7 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   SigninRoute: SigninRoute,
   SignupRoute: SignupRoute,
-  TrackRoute: TrackRoute,
+  TermsRoute: TermsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

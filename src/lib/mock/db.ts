@@ -1,15 +1,25 @@
 import type {
   Category,
   CasePerson,
+  Department,
+  CompanySettings,
   DocKind,
   DocStatus,
   NotificationPrefs,
   RefItem,
+  ReporterNameVisibility,
   Role,
   Severity,
   CaseStatus,
+  CaseInviteRole,
   Channel,
+  CocImportSource,
+  CocSection,
+  PolicyRef,
+  TermsSection,
 } from "../types";
+import { CODE_OF_CONDUCT } from "../documents";
+import { SUGGESTED_TERMS } from "../terms";
 
 export interface UserRec {
   id: string;
@@ -20,18 +30,24 @@ export interface UserRec {
   departmentId: string | null;
   position: string;
   approverNumber: number | null;
+  /** The Approver privilege. Older saved data may lack it; migrateApproverRole fills it in. */
+  approverTagged?: boolean;
   active: boolean;
   createdAt: string;
   passwordHash: string;
   signature: string | null;
   notificationPrefs: NotificationPrefs;
   resetToken: string | null;
+  /** Absent on accounts created before terms were added. */
+  termsAcceptedVersion?: number | null;
+  termsAcceptedAt?: string | null;
+  /** Set when an invitation creates the account with a temporary password. */
+  mustChangePassword?: boolean;
 }
 
 export interface CaseRec {
   id: string;
   code: string;
-  trackingToken: string;
   reporterId: string;
   accusedId: string;
   involvedIds: string[];
@@ -42,13 +58,15 @@ export interface CaseRec {
   subcategoryOther: string;
   severity: Severity;
   sourceId: string;
+  sourceOther?: string;
   incidentDateFrom: string;
   incidentDateTo: string | null;
   locationId: string;
   departmentId: string;
   departmentOther: string;
   description: string;
-  approverId: string;
+  /** The approver who decided the report (H-021). Null while it waits for any eligible approver. */
+  approverId: string | null;
   assignedHrId: string | null;
   status: CaseStatus;
   participantIds: string[];
@@ -58,7 +76,35 @@ export interface CaseRec {
   createdAt: string;
   updatedAt: string;
   closedAt: string | null;
+  reporterNameVisibility?: ReporterNameVisibility;
+  /** Code of Conduct section snapshotted at filing; absent on cases filed before H-015. */
+  policy?: PolicyRef | null;
+  /** Terms version the reporter acknowledged when filing. */
+  termsVersion?: number;
+  termsAcceptedAt?: string;
   version: number;
+}
+
+export interface CocVersionRec {
+  version: number;
+  sections: CocSection[];
+  publishedAt: string;
+  publishedById: string;
+}
+
+export interface CocDraftRec {
+  sections: CocSection[];
+  basedOnVersion: number | null;
+  updatedAt: string;
+  updatedById: string;
+  source: (CocImportSource & { blobId: string }) | null;
+}
+
+export interface CocStore {
+  /** Every published version, oldest first; the last one is live. */
+  versions: CocVersionRec[];
+  /** HR's working copy; null means "same as the live version". */
+  draft: CocDraftRec | null;
 }
 
 export interface DocRec {
@@ -111,6 +157,7 @@ export interface EvidenceRec {
   size: number;
   uploaderId: string;
   uploadedAt: string;
+  url?: string;
 }
 export interface NotifRec {
   id: string;
@@ -126,11 +173,27 @@ export interface InviteRec {
   email: string;
   name: string;
   role: Role;
+  /** The account starts with the Approver privilege. */
+  giveApprover?: boolean;
   departmentId: string | null;
   token: string;
   invitedById: string;
   createdAt: string;
   acceptedAt: string | null;
+}
+
+export interface CaseInviteRec {
+  id: string;
+  caseId: string;
+  userId: string;
+  email: string;
+  name: string;
+  role: CaseInviteRole;
+  token: string;
+  invitedById: string;
+  createdAt: string;
+  acceptedAt: string | null;
+  removedAt: string | null;
 }
 export interface AuditRec {
   id: string;
@@ -148,6 +211,18 @@ export interface ActivityRec {
   audience?: Audience;
 }
 
+export interface TermsVersionRec {
+  version: number;
+  sections: TermsSection[];
+  publishedAt: string;
+  publishedById: string | null;
+}
+
+export interface TermsStore {
+  current: TermsVersionRec;
+  history: TermsVersionRec[];
+}
+
 export interface DB {
   schema: 1;
   rev: number;
@@ -159,11 +234,15 @@ export interface DB {
   evidence: EvidenceRec[];
   notifications: NotifRec[];
   invitations: InviteRec[];
+  caseInvites?: CaseInviteRec[];
   audit: AuditRec[];
   activities?: ActivityRec[];
+  settings?: CompanySettings;
+  terms?: TermsStore;
+  coc?: CocStore;
   ref: {
     categories: Category[];
-    departments: RefItem[];
+    departments: Department[];
     locations: RefItem[];
     sources: RefItem[];
     positions: RefItem[];
@@ -199,16 +278,11 @@ export function seedRef(): DB["ref"] {
       subcategories,
       active: true,
     })),
-    departments: ref("dep", [
-      "Sales",
-      "Finance",
-      "Operations",
-      "Human Resources",
-      "IT",
-      "Legal",
-      "Compliance",
-      "Marketing",
-    ]),
+    departments: SEED_DEPARTMENTS.map(([id, name]) => ({
+      id,
+      name,
+      active: true,
+    })),
     locations: ref("loc", [
       "Head office, Makati",
       "Ortigas branch",
@@ -234,6 +308,97 @@ export function seedRef(): DB["ref"] {
       "Compliance Officer",
     ]),
   };
+}
+
+const SEED_DEPARTMENTS: [string, string][] = [
+  ["dep1", "Sales"],
+  ["dep2", "Finance"],
+  ["dep3", "Operations"],
+  ["dep4", "Human Resources"],
+  ["dep5", "IT"],
+  ["dep6", "Legal"],
+  ["dep7", "Compliance"],
+  ["dep8", "Marketing"],
+  ["dep10", "Customer Service"],
+  ["dep17", "Logistics"],
+];
+
+export function migrateDepartments(db: DB): boolean {
+  const kept = new Map<string, Department>();
+  const merged = new Map<string, string>();
+  let changed = false;
+  for (const department of db.ref.departments) {
+    if ("locationId" in department) {
+      delete department.locationId;
+      changed = true;
+    }
+    const key = department.name.trim().replace(/\s+/g, " ").toLowerCase();
+    const existing = kept.get(key);
+    if (existing) {
+      existing.active ||= department.active;
+      merged.set(department.id, existing.id);
+      changed = true;
+    } else kept.set(key, department);
+  }
+  if (merged.size) {
+    db.ref.departments = [...kept.values()];
+    for (const row of [...db.users, ...db.cases, ...db.invitations]) {
+      if (row.departmentId) row.departmentId = merged.get(row.departmentId) ?? row.departmentId;
+    }
+  }
+  return changed;
+}
+
+/**
+ * H-020: Approver is a privilege, not an account type. Saved demo data from before that keeps
+ * working: approver accounts become Employee accounts with the privilege on (same user code,
+ * number, cases and history), the H-012.2 tag becomes the privilege, and pending approver
+ * invitations become Employee invitations that give the privilege. Returns true when anything changed.
+ */
+export function migrateApproverRole(db: DB): boolean {
+  let changed = false;
+  for (const u of db.users) {
+    const legacyRole = (u.role as string) === "approver";
+    const on = legacyRole || (u.approverTagged ?? u.approverNumber != null);
+    if (legacyRole) {
+      u.role = "employee";
+      changed = true;
+    }
+    if (u.role === "admin" && on) {
+      u.approverTagged = false; // System Admin accounts cannot be approvers.
+      changed = true;
+    } else if (u.approverTagged !== on && u.role !== "admin") {
+      u.approverTagged = on;
+      changed = true;
+    } else if (u.approverTagged === undefined) {
+      u.approverTagged = false;
+      changed = true;
+    }
+  }
+  for (const i of db.invitations) {
+    if ((i.role as string) === "approver") {
+      i.role = "employee";
+      i.giveApprover = true;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/**
+ * H-021: reports go to every eligible approver instead of one chosen approver. Saved demo data
+ * keeps the approver who decided each report; reports still waiting lose their chosen approver,
+ * so any eligible approver can now decide on them. Returns true when anything changed.
+ */
+export function openPendingReports(db: DB): boolean {
+  let changed = false;
+  for (const c of db.cases) {
+    if (c.status === "pending_approval" && c.approverId) {
+      c.approverId = null;
+      changed = true;
+    }
+  }
+  return changed;
 }
 
 export async function sha256(text: string): Promise<string> {
@@ -275,12 +440,15 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
     departmentId: dep,
     position,
     approverNumber,
+    approverTagged: approverNumber != null,
     active: true,
     createdAt: daysAgo(60),
     passwordHash: await hashPassword(email, DEMO_PASSWORD),
     signature: null,
     notificationPrefs: defaultPrefs(),
     resetToken: null,
+    termsAcceptedVersion: 1,
+    termsAcceptedAt: daysAgo(60),
   });
 
   const users = [
@@ -302,7 +470,7 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
       "APR-0001",
       "Paula Lim",
       "approver@demo.com",
-      "approver",
+      "employee",
       "dep6",
       "Manager",
       1,
@@ -314,7 +482,7 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
       "APR-0002",
       "Dante Villanueva",
       "approver2@demo.com",
-      "approver",
+      "employee",
       "dep7",
       "Compliance Officer",
       2,
@@ -325,7 +493,6 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
   const c1: CaseRec = {
     id: "c1",
     code: "HEAR-26-7KQ4",
-    trackingToken: "K9P2XM",
     reporterId: "u_ethan",
     accusedId: "u_leo",
     involvedIds: ["u_mia"],
@@ -352,13 +519,13 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
     createdAt: c1Filed,
     updatedAt: daysAgo(7, 14),
     closedAt: null,
+    reporterNameVisibility: "hidden",
     version: 6,
   };
   const c2Filed = daysAgo(3, 15);
   const c2: CaseRec = {
     id: "c2",
     code: "HEAR-26-M3TD",
-    trackingToken: "R7WQ4B",
     reporterId: "u_mia",
     accusedId: "u_ethan",
     involvedIds: [],
@@ -375,7 +542,7 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
     departmentOther: "",
     description:
       "During the Monday budget huddle, I was repeatedly interrupted and called names in front of the team after I flagged a variance in the Sales forecast. It continued in the team group chat afterwards. Two other members of the Finance team were present in the meeting room.",
-    approverId: "u_paula",
+    approverId: null, // waiting for any eligible approver (H-021)
     assignedHrId: "u_hr",
     status: "pending_approval",
     participantIds: [],
@@ -385,6 +552,7 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
     createdAt: c2Filed,
     updatedAt: c2Filed,
     closedAt: null,
+    reporterNameVisibility: "hidden",
     version: 1,
   };
 
@@ -552,6 +720,47 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
       { id: "a1", at: daysAgo(60), actorId: "u_admin", action: "Workspace created with demo data" },
     ],
     activities: [],
+    settings: { reporterNameVisibility: "hidden" },
+    terms: seedTerms(daysAgo(60)),
+    coc: seedCoc(daysAgo(60)),
     ref: R,
   };
+}
+
+/** Suggested terms, version 1, published with the demo workspace. */
+export function seedTerms(publishedAt: string): TermsStore {
+  return {
+    current: {
+      version: 1,
+      sections: SUGGESTED_TERMS.map((s) => ({ ...s })),
+      publishedAt,
+      publishedById: null,
+    },
+    history: [],
+  };
+}
+
+/** Demo Code of Conduct, published once by the seeded HR officer. */
+export function seedCoc(publishedAt: string): CocStore {
+  const parents: Record<string, string> = {
+    "1": "Respect and dignity",
+    "2": "Health and safety",
+    "3": "Integrity",
+    "4": "Conflicts of interest",
+    "5": "Confidentiality",
+    "6": "Attendance and conduct",
+    "7": "Speaking up",
+  };
+  const sections: CocSection[] = [];
+  for (const [n, title] of Object.entries(parents)) {
+    sections.push({ id: `coc${n}`, number: n, title, content: "" });
+    for (const s of CODE_OF_CONDUCT.filter((c) => c.section.split(".")[0] === n))
+      sections.push({
+        id: `coc${s.section.replace(".", "_")}`,
+        number: s.section,
+        title: s.title,
+        content: s.text,
+      });
+  }
+  return { versions: [{ version: 1, sections, publishedAt, publishedById: "u_hr" }], draft: null };
 }

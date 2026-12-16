@@ -5,13 +5,13 @@
  * so screens never talk to storage directly.
  */
 
-export type Role = "admin" | "hr" | "employee" | "approver";
+/** Account types. Approver is not one of them: it is a privilege on an Employee or HR account (H-020). */
+export type Role = "admin" | "hr" | "employee";
 
 export const ROLE_LABEL: Record<Role, string> = {
   admin: "System Admin",
   hr: "HR",
   employee: "Employee",
-  approver: "Approver",
 };
 
 export interface Profile {
@@ -23,12 +23,18 @@ export interface Profile {
   role: Role;
   departmentId: string | null;
   position: string;
-  /** Auto-assigned, only for approvers (1, 2, 3…). */
+  /** Holds the Approver privilege. Only Employee and HR accounts can; HR switches it. */
+  isApprover: boolean;
+  /** Assigned the first time someone gets the privilege (1, 2, 3…) and kept if it is turned off. */
   approverNumber: number | null;
   active: boolean;
   createdAt: string;
   hasSignature: boolean;
   notificationPrefs: NotificationPrefs;
+  /** Null until this account accepts the current terms. */
+  termsAcceptance: TermsAcceptance | null;
+  /** True until they replace the temporary password from an invitation. */
+  mustChangePassword: boolean;
 }
 
 export interface NotificationPrefs {
@@ -47,10 +53,36 @@ export interface PersonRef {
   role: Role;
   department: string | null;
   position: string;
+  isApprover?: boolean;
   approverNumber?: number | null;
 }
 
 export type ReporterRef = Pick<PersonRef, "id" | "name">;
+
+export type ReporterNameVisibility = "hidden" | "shown";
+
+export interface CompanySettings {
+  reporterNameVisibility: ReporterNameVisibility;
+}
+
+export interface TermsSection {
+  id: string;
+  title: string;
+  body: string;
+}
+
+export interface TermsVersion {
+  version: number;
+  sections: TermsSection[];
+  publishedAt: string;
+  publishedByLabel: string;
+}
+
+/** The terms version this account accepted, and when. */
+export interface TermsAcceptance {
+  version: number;
+  acceptedAt: string;
+}
 
 export interface Session {
   user: Profile;
@@ -68,9 +100,10 @@ export interface RefItem {
 export interface Category extends RefItem {
   subcategories: string[];
 }
+export type Department = RefItem;
 export interface ReferenceData {
   categories: Category[];
-  departments: RefItem[];
+  departments: Department[];
   locations: RefItem[];
   sources: RefItem[];
   positions: RefItem[];
@@ -129,6 +162,45 @@ export const CASE_PERSON_ROLE_LABEL = {
   other: "Other",
 } as const;
 
+/** Role named in a case-invitation email. */
+export const CASE_INVITE_ROLE_LABEL = {
+  witness: "Witness",
+  approver: "Approver",
+  involved: "Person involved",
+} as const;
+export type CaseInviteRole = keyof typeof CASE_INVITE_ROLE_LABEL;
+
+export interface CaseInviteSummary {
+  id: string;
+  name: string;
+  email: string;
+  role: CaseInviteRole;
+  status: "pending" | "accepted";
+  token: string;
+  userId: string;
+}
+
+export type CaseInvitePreview =
+  | { state: "pending"; caseId: string; code: string; role: CaseInviteRole; invitedBy: string }
+  | { state: "accepted"; caseId: string }
+  | { state: "wrong-user" }
+  | { state: "inactive" };
+
+export interface PendingCaseInvite {
+  id: string;
+  token: string;
+  caseId: string;
+  code: string;
+  role: CaseInviteRole;
+  invitedBy: string;
+}
+
+export interface CaseInviteResult {
+  sent: boolean;
+  message?: string;
+  invite?: CaseInviteSummary & { code: string };
+}
+
 export interface CasePerson {
   employeeId: string | null;
   name: string;
@@ -146,19 +218,26 @@ export interface ReportInput {
   subcategoryOther?: string;
   severity: Severity;
   sourceId: string;
+  sourceOther?: string;
   incidentDateFrom: string; // yyyy-mm-dd
   incidentDateTo?: string;
-  locationId: string;
+  locationId: string; // 'unknown' when the reporter cannot remember
   departmentId: string; // 'other' allowed
   departmentOther?: string;
   description: string;
-  approverId: string;
+  evidenceLinks?: string[];
+  /** Section id from the published Code of Conduct; omitted when the reporter is not sure. */
+  policySectionId?: string;
+  /** Reporter ticked the truthfulness and terms acknowledgement. */
+  termsAccepted: boolean;
 }
 
 export const DESCRIPTION_MIN = 50;
 export const DESCRIPTION_MAX = 3000;
 export const NTE_DEADLINE_DAYS = 5;
-export const MAX_EVIDENCE_BYTES = 50 * 1024 * 1024;
+export const MAX_EVIDENCE_MB = 500;
+export const MAX_EVIDENCE_BYTES = MAX_EVIDENCE_MB * 1024 * 1024;
+export const MAX_EVIDENCE_LINKS = 5;
 export const EVIDENCE_TYPES = ["image/", "video/", "application/pdf", "audio/"];
 
 export type Relation = "reporter" | "accused" | "hr" | "approver" | "participant";
@@ -200,10 +279,15 @@ export interface CaseSummary {
 export interface CaseView extends CaseSummary {
   /** Null when the reporter identity is unavailable to this case viewer. */
   reporter: ReporterRef | null;
+  /** Visibility of the reporter's name to the reported employee, snapshotted at filing. */
+  reporterNameVisibility: ReporterNameVisibility;
   accused: PersonRef;
   involved: PersonRef[];
   people: CasePerson[];
-  approver: PersonRef;
+  /** The approver who decided the report (H-021); null while any eligible approver may still decide. */
+  approver: PersonRef | null;
+  /** Staff only: the report or notice is waiting and no approver is eligible to decide it. */
+  noApproverAvailable: boolean;
   assignedHr: PersonRef | null;
   description: string | null; // the accused sees the allegations through the NTE, not the raw report
   source: string;
@@ -211,7 +295,11 @@ export interface CaseView extends CaseSummary {
   incidentDateTo: string | null;
   explanationLapsed: boolean;
   resolutionSummary: string | null;
+  /** Code of Conduct section snapshotted when the report was filed; later versions do not change it. */
+  policy: PolicyRef | null;
   participants: PersonRef[];
+  /** Case invitations HR has sent. Empty for every other viewer. */
+  invites: CaseInviteSummary[];
   permissions: CasePermissions;
   documents: CaseDocument[];
   log: LogEntry[];
@@ -244,6 +332,9 @@ export interface CaseDocument {
   signature: DocSignature | null;
   approval: {
     byLabel: string;
+    /** The deciding approver's real name and position, printed on the notice's signature line. */
+    byName: string;
+    byPosition: string;
     at: string;
     decision: "approved" | "rejected";
     remarks: string;
@@ -291,21 +382,14 @@ export interface AppNotification {
   read: boolean;
 }
 
-export interface PublicTrack {
-  code: string;
-  status: CaseStatus;
-  stage: number;
-  filedAt: string;
-  updatedAt: string;
-  timeline: { label: string; at: string }[];
-}
-
 export interface DashboardCounts {
   open: number;
   awaitingExplanation: number;
   closed: number;
   needsAction: number;
   extra: { label: string; value: number }[];
+  /** HR only: cases waiting for a decision that no approver may make (H-021.1). */
+  noApprover?: { id: string; code: string }[];
 }
 
 export interface Stats {
@@ -329,6 +413,8 @@ export interface CaseFilters {
 export interface AccountQuery {
   q?: string;
   role?: Role | "all";
+  /** Only people with the Approver privilege. */
+  approversOnly?: boolean;
   status?: "active" | "inactive" | "all";
   sort?: "name" | "newest" | "role";
   page?: number;
@@ -340,6 +426,8 @@ export interface Invitation {
   email: string;
   name: string;
   role: Role;
+  /** The new account starts with the Approver privilege. */
+  giveApprover: boolean;
   token: string;
   invitedByLabel: string;
   createdAt: string;
@@ -361,10 +449,75 @@ export interface ActivityLogEntry {
   action: string;
   actorLabel: string;
   actorRole: Role | "system";
+  /** The actor holds the Approver privilege (for the "Approvers" filter). */
+  actorIsApprover?: boolean;
   isMine: boolean;
   caseId: string | null;
   caseCode: string | null;
 }
+
+// ---------- Code of Conduct ----------
+/** One section or subsection. Depth comes from the number: "2" is a section, "2.1" sits under it. */
+export interface CocSection {
+  id: string;
+  number: string;
+  title: string;
+  content: string;
+  /** Set by the AI reader when it could not read this section with confidence. */
+  unsure?: boolean;
+  unsureReason?: string;
+}
+
+export interface CocVersion {
+  version: number;
+  sections: CocSection[];
+  publishedAt: string;
+  publishedByLabel: string;
+}
+
+/** The file a draft was filled from by the AI reader (H-015.3). */
+export interface CocImportSource {
+  fileName: string;
+  mime: string;
+  size: number;
+  importedAt: string;
+  /** Plain text the reader pulled out of the file, shown when the file cannot preview itself. */
+  text: string;
+  warnings: string[];
+}
+
+export interface CocDraft {
+  sections: CocSection[];
+  /** Live version this draft started from; null when nothing was published yet. */
+  basedOnVersion: number | null;
+  updatedAt: string | null;
+  updatedByLabel: string | null;
+  /** false while the draft is an unedited copy of the live version. */
+  dirty: boolean;
+  source: CocImportSource | null;
+}
+
+export interface PolicyRef {
+  sectionId: string;
+  number: string;
+  title: string;
+  version: number;
+}
+
+export const policyLabel = (p: Pick<PolicyRef, "number" | "title">) => `${p.number} - ${p.title}`;
+
+/** Depth of a section number: "3" → 0, "3.1" → 1, "3.1.2" → 2. */
+export const cocDepth = (number: string) => Math.max(0, number.split(".").length - 1);
+
+export const COC_FILE_TYPES: Record<string, string> = {
+  "application/pdf": "PDF",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "DOCX",
+  "image/png": "PNG",
+  "image/jpeg": "JPG",
+};
+export const COC_MAX_MB = 20;
+export const COC_TITLE_MAX = 150;
+export const COC_CONTENT_MAX = 20000;
 
 export interface AssistReply {
   text: string;
@@ -381,12 +534,16 @@ export interface HearApi {
     email: string;
     password: string;
     inviteToken?: string;
+    /** Required. The new account accepts the terms version published at sign-up. */
+    acceptTerms: boolean;
   }): Promise<Session>;
   signOut(): Promise<void>;
   getInvitation(token: string): Promise<Invitation | null>;
   requestPasswordReset(email: string): Promise<{ resetToken: string | null }>;
   resetPassword(token: string, password: string): Promise<void>;
   changePassword(current: string, next: string): Promise<void>;
+  /** Replaces the invitation password. Only works while mustChangePassword is set. */
+  completeTemporaryPassword(next: string): Promise<Session>;
   updateProfile(
     patch: Partial<Pick<Profile, "name" | "position" | "departmentId" | "notificationPrefs">>,
   ): Promise<Profile>;
@@ -394,6 +551,12 @@ export interface HearApi {
 
   // people & accounts
   listPeople(): Promise<PersonRef[]>;
+  /** HR only. Every active Employee and HR account and whether it has the Approver privilege. */
+  listApproverPrivileges(): Promise<{ person: PersonRef; isApprover: boolean }[]>;
+  /** HR only. Reports and notices waiting for this person's approval (shown before turning the privilege off). */
+  countPendingApprovals(id: string): Promise<number>;
+  /** HR only. Turns the Approver privilege on or off for an Employee or HR account. */
+  setApproverPrivilege(id: string, on: boolean): Promise<void>;
   listApprovers(): Promise<PersonRef[]>;
   listAccounts(q: AccountQuery): Promise<{ rows: Profile[]; total: number }>;
   inviteUser(input: {
@@ -401,21 +564,29 @@ export interface HearApi {
     email: string;
     role: Role;
     departmentId: string | null;
-  }): Promise<Invitation>;
+    /** HR only, for Employee or HR invitations. */
+    giveApprover?: boolean;
+  }): Promise<{ profile: Profile; tempPassword: string } | Invitation>;
   listInvitations(): Promise<Invitation[]>;
-  createApprover(input: {
-    name: string;
-    email: string;
-    departmentId: string | null;
-    position: string;
-  }): Promise<{ profile: Profile; tempPassword: string }>;
   updateAccount(
     id: string,
     patch: Partial<Pick<Profile, "name" | "position" | "departmentId" | "active">>,
   ): Promise<Profile>;
 
+  // company settings
+  getCompanySettings(): Promise<CompanySettings>;
+  updateCompanySettings(patch: Partial<CompanySettings>): Promise<CompanySettings>;
+
+  /** The published terms. Readable without signing in. */
+  getTerms(): Promise<TermsVersion>;
+  /** Records that the signed-in user accepts the current version. */
+  acceptTerms(): Promise<Session>;
+  /** HR or System Admin. Publishes a new version when the text changed. */
+  publishTerms(sections: TermsSection[]): Promise<TermsVersion>;
+
   // reference data
   getReferenceData(includeInactive?: boolean): Promise<ReferenceData>;
+  /** Locations and departments are HR only; each list has unique names. */
   saveRefItem(kind: RefKind, item: Partial<Category> & { name: string }): Promise<void>;
   setRefActive(kind: RefKind, id: string, active: boolean): Promise<void>;
   listAudit(): Promise<AuditEntry[]>;
@@ -424,10 +595,13 @@ export interface HearApi {
   submitReport(
     input: ReportInput,
     files: File[],
-  ): Promise<{ id: string; code: string; trackingToken: string }>;
+  ): Promise<{
+    id: string;
+    code: string;
+    reported: { name: string; email: string };
+  }>;
   listCases(f: CaseFilters): Promise<CaseSummary[]>;
   getCase(id: string): Promise<CaseView>;
-  trackPublic(code: string, token: string): Promise<PublicTrack>;
   decideReport(caseId: string, approve: boolean, remarks: string): Promise<void>;
   saveDocument(
     caseId: string,
@@ -439,6 +613,17 @@ export interface HearApi {
   proceedWithoutExplanation(caseId: string): Promise<void>;
   addParticipant(caseId: string, userId: string): Promise<void>;
   removeParticipant(caseId: string, userId: string): Promise<void>;
+  /** HR invites an existing Hear account to a case. No email is sent from this method. */
+  inviteToCase(
+    caseId: string,
+    input: { userId?: string; email?: string; role: CaseInviteRole },
+  ): Promise<CaseInviteResult>;
+  removeCaseInvite(inviteId: string): Promise<void>;
+  /** What the signed-in person may do with an invitation link. */
+  getCaseInvite(token: string): Promise<CaseInvitePreview>;
+  /** Pending case invitations for the signed-in person, including when they are already in the app. */
+  myPendingCaseInvites(): Promise<PendingCaseInvite[]>;
+  acceptCaseInvite(token: string): Promise<{ caseId: string }>;
 
   // evidence
   listEvidence(caseId: string): Promise<Evidence[]>;
@@ -457,6 +642,22 @@ export interface HearApi {
   listActivityLog(filter?: ActivityFilter): Promise<ActivityLogEntry[]>;
   getStats(f: { from?: string; to?: string; categoryId?: string }): Promise<Stats>;
   exportCsv(f: CaseFilters): Promise<string>;
+
+  // code of conduct
+  /** The live version every signed-in user sees; null until HR publishes one. */
+  getCodeOfConduct(): Promise<CocVersion | null>;
+  /** HR only. The working copy; starts as a copy of the live version. */
+  getCocDraft(): Promise<CocDraft>;
+  /** HR only. Saves the working copy. Nothing changes for employees until publishCoc(). */
+  saveCocDraft(sections: CocSection[]): Promise<CocDraft>;
+  /** HR only. Throws the draft away and starts again from the live version. */
+  discardCocDraft(): Promise<CocDraft>;
+  /** HR only. Makes the draft the new live version, replacing the current one. */
+  publishCoc(): Promise<CocVersion>;
+  /** HR only. AI reads a PDF, DOCX, PNG or JPG and fills the draft for review; never publishes. */
+  importCocFile(file: File): Promise<CocDraft>;
+  /** HR only. Short-lived object URL of the file the draft was imported from. */
+  openCocSource(): Promise<string>;
 
   // assistant
   assist(caseId: string, prompt: string): Promise<AssistReply>;

@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { CheckCircle2, CircleAlert, Eye, PenLine, Printer, Save, Send } from "lucide-react";
+import { createPortal } from "react-dom";
+import { CheckCircle2, CircleAlert, Printer, Save, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -14,18 +15,35 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { DocumentSheet } from "@/components/case/document-sheet";
+import { PillSelect } from "@/components/case/pill-select";
 import { useRun } from "@/components/case/use-run";
-import { inputClass } from "@/components/form-bits";
 import { cn } from "@/lib/utils";
-import { getApi, useSession } from "@/lib/hear";
-import { DOC_FIELDS, defaultFields } from "@/lib/documents";
+import { getApi, useHear, useSession } from "@/lib/hear";
+import {
+  DEFAULT_PAPER_SIZE,
+  PAPER_SIZES,
+  isSuspensionDecision,
+  isValidEffectivity,
+  parseNodViolations,
+  type PaperSize,
+  defaultFields,
+} from "@/lib/documents";
 import { DOC_LABEL, type CaseView, type DocKind } from "@/lib/types";
 
 /** Same required fields the server checks on submit. */
 const REQUIRED: Record<DocKind, string[]> = {
-  nte: ["to", "subject", "allegations", "policy", "instructions"],
-  explanation: ["body"],
-  nod: ["to", "subject", "findings", "penalty", "resolutionSummary"],
+  nte: ["to", "date", "subject", "allegations", "policy", "instructions"],
+  explanation: ["date", "body"],
+  nod: [
+    "to",
+    "date",
+    "employmentStatus",
+    "subject",
+    "findings",
+    "penalty",
+    "effectivity",
+    "resolutionSummary",
+  ],
 };
 
 /** Where an editor should start: my open draft, else the last returned version, else a fresh template. */
@@ -37,8 +55,7 @@ export function startingFields(c: CaseView, kind: DocKind, me: { name: string; p
 }
 
 /**
- * WYSIWYG editor: fields on the left, the printed page on the right updating as you type.
- * Phones switch between Edit and Preview.
+ * WYSIWYG editor: fields edit directly on the printed page as you type.
  */
 export function DocumentEditor({
   c,
@@ -58,6 +75,7 @@ export function DocumentEditor({
   const { session } = useSession();
   const me = session!.user;
   const signatureImage = session!.signature;
+  const coc = useHear(["coc"], (api) => api.getCodeOfConduct(), kind === "nod");
   const initial = useMemo(
     () =>
       initialFields
@@ -76,14 +94,55 @@ export function DocumentEditor({
     else onOpenChange(o);
   };
   const [sign, setSign] = useState(me.hasSignature);
-  const [pane, setPane] = useState<"edit" | "preview">("edit");
+  const [zoom, setZoom] = useState(100);
+  const [paperSize, setPaperSize] = useState<PaperSize>(DEFAULT_PAPER_SIZE);
   const [tried, setTried] = useState(false);
   const { run, busy } = useRun();
-  const defs = DOC_FIELDS[kind];
-  const missing = REQUIRED[kind].filter((k) => !(fields[k] ?? "").trim());
+  const effectivityInvalid =
+    kind === "nod" && !isValidEffectivity(fields["effectivity"], fields["penalty"]);
+  const missing = REQUIRED[kind].filter((key) =>
+    key === "effectivity" ? effectivityInvalid : !(fields[key] ?? "").trim(),
+  );
   const label = DOC_LABEL[kind];
   const isExplanation = kind === "explanation";
-  const set = (k: string, v: string) => setFields((f) => ({ ...f, [k]: v }));
+  const set = (k: string, v: string) =>
+    setFields((f) => ({
+      ...f,
+      [k]: v,
+      ...(k === "penalty" &&
+      !isSuspensionDecision(v) &&
+      f["effectivity"]?.startsWith("Effective from ")
+        ? { effectivity: "" }
+        : {}),
+    }));
+  const violations = kind === "nod" ? parseNodViolations(fields["violations"]) : [];
+  const violationOptions = (coc.data?.sections ?? []).map((section) => ({
+    value: section.number,
+    label: `${section.number} — ${section.title}`,
+    description: section.title,
+  }));
+  if (
+    kind === "nod" &&
+    c.policy &&
+    !violationOptions.some((option) => option.value === c.policy!.number)
+  )
+    violationOptions.unshift({
+      value: c.policy.number,
+      label: `${c.policy.number} — ${c.policy.title}`,
+      description: c.policy.title,
+    });
+  for (const violation of violations) {
+    if (
+      violation.article &&
+      !violationOptions.some((option) => option.value === violation.article)
+    ) {
+      violationOptions.push({
+        value: violation.article,
+        label: `${violation.article} — ${violation.description || "Existing violation"}`,
+        description: violation.description,
+      });
+    }
+  }
   const signature =
     sign && signatureImage
       ? { name: me.name, image: signatureImage, signedAt: new Date().toISOString() }
@@ -93,7 +152,6 @@ export function DocumentEditor({
     if (submit) {
       setTried(true);
       if (missing.length) {
-        setPane("edit");
         return;
       }
     }
@@ -127,175 +185,62 @@ export function DocumentEditor({
               {isExplanation ? "Write your explanation" : `Draft ${label}`}
             </DialogTitle>
             <DialogDescription className="text-xs">
-              {c.code} · the preview is exactly what prints
+              {c.code} · edits appear directly on the document
               {aiAssisted ? " · drafted with Hear Assist — review every line" : ""}
             </DialogDescription>
           </div>
-          <div
-            role="tablist"
-            aria-label="Editor view"
-            className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1 lg:hidden"
-          >
-            {(["edit", "preview"] as const).map((p) => (
-              <button
-                key={p}
-                role="tab"
-                aria-selected={pane === p}
-                type="button"
-                onClick={() => setPane(p)}
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold",
-                  pane === p ? "bg-card shadow-sm" : "text-muted-foreground",
-                )}
-              >
-                {p === "edit" ? (
-                  <PenLine className="h-3.5 w-3.5" />
-                ) : (
-                  <Eye className="h-3.5 w-3.5" />
-                )}
-                {p === "edit" ? "Edit" : "Preview"}
-              </button>
-            ))}
-          </div>
         </div>
 
-        <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(340px,0.85fr)_1.15fr]">
-          {/* Fields */}
+        <div className="h-0 min-h-0 flex-1">
           <div
             className={cn(
-              "no-scrollbar min-h-0 overflow-y-auto bg-card p-4 sm:p-5",
-              pane === "edit" ? "block" : "hidden",
-              "lg:block",
+              "print-area no-scrollbar h-full min-h-0 overflow-y-auto overflow-x-hidden bg-muted p-3 sm:p-6",
+              "lg:col-span-2",
             )}
           >
-            <div className="space-y-4">
-              {defs.map((d) => {
-                const req = REQUIRED[kind].includes(d.key);
-                const err = tried && req && !(fields[d.key] ?? "").trim();
-                const id = `f-${d.key}`;
-                return (
-                  <div key={d.key} className="space-y-1.5">
-                    <label htmlFor={id} className="flex items-center gap-2 text-sm font-semibold">
-                      {d.label}
-                      {req && <span className="text-destructive">*</span>}
-                      {d.internal && (
-                        <span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                          not printed
-                        </span>
-                      )}
+            <div
+              className="mx-auto flex max-w-full flex-col items-center gap-4"
+              style={{ zoom: zoom / 100 }}
+            >
+              <DocumentSheet
+                kind={kind}
+                fields={fields}
+                signature={signature}
+                approval={null}
+                caseView={c}
+                paperSize={paperSize}
+                editable
+                onFieldChange={set}
+                requiredKeys={REQUIRED[kind]}
+                tried={tried}
+                violationOptions={violationOptions}
+                onViolationsChange={(next) => set("violations", JSON.stringify(next))}
+              />
+              {kind === "nod" && (
+                <div className="w-full max-w-[794px] rounded-xl border border-border bg-card p-4 text-sm no-print">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <label htmlFor="resolutionSummary" className="font-semibold">
+                      Resolution summary
                     </label>
-                    {d.readonly ? (
-                      <input
-                        id={id}
-                        value={fields[d.key] ?? ""}
-                        readOnly
-                        className={cn(inputClass, "bg-muted font-mono text-muted-foreground")}
-                      />
-                    ) : d.options ? (
-                      <select
-                        id={id}
-                        value={fields[d.key] ?? ""}
-                        onChange={(e) => set(d.key, e.target.value)}
-                        aria-invalid={err || undefined}
-                        className={cn(inputClass, "hear-select", err && "border-destructive")}
-                      >
-                        <option value="">Choose…</option>
-                        {d.options.map((o) => (
-                          <option key={o}>{o}</option>
-                        ))}
-                        {fields[d.key] && !d.options.includes(fields[d.key]!) && (
-                          <option>{fields[d.key]}</option>
-                        )}
-                      </select>
-                    ) : d.multiline ? (
-                      <textarea
-                        id={id}
-                        value={fields[d.key] ?? ""}
-                        onChange={(e) => set(d.key, e.target.value)}
-                        rows={
-                          d.key === "body" || d.key === "findings" || d.key === "allegations"
-                            ? 9
-                            : 4
-                        }
-                        maxLength={6000}
-                        aria-invalid={err || undefined}
-                        className={cn(
-                          inputClass,
-                          "h-auto resize-y py-2.5 leading-6",
-                          err && "border-destructive",
-                        )}
-                      />
-                    ) : (
-                      <input
-                        id={id}
-                        type={d.key === "date" ? "date" : "text"}
-                        value={fields[d.key] ?? ""}
-                        onChange={(e) => set(d.key, e.target.value)}
-                        maxLength={200}
-                        aria-invalid={err || undefined}
-                        className={cn(inputClass, err && "border-destructive")}
-                      />
-                    )}
-                    {err && (
-                      <p className="text-xs font-medium text-destructive">
-                        Fill this in before submitting.
-                      </p>
-                    )}
+                    <span className="rounded-md bg-muted px-2 py-1 text-[10px] font-bold uppercase text-muted-foreground">
+                      Internal, not printed
+                    </span>
                   </div>
-                );
-              })}
-
-              <div className="rounded-xl bg-accent/50 p-4 text-sm">
-                <label
-                  className={cn(
-                    "flex items-start gap-2",
-                    !me.hasSignature && "text-muted-foreground",
-                  )}
-                >
-                  <input
-                    type="checkbox"
-                    className="mt-0.5 size-4 accent-[var(--primary)]"
-                    checked={sign && me.hasSignature}
-                    disabled={!me.hasSignature}
-                    onChange={(e) => setSign(e.target.checked)}
-                  />
-                  <span>
-                    {me.hasSignature ? (
-                      "Sign with my saved eSignature"
-                    ) : (
-                      <>
-                        No eSignature yet.{" "}
-                        <Link
-                          to="/settings"
-                          hash="signature"
-                          className="font-semibold text-primary underline"
-                        >
-                          Add one in Settings
-                        </Link>{" "}
-                        to sign.
-                      </>
+                  <textarea
+                    id="resolutionSummary"
+                    value={fields.resolutionSummary ?? ""}
+                    onChange={(event) => set("resolutionSummary", event.target.value)}
+                    placeholder="Add the internal resolution summary"
+                    rows={4}
+                    aria-invalid={(tried && !(fields.resolutionSummary ?? "").trim()) || undefined}
+                    className={cn(
+                      "w-full resize-y rounded-lg border border-border bg-background p-3 leading-6",
+                      tried && !(fields.resolutionSummary ?? "").trim() && "border-destructive",
                     )}
-                  </span>
-                </label>
-              </div>
+                  />
+                </div>
+              )}
             </div>
-          </div>
-
-          {/* Live preview */}
-          <div
-            className={cn(
-              "print-area no-scrollbar min-h-0 overflow-y-auto bg-muted p-3 sm:p-6",
-              pane === "preview" ? "block" : "hidden",
-              "lg:block",
-            )}
-          >
-            <DocumentSheet
-              kind={kind}
-              fields={fields}
-              signature={signature}
-              approval={null}
-              caseView={c}
-            />
           </div>
         </div>
 
@@ -325,11 +270,65 @@ export function DocumentEditor({
             </p>
           )}
           <div className="ml-auto flex flex-wrap gap-2">
+            {me.hasSignature ? (
+              <label className="flex h-10 items-center gap-2 rounded-xl border border-border bg-background px-3 text-xs font-semibold">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-[var(--primary)]"
+                  checked={sign}
+                  onChange={(event) => setSign(event.target.checked)}
+                />
+                Sign
+              </label>
+            ) : (
+              <Link
+                to="/settings"
+                hash="signature"
+                className="flex h-10 items-center rounded-xl border border-border bg-background px-3 text-xs font-semibold text-primary"
+              >
+                Add eSignature
+              </Link>
+            )}
+            <div className="no-print flex h-10 items-center overflow-hidden rounded-xl border border-border bg-background">
+              <button
+                type="button"
+                aria-label="Zoom out"
+                className="h-full px-2 text-lg"
+                onClick={() => setZoom((current) => Math.max(60, current - 10))}
+              >
+                -
+              </button>
+              <button
+                type="button"
+                aria-label="Reset zoom"
+                className="h-full px-2 text-xs font-semibold"
+                onClick={() => setZoom(100)}
+              >
+                {zoom}%
+              </button>
+              <button
+                type="button"
+                aria-label="Zoom in"
+                className="h-full px-2 text-lg"
+                onClick={() => setZoom((current) => Math.min(150, current + 10))}
+              >
+                +
+              </button>
+            </div>
+            <PillSelect
+              ariaLabel="Paper size"
+              value={paperSize}
+              onChange={setPaperSize}
+              options={(Object.keys(PAPER_SIZES) as PaperSize[]).map((k) => ({
+                value: k,
+                label: PAPER_SIZES[k].label,
+              }))}
+              className="h-10 w-24"
+            />
             <Button
               variant="ghost"
               className="rounded-xl"
               onClick={() => {
-                setPane("preview");
                 setTimeout(() => window.print(), 50);
               }}
             >
@@ -384,6 +383,22 @@ export function DocumentEditor({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      {open &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="print-only hidden print:block">
+            <style>{`@media print { @page { size: ${PAPER_SIZES[paperSize].cssSize}; margin: 12mm; } }`}</style>
+            <DocumentSheet
+              kind={kind}
+              fields={fields}
+              signature={signature}
+              approval={null}
+              caseView={c}
+              paperSize={paperSize}
+            />
+          </div>,
+          document.body,
+        )}
     </Dialog>
   );
 }

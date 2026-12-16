@@ -30,11 +30,12 @@ import { ROLE_LABEL, type Profile, type Role } from "@/lib/types";
 
 /**
  * Signed-in frame, kept from the original Hear design: a glass header that spans the
- * full width (logo far left, controls far right), a narrow left nav and a content
- * column that alone scrolls. Recent activity has its own page (/activity).
+ * full width (logo far left, controls far right), a narrow nav on the left
+ * (H-025.1) and a content column that alone scrolls and fills the rest of the
+ * width (H-025). Recent activity has its own page (/activity).
  * Phones get a bottom tab bar (four main items + More). Tablets open this same
- * sidebar from a floating button on the left; it stays open until closed.
- * Desktop keeps the sidebar visible.
+ * sidebar from a floating button on the left; it slides in from the left and
+ * stays open until closed. Desktop keeps the sidebar visible.
  */
 type NavItem = {
   to: TourPage;
@@ -64,15 +65,6 @@ const NAV: Record<Role, NavItem[]> = {
     { to: "/policies", label: "Code of Conduct", icon: BookOpen },
     { to: "/settings", label: "Settings", icon: Settings },
   ],
-  approver: [
-    { to: "/dashboard", label: "Approval queue", icon: LayoutGrid, short: "Queue" },
-    { to: "/cases", label: "Cases", icon: FileText, dot: true },
-    { to: "/report", label: "File a report", icon: Plus, short: "File" },
-    { to: "/stats", label: "Statistics", icon: BarChart3 },
-    { to: "/activity", label: "Recent activity", icon: History },
-    { to: "/policies", label: "Code of Conduct", icon: BookOpen },
-    { to: "/settings", label: "Settings", icon: Settings },
-  ],
   admin: [
     { to: "/dashboard", label: "Overview", icon: LayoutGrid },
     { to: "/accounts", label: "Accounts", icon: Users },
@@ -85,8 +77,20 @@ const NAV: Record<Role, NavItem[]> = {
   ],
 };
 
-export const roleTitle = (u: Pick<Profile, "role" | "approverNumber">) =>
-  `${ROLE_LABEL[u.role]}${u.role === "approver" && u.approverNumber ? ` ${u.approverNumber}` : ""}`;
+/** The nav for an account. The Approver privilege adds Statistics for Employee accounts. */
+export function navFor(u: Pick<Profile, "role" | "isApprover">): NavItem[] {
+  const items = NAV[u.role];
+  if (u.role !== "employee" || !u.isApprover) return items;
+  const at = items.findIndex((n) => n.to === "/activity");
+  return [
+    ...items.slice(0, at),
+    { to: "/stats", label: "Statistics", icon: BarChart3 },
+    ...items.slice(at),
+  ];
+}
+
+export const roleTitle = (u: Pick<Profile, "role" | "isApprover" | "approverNumber">) =>
+  `${ROLE_LABEL[u.role]}${u.isApprover ? ` · Approver${u.approverNumber ? ` ${u.approverNumber}` : ""}` : ""}`;
 
 function useActionCount() {
   const dash = useHear(["dashboard"], (api) => api.getDashboard());
@@ -98,7 +102,7 @@ function SideNav({ user }: { user: Profile }) {
   const count = useActionCount();
   return (
     <nav aria-label="Main" className="space-y-1">
-      {NAV[user.role].map(({ to, label, icon: Icon, dot }) => {
+      {navFor(user).map(({ to, label, icon: Icon, dot }) => {
         const active = path === to || (to !== "/dashboard" && path.startsWith(to + "/"));
         return (
           <Link
@@ -149,13 +153,15 @@ export function WorkspaceCards({ user }: { user: Profile }) {
   const count = useActionCount();
   return (
     <section>
-      <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">What would you like to do?</h1>
+      <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+        What would you like to do?
+      </h1>
       <p className="mt-2 text-sm text-muted-foreground">Choose an area to continue.</p>
       <nav
         aria-label="Main"
         className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
       >
-        {NAV[user.role].map(({ to, label, icon: Icon, dot }) => {
+        {navFor(user).map(({ to, label, icon: Icon, dot }) => {
           const badge =
             dot && count > 0 ? (
               <span
@@ -211,7 +217,7 @@ function BottomTabs({
   const path = useRouterState({ select: (s) => s.location.pathname });
   const count = useActionCount();
   const [more, setMore] = useState(false);
-  const items = NAV[user.role];
+  const items = navFor(user);
   const main = items.slice(0, 4);
   const rest = items.slice(4);
   const moreActive = rest.some((n) => isActive(path, n.to));
@@ -419,46 +425,46 @@ function AppFrame({ children, signOut }: { children: ReactNode; signOut: () => P
         </div>
       </header>
 
-      {/* Only the header spans the full width; the nav and content stay in the centered column. */}
+      {/* Nav on the left, content filling the rest, lined up with the header's logo and controls. */}
       <div
         className={cn(
-          "mx-auto flex min-h-0 w-full max-w-7xl flex-1 overflow-hidden px-4 sm:px-6",
+          "flex min-h-0 w-full flex-1 overflow-hidden px-4 sm:px-6 lg:px-8",
           !cardView && "lg:gap-8",
           !cardView && (menuOpen ? "md:gap-8" : "md:gap-0"),
         )}
       >
         {!cardView && (
-        <aside
-          id="app-sidebar"
-          className={cn(
-            "no-scrollbar flex shrink-0 overflow-hidden max-md:hidden",
-            "md:transition-[width] md:duration-700 md:ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:md:transition-none",
-            menuOpen ? "md:w-48" : "md:w-0",
-            "lg:w-48 lg:overflow-visible",
-          )}
-        >
-          <div
+          <aside
+            id="app-sidebar"
             className={cn(
-              "flex h-full w-48 flex-col overflow-y-auto overscroll-contain py-6 lg:py-8",
-              "transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
-              menuOpen ? "translate-x-0" : "-translate-x-full",
-              "lg:translate-x-0",
-              !menuOpen && "max-lg:pointer-events-none",
+              "no-scrollbar flex shrink-0 overflow-hidden max-md:hidden",
+              "md:transition-[width] md:duration-700 md:ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:md:transition-none",
+              menuOpen ? "md:w-48" : "md:w-0",
+              "lg:w-48 lg:overflow-visible",
             )}
           >
-            <div className="mb-3 flex justify-end lg:hidden">
-              <button
-                type="button"
-                className="flex size-11 items-center justify-center rounded-lg text-foreground hover:bg-card/60"
-                aria-label="Close menu"
-                onClick={() => setMenuOpen(false)}
-              >
-                <X className="size-5" />
-              </button>
+            <div
+              className={cn(
+                "flex h-full w-48 flex-col overflow-y-auto overscroll-contain py-6 lg:py-8",
+                "transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+                menuOpen ? "translate-x-0" : "-translate-x-full",
+                "lg:translate-x-0",
+                !menuOpen && "max-lg:pointer-events-none",
+              )}
+            >
+              <div className="mb-3 flex justify-end lg:hidden">
+                <button
+                  type="button"
+                  className="flex size-11 items-center justify-center rounded-lg text-foreground hover:bg-card/60"
+                  aria-label="Close menu"
+                  onClick={() => setMenuOpen(false)}
+                >
+                  <X className="size-5" />
+                </button>
+              </div>
+              <SideNav user={me} />
             </div>
-            <SideNav user={me} />
-          </div>
-        </aside>
+          </aside>
         )}
 
         <main
@@ -491,26 +497,24 @@ function AppFrame({ children, signOut }: { children: ReactNode; signOut: () => P
         </main>
       </div>
       {!cardView && (
-      <button
-        type="button"
-        className={cn(
-          "fixed z-40 hidden size-[3.25rem] items-center justify-center rounded-lg border border-border bg-background/80 text-foreground shadow-[0_10px_28px_rgba(15,35,64,0.12)] backdrop-blur-sm md:flex lg:hidden",
-          "left-[max(1rem,env(safe-area-inset-left))] top-[max(4.75rem,env(safe-area-inset-top))]",
-          "transition duration-300 motion-reduce:transition-none",
-          menuOpen && "pointer-events-none scale-90 opacity-0",
-        )}
-        aria-label="Open menu"
-        aria-expanded={menuOpen}
-        aria-controls="app-sidebar"
-        onClick={() => setMenuOpen(true)}
-      >
-        <Menu className="size-6" strokeWidth={2.25} />
-      </button>
+        <button
+          type="button"
+          className={cn(
+            "fixed z-40 hidden size-[3.25rem] items-center justify-center rounded-lg border border-border bg-background/80 text-foreground shadow-[0_10px_28px_rgba(15,35,64,0.12)] backdrop-blur-sm md:flex lg:hidden",
+            "left-[max(1rem,env(safe-area-inset-left))] top-[max(4.75rem,env(safe-area-inset-top))]",
+            "transition duration-300 motion-reduce:transition-none",
+            menuOpen && "pointer-events-none scale-90 opacity-0",
+          )}
+          aria-label="Open menu"
+          aria-expanded={menuOpen}
+          aria-controls="app-sidebar"
+          onClick={() => setMenuOpen(true)}
+        >
+          <Menu className="size-6" strokeWidth={2.25} />
+        </button>
       )}
-      {!cardView && (
-      <BottomTabs user={me} theme={theme} onToggleTheme={toggle} onSignOut={out} />
-      )}
-      <Onboarding key={me.id} user={me} pages={NAV[me.role]} />
+      {!cardView && <BottomTabs user={me} theme={theme} onToggleTheme={toggle} onSignOut={out} />}
+      <Onboarding key={me.id} user={me} pages={navFor(me)} />
     </div>
   );
 }

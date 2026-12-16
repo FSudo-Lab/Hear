@@ -5,9 +5,10 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Combobox } from "@/components/combobox";
 import { useRun } from "@/components/case/use-run";
 import { cn } from "@/lib/utils";
-import { getApi, useHear } from "@/lib/hear";
+import { getApi, useHear, useSession } from "@/lib/hear";
 import { fmtDateTime, timeAgo } from "@/lib/format";
-import type { CaseView, Channel } from "@/lib/types";
+import { sendCaseInviteEmail } from "@/lib/invite-email";
+import { CASE_INVITE_ROLE_LABEL, type CaseInviteResult, type CaseInviteRole, type CaseView, type Channel } from "@/lib/types";
 
 /**
  * Two separate conversations: the private reporter–HR thread (only those two sides)
@@ -78,7 +79,9 @@ export function ChatColumn({ c }: { c: CaseView }) {
           ? reporterSide
             ? "Only you and HR can read this."
             : "Only HR and the reporter can read this."
-          : "Visible to HR, the approver and people HR added. Reporter names are visible to case viewers."}
+          : c.reporterNameVisibility === "shown"
+            ? "Visible to HR, the approvers and people HR added. Reporter names are visible to case viewers."
+            : "Visible to HR, the approvers and people HR added. The reporter's name stays hidden from the reported employee."}
       </p>
       <Thread
         key={ch}
@@ -201,16 +204,22 @@ function Thread({
 
 function Participants({ c }: { c: CaseView }) {
   const p = c.permissions;
+  const { session } = useSession();
   const people = useHear(["people"], (api) => api.listPeople(), p.manageParticipants);
   const [pick, setPick] = useState("");
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<CaseInviteRole>("witness");
   const { run, busy } = useRun();
   const inChat = new Set(c.participants.map((x) => x.id));
+  const pendingIds = new Set(c.invites.filter((invite) => invite.status === "pending").map((invite) => invite.userId));
+  const pending = c.invites.filter((invite) => invite.status === "pending");
   const options = (people.data ?? [])
     .filter(
       (x) =>
         !inChat.has(x.id) &&
+        !pendingIds.has(x.id) &&
         x.role !== "admin" &&
-        x.id !== c.approver.id &&
+        x.id !== c.approver?.id &&
         x.id !== c.assignedHr?.id,
     )
     .map((x) => ({
@@ -223,6 +232,32 @@ function Participants({ c }: { c: CaseView }) {
             : x.name,
       detail: `${x.userCode} · ${x.position}`,
     }));
+
+  async function sendInvite(target: { userId?: string; email?: string }) {
+    const box: { result?: CaseInviteResult } = {};
+    const sent = await run(async () => {
+      box.result = await getApi().inviteToCase(c.id, { ...target, role });
+      const result = box.result;
+      if (!result?.sent || !result.invite) {
+        throw new Error(result?.message ?? "The invitation was not sent.");
+      }
+      await sendCaseInviteEmail({
+        data: {
+          to: result.invite.email,
+          name: result.invite.name,
+          invitedBy: session?.user.name ?? "HR",
+          code: result.invite.code,
+          role: result.invite.role,
+          caseId: c.id,
+          token: result.invite.token,
+        },
+      });
+    }, "Invitation email sent.");
+    if (sent) {
+      setPick("");
+      setEmail("");
+    }
+  }
 
   return (
     <Popover>
@@ -237,6 +272,7 @@ function Participants({ c }: { c: CaseView }) {
         <p className="text-sm font-semibold">People in the group chat</p>
         <p className="text-xs text-muted-foreground">
           HR{c.assignedHr ? ` (${c.assignedHr.name})` : ""} and the approver can always read it.
+          Invited people join only after they accept the email.
         </p>
         {c.participants.length === 0 ? (
           <p className="text-sm text-muted-foreground">No one added yet.</p>
@@ -266,33 +302,112 @@ function Participants({ c }: { c: CaseView }) {
             ))}
           </ul>
         )}
+        {pending.length > 0 && (
+          <ul className="space-y-2 border-t border-border pt-3">
+            {pending.map((invite) => (
+              <li key={invite.id} className="space-y-1 text-sm">
+                <p className="truncate">
+                  {invite.name}
+                  <span className="text-muted-foreground">
+                    {" "}
+                    · {CASE_INVITE_ROLE_LABEL[invite.role]} · Pending
+                  </span>
+                </p>
+                {p.manageParticipants && (
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      className="h-8 rounded-xl"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(
+                          () =>
+                            sendCaseInviteEmail({
+                              data: {
+                                to: invite.email,
+                                name: invite.name,
+                                invitedBy: session?.user.name ?? "HR",
+                                code: c.code,
+                                role: invite.role,
+                                caseId: c.id,
+                                token: invite.token,
+                              },
+                            }),
+                          "Invitation email sent.",
+                        )
+                      }
+                    >
+                      Resend
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 rounded-xl"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(
+                          () => getApi().removeCaseInvite(invite.id),
+                          "Invitation removed.",
+                        )
+                      }
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
         {p.manageParticipants && (
           <div className="space-y-2 border-t border-border pt-3">
             <Combobox
               value={pick}
               onChange={setPick}
               options={options}
-              placeholder="Add someone"
+              placeholder="Invite someone with an account"
               searchPlaceholder="Search name or ID…"
             />
+            <label className="block space-y-1 text-xs text-muted-foreground">
+              Or invite by email
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@company.com"
+                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground"
+              />
+            </label>
+            <label className="block space-y-1 text-xs text-muted-foreground">
+              Role in this case
+              <select
+                value={role}
+                onChange={(e) => setRole(e.target.value as CaseInviteRole)}
+                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground"
+              >
+                {Object.entries(CASE_INVITE_ROLE_LABEL).map(([id, label]) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
             {pick === c.reporter?.id && (
               <p className="text-xs text-muted-foreground">
-                Other chat participants can see the reporter's name.
+                {c.reporterNameVisibility === "shown"
+                  ? "Other chat participants can see the reporter's name."
+                  : "The reported employee in this chat will see them as “Confidential reporter”. Other participants see their name."}
               </p>
             )}
             <Button
               size="sm"
               className="w-full rounded-xl"
-              disabled={!pick || busy}
-              onClick={async () => {
-                if (
-                  await run(() => getApi().addParticipant(c.id, pick), "Added to the group chat.")
-                )
-                  setPick("");
-              }}
+              disabled={(!pick && !email.trim()) || busy}
+              onClick={() => void sendInvite(pick ? { userId: pick } : { email: email.trim() })}
             >
               <UserPlus className="h-4 w-4" />
-              Add to chat
+              Send invitation
             </Button>
           </div>
         )}

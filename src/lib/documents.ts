@@ -14,6 +14,35 @@ export interface FieldDef {
   internal?: boolean; // saved with the doc, not printed
 }
 
+export interface NodViolation {
+  article: string;
+  description: string;
+}
+
+export function parseNodViolations(raw: string | undefined): NodViolation[] {
+  if (!raw?.trim()) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      Array.isArray(parsed) &&
+      parsed.every(
+        (item) =>
+          typeof item === "object" &&
+          item !== null &&
+          "article" in item &&
+          typeof item.article === "string" &&
+          "description" in item &&
+          typeof item.description === "string",
+      )
+    ) {
+      return parsed;
+    }
+  } catch {
+    return [{ article: "", description: raw }];
+  }
+  return [{ article: "", description: raw }];
+}
+
 export const CODE_OF_CONDUCT: { section: string; title: string; text: string }[] = [
   {
     section: "1.1",
@@ -148,6 +177,36 @@ export const PENALTIES = [
   "Dismissal",
 ];
 
+export const EFFECTIVE_UPON_RECEIPT = "Effective upon receipt of this notice";
+
+export function isSuspensionDecision(decision: string | undefined) {
+  return decision?.toLowerCase().includes("suspension") ?? false;
+}
+
+function isIsoDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+export function isValidEffectivity(value: string | undefined, decision?: string) {
+  const effectivity = value ?? "";
+  if (effectivity === "Effective immediately" || effectivity === EFFECTIVE_UPON_RECEIPT)
+    return true;
+
+  const specificDate = /^Effective on (\d{4}-\d{2}-\d{2})$/.exec(effectivity);
+  if (specificDate) return isIsoDate(specificDate[1]!);
+
+  const dateRange = /^Effective from (\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})$/.exec(effectivity);
+  return !!(
+    dateRange &&
+    isSuspensionDecision(decision) &&
+    isIsoDate(dateRange[1]!) &&
+    isIsoDate(dateRange[2]!) &&
+    dateRange[1]! <= dateRange[2]!
+  );
+}
+
 export const DOC_FIELDS: Record<DocKind, FieldDef[]> = {
   nte: [
     { key: "to", label: "To" },
@@ -157,12 +216,14 @@ export const DOC_FIELDS: Record<DocKind, FieldDef[]> = {
     { key: "date", label: "Date" },
     { key: "caseCode", label: "Case no.", readonly: true },
     { key: "subject", label: "Subject" },
+    { key: "timeOfIncident", label: "Time of incident" },
     { key: "allegations", label: "Allegations", multiline: true },
     {
       key: "policy",
       label: "Policy concerned",
       options: CODE_OF_CONDUCT.map((c) => `Code of Conduct, Section ${c.section} — ${c.title}`),
     },
+    { key: "supportingEvidence", label: "Supporting evidence on record", multiline: true },
     { key: "instructions", label: "Instructions", multiline: true },
   ],
   explanation: [
@@ -181,7 +242,10 @@ export const DOC_FIELDS: Record<DocKind, FieldDef[]> = {
     { key: "fromPosition", label: "Position" },
     { key: "date", label: "Date" },
     { key: "caseCode", label: "Case no.", readonly: true },
+    { key: "employmentStatus", label: "Employment status" },
     { key: "subject", label: "Subject" },
+    { key: "purpose", label: "Statement of purpose", multiline: true },
+    { key: "violations", label: "Code of Conduct violations" },
     { key: "findings", label: "Findings", multiline: true },
     { key: "penalty", label: "Decision", options: PENALTIES },
     { key: "effectivity", label: "Effectivity" },
@@ -203,19 +267,24 @@ export function defaultFields(
 ): Record<string, string> {
   const accused = c.accused;
   const accusedPos = [accused.position, accused.department].filter(Boolean).join(", ");
-  const policy = guessPolicy(c.category);
+  // The section the reporter chose when filing (kept even after the Code of Conduct changes).
+  const policy = c.policy
+    ? `Code of Conduct, Section ${c.policy.number} — ${c.policy.title}`
+    : guessPolicy(c.category);
   if (kind === "nte") {
     return {
       to: accused.name,
-      toPosition: accusedPos,
+      toPosition: accused.position,
       from: me.name,
       fromPosition: me.position,
       date: today(),
       caseCode: c.code,
       subject: `Notice to Explain: ${c.category.toLowerCase()} (${c.subcategory.toLowerCase()})`,
+      timeOfIncident: "",
       allegations: "",
       policy,
-      instructions: `You are given ${numberWord(NTE_DEADLINE_DAYS)} (${NTE_DEADLINE_DAYS}) calendar days from receipt of this notice to submit a written explanation why no disciplinary action should be taken against you. You may attach supporting documents. Failure to respond within the period will be taken as a waiver of your right to be heard, and the case will be decided on the available records.`,
+      supportingEvidence: "",
+      instructions: `You are given ${numberWord(NTE_DEADLINE_DAYS)} (${NTE_DEADLINE_DAYS}) calendar days from receipt of this notice to submit a written explanation. Include any relevant information or documents you want considered. If you need clarification or additional time, contact HR before the deadline. No decision has been made; if you do not respond within the deadline, the matter may be decided based on the available information.`,
     };
   }
   if (kind === "explanation") {
@@ -232,14 +301,25 @@ export function defaultFields(
     };
   }
   const exp = c.documents.find((d) => d.kind === "explanation" && d.status === "submitted");
+  const nte = [...c.documents].reverse().find((d) => d.kind === "nte" && d.status === "approved");
+  const ntePolicy = nte?.fields["policy"]?.match(/Section\s+(.+?)\s+—\s+(.+)/);
+  const defaultViolations = c.policy
+    ? [{ article: c.policy.number, description: c.policy.title }]
+    : ntePolicy
+      ? [{ article: ntePolicy[1]!.trim(), description: ntePolicy[2]!.trim() }]
+      : [];
   return {
     to: accused.name,
-    toPosition: accusedPos,
+    toPosition: accused.position,
     from: me.name,
     fromPosition: me.position,
     date: today(),
     caseCode: c.code,
+    employmentStatus: "",
     subject: `Notice of Decision: ${c.code}`,
+    purpose:
+      "This Notice of Decision communicates the findings and decision following review of the incident, evidence, and the employee's explanation.",
+    violations: JSON.stringify(defaultViolations),
     findings:
       c.explanationLapsed && !exp
         ? "The employee did not submit a written explanation within the period given in the Notice to Explain. The decision is based on the records available to HR."
@@ -270,8 +350,57 @@ function numberWord(n: number) {
   );
 }
 
+export type PaperSize = "a4" | "letter" | "legal";
+
+export const PAPER_SIZES: Record<
+  PaperSize,
+  { label: string; cssSize: string; widthPx: number; minHeightPx: number }
+> = {
+  a4: { label: "A4", cssSize: "A4", widthPx: 794, minHeightPx: 1123 },
+  letter: { label: "Letter", cssSize: "letter", widthPx: 816, minHeightPx: 1056 },
+  legal: { label: "Legal", cssSize: "legal", widthPx: 816, minHeightPx: 1344 },
+};
+
+export const DEFAULT_PAPER_SIZE: PaperSize = "a4";
+
 export function formatDocDate(iso: string) {
   if (!iso) return "";
   const d = new Date(iso.length === 10 ? iso + "T00:00:00" : iso);
   return d.toLocaleDateString("en-PH", { year: "numeric", month: "long", day: "numeric" });
+}
+
+export function formatEffectivity(raw: string, decision?: string) {
+  const v = raw.trim();
+  if (!v) return "";
+  if (v === "Effective immediately") return "Effective immediately";
+  if (v === EFFECTIVE_UPON_RECEIPT) return EFFECTIVE_UPON_RECEIPT;
+
+  const specificDate = /^Effective on (\d{4}-\d{2}-\d{2})$/.exec(v);
+  if (specificDate && isIsoDate(specificDate[1]!)) {
+    return `Effective on ${formatDocDate(specificDate[1]!)}`;
+  }
+  if (v.startsWith("Effective on")) return "";
+
+  const dateRange = /^Effective from (\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})$/.exec(v);
+  if (
+    dateRange &&
+    isSuspensionDecision(decision) &&
+    isIsoDate(dateRange[1]!) &&
+    isIsoDate(dateRange[2]!) &&
+    dateRange[1]! <= dateRange[2]!
+  ) {
+    const [start, end] = [dateRange[1]!, dateRange[2]!];
+    const sameYear = start.slice(0, 4) === end.slice(0, 4);
+    const dateOnly = (iso: string) =>
+      new Date(`${iso}T00:00:00`).toLocaleDateString("en-PH", {
+        month: "long",
+        day: "numeric",
+      });
+    return sameYear
+      ? `Effective ${dateOnly(start)} to ${dateOnly(end)}, ${end.slice(0, 4)}`
+      : `Effective ${formatDocDate(start)} to ${formatDocDate(end)}`;
+  }
+  if (v.startsWith("Effective from")) return "";
+
+  return v;
 }

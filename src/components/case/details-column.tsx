@@ -1,5 +1,6 @@
-import { CASE_PERSON_ROLE_LABEL } from "@/lib/types";
+import { CASE_PERSON_ROLE_LABEL, policyLabel } from "@/lib/types";
 import { useRef, useState, type ReactNode } from "react";
+import { Link } from "@tanstack/react-router";
 import {
   CheckCircle2,
   ChevronLeft,
@@ -10,9 +11,11 @@ import {
   FileText,
   FileVideo,
   Info as InfoIcon,
+  Link2,
   Paperclip,
   ShieldCheck,
   XCircle,
+  UserX,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -23,7 +26,13 @@ import { inputClass } from "@/components/form-bits";
 import { cn } from "@/lib/utils";
 import { errorText, getApi, useHear } from "@/lib/hear";
 import { fmtDate, fmtDateTime, timeAgo } from "@/lib/format";
-import { EVIDENCE_TYPES, MAX_EVIDENCE_BYTES, type CaseView, type PersonRef } from "@/lib/types";
+import {
+  EVIDENCE_TYPES,
+  MAX_EVIDENCE_BYTES,
+  MAX_EVIDENCE_MB,
+  type CaseView,
+  type PersonRef,
+} from "@/lib/types";
 
 type View = "details" | "review" | "evidence" | "timeline";
 
@@ -94,6 +103,7 @@ function Details({ c }: { c: CaseView }) {
     : fmtDate(`${c.incidentDate}T12:00:00`);
   return (
     <div className="space-y-3">
+      <NoApproverNotice c={c} />
       <div className="grid grid-cols-2 gap-2 text-sm">
         <Info label="Reported by">
           {c.reporter ? (
@@ -101,10 +111,10 @@ function Details({ c }: { c: CaseView }) {
           ) : (
             <span
               className="inline-flex items-center gap-1"
-              title="The reporter is visible to everyone who can access this case."
+              title="The reporter's identity is kept confidential from the reported employee."
             >
               <ShieldCheck className="h-3.5 w-3.5 text-primary" />
-              Confidential
+              Confidential reporter
             </span>
           )}
         </Info>
@@ -131,12 +141,23 @@ function Details({ c }: { c: CaseView }) {
         <Info label="Incident date">{dates}</Info>
         <Info label="Location">{c.location}</Info>
         <Info label="Department">{c.department}</Info>
+        {c.policy && (
+          <Info label="Policy concerned" wide>
+            {policyLabel(c.policy)}
+            <span className="ml-1 text-xs text-muted-foreground">
+              (Code of Conduct v{c.policy.version})
+            </span>
+          </Info>
+        )}
         <Info label="How it is known" wide>
           {c.source}
         </Info>
-        <Info label="Approver">
-          {c.approver.approverNumber ? `Approver ${c.approver.approverNumber} — ` : ""}
-          {c.approver.name}
+        <Info label={c.approver ? "Decided by" : "Approver"}>
+          {c.approver
+            ? `${c.approver.approverNumber ? `Approver ${c.approver.approverNumber} — ` : ""}${c.approver.name}`
+            : c.noApproverAvailable
+              ? "Waiting for an approver"
+              : "Any eligible approver"}
         </Info>
         <Info label="Assigned HR">{c.assignedHr?.name ?? "Not assigned"}</Info>
       </div>
@@ -229,6 +250,8 @@ function Review({ c }: { c: CaseView }) {
         </ActionBox>
       )}
 
+      <NoApproverNotice c={c} />
+
       {c.status === "nte_issued" && due !== null && (
         <div
           className={cn(
@@ -281,13 +304,40 @@ function Review({ c }: { c: CaseView }) {
   );
 }
 
+/** HR only: nobody may decide this report or notice yet (H-021.1). */
+function NoApproverNotice({ c }: { c: CaseView }) {
+  if (c.relation !== "hr" || !c.noApproverAvailable) return null;
+  return (
+    <div role="alert" className="flex items-start gap-3 rounded-xl bg-destructive/10 p-4">
+      <UserX aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+      <div>
+        <p className="font-semibold">No approver available</p>
+        <p className="text-muted-foreground">
+          Give the Approver privilege to someone who is not part of this case.{" "}
+          <Link
+            to="/settings"
+            hash="approvers"
+            className="font-semibold text-primary hover:underline"
+          >
+            Choose approvers
+          </Link>
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function nextStep(c: CaseView): string {
   const r = c.relation;
   switch (c.status) {
     case "pending_approval":
-      return r === "approver"
-        ? "You are the approver for this report."
-        : `Waiting for Approver ${c.approver.approverNumber ?? ""} (${c.approver.name}) to review the report.`;
+      if (c.permissions.decideReport)
+        return "Approve or reject this report. The first approver to decide makes the decision.";
+      if (c.noApproverAvailable)
+        return "Waiting for an approver. HR has been asked to give someone the Approver privilege.";
+      return r === "reporter"
+        ? "Your report was sent to the company's approvers for review."
+        : "Waiting for an approver to review the report.";
     case "rejected":
       return "The approver did not accept this report. The reason is in the timeline.";
     case "investigation":
@@ -343,6 +393,7 @@ function Evidence({ c }: { c: CaseView }) {
 
   async function open(id: string) {
     const w = window.open("", "_blank");
+    if (w) w.opener = null;
     try {
       const url = await getApi().openEvidence(id);
       if (w) w.location.href = url;
@@ -357,7 +408,10 @@ function Evidence({ c }: { c: CaseView }) {
     const bad = arr.find(
       (f) => !EVIDENCE_TYPES.some((t) => f.type.startsWith(t)) || f.size > MAX_EVIDENCE_BYTES,
     );
-    if (bad) return void toast.error(`"${bad.name}" is not supported or is larger than 50 MB.`);
+    if (bad)
+      return void toast.error(
+        `"${bad.name}" is not supported or is larger than ${MAX_EVIDENCE_MB} MB.`,
+      );
     if (arr.length)
       void run(
         () => getApi().uploadEvidence(c.id, arr),
@@ -369,7 +423,7 @@ function Evidence({ c }: { c: CaseView }) {
     <div className="space-y-3">
       {c.relation === "reporter" && (
         <p className="text-xs text-muted-foreground">
-          You can see the files you attached. HR and the approver see all evidence.
+          You can see the files and links you attached. HR and the approver see all evidence.
         </p>
       )}
       {ev.isLoading ? (
@@ -381,7 +435,8 @@ function Evidence({ c }: { c: CaseView }) {
       ) : (
         <ul className="space-y-2">
           {list.map((e) => {
-            const Icon = fileIcon(e.mime);
+            const isLink = e.mime === "text/uri-list";
+            const Icon = isLink ? Link2 : fileIcon(e.mime);
             return (
               <li key={e.id}>
                 <button
@@ -393,7 +448,7 @@ function Evidence({ c }: { c: CaseView }) {
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{e.fileName}</span>
                     <span className="text-xs text-muted-foreground">
-                      {size(e.size)} · {e.uploaderLabel} ·{" "}
+                      {isLink ? "Link" : size(e.size)} · {e.uploaderLabel} ·{" "}
                       <time dateTime={e.uploadedAt} title={fmtDateTime(e.uploadedAt)}>
                         {timeAgo(e.uploadedAt)}
                       </time>

@@ -6,8 +6,21 @@ import { Button } from "@/components/ui/button";
 import { FormError, PasswordInput, TextInput } from "@/components/form-bits";
 import { errorText, useSession } from "@/lib/hear";
 import { DEMO_PASSWORD } from "@/lib/mock/db";
+import {
+  caseSignInSearch,
+  rememberCaseInvite,
+  storedCaseInvite,
+  storedCaseReturn,
+} from "@/lib/safe-redirect";
+import { isSupabaseConfigured } from "@/lib/supabase/client";
 
 export const Route = createFileRoute("/signin")({
+  validateSearch: (search: Record<string, unknown>): { redirect?: string; invite?: string } => {
+    const redirect = typeof search["redirect"] === "string" ? search["redirect"] : "";
+    const invite = typeof search["invite"] === "string" ? search["invite"] : "";
+    const href = invite ? `${redirect}?invite=${invite}` : redirect;
+    return caseSignInSearch(href.startsWith("/") ? href : undefined) ?? {};
+  },
   head: () => ({
     meta: [
       { title: "Sign in — Hear" },
@@ -24,22 +37,37 @@ const DEMO_ACCOUNTS = [
   { email: "ethan@demo.com", name: "Ethan Cruz", role: "Employee" },
   { email: "mia@demo.com", name: "Mia Santos", role: "Employee" },
   { email: "leo@demo.com", name: "Leo Garcia", role: "Employee" },
-  { email: "approver@demo.com", name: "Paula Lim", role: "Approver 1" },
-  { email: "approver2@demo.com", name: "Dante Villanueva", role: "Approver 2" },
+  { email: "approver@demo.com", name: "Paula Lim", role: "Employee · Approver 1" },
+  { email: "approver2@demo.com", name: "Dante Villanueva", role: "Employee · Approver 2" },
 ];
 
 function SignIn() {
   const { signIn, session, ready } = useSession();
   const navigate = useNavigate();
+  const { redirect, invite } = Route.useSearch();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [demoOpen, setDemoOpen] = useState(true);
 
+  function goNext() {
+    const pending = storedCaseReturn();
+    const redirectTo = redirect || pending?.redirect;
+    if (!redirectTo) return navigate({ to: "/dashboard" });
+    const caseId = redirectTo.split("/").filter(Boolean)[1] ?? "";
+    const token = invite || pending?.invite || storedCaseInvite(caseId);
+    if (token) rememberCaseInvite(`${redirectTo}?invite=${token}`);
+    return navigate({
+      to: "/cases/$caseId",
+      params: { caseId },
+      search: token ? { invite: token } : {},
+    });
+  }
+
   useEffect(() => {
-    if (ready && session) void navigate({ to: "/dashboard" });
-  }, [ready, session, navigate]);
+    if (ready && session) void goNext();
+  }, [ready, session, navigate, redirect, invite]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -48,7 +76,7 @@ function SignIn() {
     setBusy(true);
     try {
       await signIn(email, password);
-      await navigate({ to: "/dashboard" });
+      await goNext();
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -91,7 +119,7 @@ function SignIn() {
             </Link>
           </div>
         </div>
-        <Button type="submit" disabled={busy} className="h-11 w-full text-base">
+        <Button type="submit" disabled={busy || !ready} className="h-11 w-full text-base">
           {busy ? "Signing in…" : "Sign in"}
           <ArrowRight />
         </Button>
@@ -103,52 +131,54 @@ function SignIn() {
         </p>
       </form>
 
-      <section className="mt-6 rounded-2xl border border-dashed border-brand/50 bg-secondary/60">
-        <button
-          type="button"
-          onClick={() => setDemoOpen((o) => !o)}
-          aria-expanded={demoOpen}
-          className="flex w-full items-center justify-between gap-2 px-5 py-3.5 text-left"
-        >
-          <span>
-            <span className="block text-sm font-bold">Demo accounts</span>
-            <span className="block text-xs text-muted-foreground">
-              Tap one to fill the form. Password for all:{" "}
-              <code className="rounded bg-card px-1 font-semibold text-foreground">
-                {DEMO_PASSWORD}
-              </code>
+      {!isSupabaseConfigured() && (
+        <section className="mt-6 rounded-2xl border border-dashed border-brand/50 bg-secondary/60">
+          <button
+            type="button"
+            onClick={() => setDemoOpen((o) => !o)}
+            aria-expanded={demoOpen}
+            className="flex w-full items-center justify-between gap-2 px-5 py-3.5 text-left"
+          >
+            <span>
+              <span className="block text-sm font-bold">Demo accounts</span>
+              <span className="block text-xs text-muted-foreground">
+                Tap one to fill the form. Password for all:{" "}
+                <code className="rounded bg-card px-1 font-semibold text-foreground">
+                  {DEMO_PASSWORD}
+                </code>
+              </span>
             </span>
-          </span>
-          <ChevronDown
-            className={`size-4 shrink-0 transition-transform ${demoOpen ? "rotate-180" : ""}`}
-          />
-        </button>
-        {demoOpen && (
-          <ul className="grid gap-1.5 px-3 pb-3 sm:grid-cols-2">
-            {DEMO_ACCOUNTS.map((a) => (
-              <li key={a.email}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEmail(a.email);
-                    setPassword(DEMO_PASSWORD);
-                    setError(null);
-                  }}
-                  className={`flex w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors hover:border-brand hover:bg-card ${email === a.email ? "border-brand bg-card" : "border-transparent bg-card/60"}`}
-                >
-                  <UserRound className="size-4 shrink-0 text-primary" />
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm font-semibold">{a.name}</span>
-                    <span className="block truncate text-xs text-muted-foreground">
-                      {a.role} · {a.email}
+            <ChevronDown
+              className={`size-4 shrink-0 transition-transform ${demoOpen ? "rotate-180" : ""}`}
+            />
+          </button>
+          {demoOpen && (
+            <ul className="grid gap-1.5 px-3 pb-3 sm:grid-cols-2">
+              {DEMO_ACCOUNTS.map((a) => (
+                <li key={a.email}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmail(a.email);
+                      setPassword(DEMO_PASSWORD);
+                      setError(null);
+                    }}
+                    className={`flex w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors hover:border-brand hover:bg-card ${email === a.email ? "border-brand bg-card" : "border-transparent bg-card/60"}`}
+                  >
+                    <UserRound className="size-4 shrink-0 text-primary" />
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-semibold">{a.name}</span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {a.role} · {a.email}
+                      </span>
                     </span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
     </PublicShell>
   );
 }

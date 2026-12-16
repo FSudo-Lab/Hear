@@ -22,12 +22,6 @@ const KINDS: { kind: RefKind; label: string; hint: string }[] = [
     hint: "What a report is about, with its subcategories. Reporters can also choose “Other”.",
   },
   {
-    kind: "departments",
-    label: "Departments",
-    hint: "Where the incident happened and where people work.",
-  },
-  { kind: "locations", label: "Locations", hint: "Sites and offices reporters can pick from." },
-  {
     kind: "sources",
     label: "How it is known",
     hint: "Answers to “How do you know about this?” on the report form.",

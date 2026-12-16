@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { Panel, WorkspaceCards, greeting } from "@/components/app-shell";
 import { useCardView } from "@/components/card-view";
+import { NoApproverAlert } from "@/components/no-approver-alert";
 import { CaseRows } from "@/components/case-rows";
 import { RowSkeleton, StatSkeleton } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
@@ -58,6 +59,27 @@ function cardsFor(u: Profile, d: DashboardCounts): Card[] {
     search: { action: true },
     alert: true,
   } as const;
+  // The Approver privilege adds the approval queue to Employee and HR dashboards.
+  const approvals: Omit<Card, "bg">[] = u.isApprover
+    ? [
+        {
+          label: "Reports to approve",
+          value: x("Reports to approve"),
+          icon: ClipboardList,
+          to: "/cases",
+          search: { status: "pending_approval" },
+          alert: true,
+        },
+        {
+          label: "NTE / NOD to approve",
+          value: x("NTE / NOD to approve"),
+          icon: FileSignature,
+          to: "/cases",
+          search: { action: true },
+          alert: true,
+        },
+      ]
+    : [];
   const list: Omit<Card, "bg">[] = (() => {
     switch (u.role) {
       case "employee":
@@ -77,6 +99,7 @@ function cardsFor(u: Profile, d: DashboardCounts): Card[] {
             to: "/cases",
             search: { relation: "accused" },
           },
+          ...approvals,
         ] as Omit<Card, "bg">[];
       case "hr":
         return [
@@ -110,34 +133,9 @@ function cardsFor(u: Profile, d: DashboardCounts): Card[] {
             search: { status: "nte_issued" },
             alert: true,
           },
+          ...approvals,
           {
             label: "Closed",
-            value: d.closed,
-            icon: CheckCircle2,
-            to: "/cases",
-            search: { status: "closed" },
-          },
-        ] as Omit<Card, "bg">[];
-      case "approver":
-        return [
-          {
-            label: "Reports to approve",
-            value: x("Reports to approve"),
-            icon: ClipboardList,
-            to: "/cases",
-            search: { status: "pending_approval" },
-            alert: true,
-          },
-          {
-            label: "NTE / NOD to approve",
-            value: x("NTE / NOD to approve"),
-            icon: FileSignature,
-            to: "/cases",
-            search: { action: true },
-            alert: true,
-          },
-          {
-            label: "Closed cases",
             value: d.closed,
             icon: CheckCircle2,
             to: "/cases",
@@ -238,13 +236,21 @@ function Dashboard() {
   const all = cases.data ?? [];
   const cards = dash.data ? cardsFor(u, dash.data) : [];
 
-  if (cardView && view !== "overview") return <WorkspaceCards user={u} />;
+  if (cardView && view !== "overview")
+    return (
+      <>
+        {u.role === "hr" && <NoApproverAlert />}
+        <WorkspaceCards user={u} />
+      </>
+    );
 
   return (
     <>
       <h1 className="text-2xl font-semibold">
         {greeting()} {u.name.split(" ")[0]}!
       </h1>
+
+      {u.role === "hr" && <NoApproverAlert />}
 
       <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 sm:gap-5 xl:grid-cols-3">
         {dash.isLoading
@@ -268,7 +274,7 @@ function Dashboard() {
                   to: "/options",
                   icon: ListChecks,
                   title: "Report options",
-                  copy: "Categories, departments and locations",
+                  copy: "Categories, sources and positions",
                 },
                 {
                   to: "/audit",
@@ -302,7 +308,7 @@ function Dashboard() {
       ) : (
         <>
           <Panel
-            title={u.role === "approver" ? "Waiting for your approval" : "Needs your action"}
+            title="Needs your action"
             actions={
               <Link
                 to="/cases"

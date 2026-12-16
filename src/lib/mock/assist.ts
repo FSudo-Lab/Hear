@@ -10,6 +10,10 @@ import { defaultFields, formatDocDate } from "../documents";
 
 const fmt = (iso: string) =>
   new Date(iso).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" });
+const place = (c: CaseView) =>
+  c.location === "I can't remember"
+    ? "at a location the reporter could not recall"
+    : `at ${c.location}`;
 
 export function assistReply(
   c: CaseView,
@@ -41,7 +45,7 @@ function summary(c: CaseView) {
     ? `between ${fmt(c.incidentDate)} and ${fmt(c.incidentDateTo)}`
     : `on ${fmt(c.incidentDate)}`;
   const lines = [
-    `Case ${c.code} is a ${c.severity}-severity ${c.category.toLowerCase()} report (${c.subcategory.toLowerCase()}) concerning ${c.relation === "accused" ? "you" : c.accused.name}, said to have happened ${when} at ${c.location}.`,
+    `Case ${c.code} is a ${c.severity}-severity ${c.category.toLowerCase()} report (${c.subcategory.toLowerCase()}) concerning ${c.relation === "accused" ? "you" : c.accused.name}, said to have happened ${when} ${place(c)}.`,
     `Current status: ${STATUS_LABEL[c.status]}.`,
   ];
   if (c.description) lines.push(`Main points of the report: ${firstSentences(c.description, 2)}`);
@@ -112,7 +116,7 @@ function draft(c: CaseView, kind: DocKind, me: { name: string; position: string 
       ? `between ${formatDocDate(c.incidentDate)} and ${formatDocDate(c.incidentDateTo)}`
       : `on ${formatDocDate(c.incidentDate)}`;
     fields["allegations"] =
-      `It was reported that ${when}, at ${c.location}, you were involved in an incident of ${c.subcategory.toLowerCase()} (${c.category.toLowerCase()}). ${c.description ? `Specifically: ${neutral(firstSentences(c.description, 3))}` : ""}`.trim();
+      `It was reported that ${when}, ${place(c)}, you were involved in an incident of ${c.subcategory.toLowerCase()} (${c.category.toLowerCase()}). ${c.description ? `Specifically: ${neutral(firstSentences(c.description, 3))}` : ""}`.trim();
   }
   if (kind === "explanation") {
     const nte = c.documents.find((d) => d.kind === "nte" && d.status === "approved");

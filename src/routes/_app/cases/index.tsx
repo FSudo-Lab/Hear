@@ -27,13 +27,11 @@ export const Route = createFileRoute("/_app/cases/")({
 const RELATIONS_BY_ROLE: Record<Role, Relation[]> = {
   employee: ["reporter", "accused", "participant"],
   hr: ["hr", "reporter", "accused", "participant"],
-  approver: ["approver", "reporter", "accused", "participant"],
   admin: [],
 };
 const TITLE: Record<Role, string> = {
   employee: "My cases",
   hr: "Review reports",
-  approver: "Cases",
   admin: "Cases",
 };
 const SORTS = [
@@ -51,6 +49,7 @@ function CasesPage() {
   const [q, setQ] = useState(search.q ?? "");
   const [showFilters, setShowFilters] = useState(false);
   const refData = useHear(["ref"], (api) => api.getReferenceData());
+  const allRef = useHear(["ref", "all"], (api) => api.getReferenceData(true));
 
   type Patch = { [K in keyof CaseSearch]?: CaseSearch[K] | undefined };
   const setSearch = (patch: Patch) =>
@@ -96,8 +95,12 @@ function CasesPage() {
     search.departmentId,
     search.action ? "1" : undefined,
   ].filter(Boolean).length;
-  const relations = RELATIONS_BY_ROLE[me.role];
-  const staff = me.role === "hr" || me.role === "approver";
+  // The Approver privilege adds the "Approver" relation filter.
+  const relations: Relation[] =
+    me.isApprover && me.role === "employee"
+      ? ["approver", ...RELATIONS_BY_ROLE.employee]
+      : RELATIONS_BY_ROLE[me.role];
+  const staff = me.role === "hr" || me.isApprover;
 
   async function exportCsv() {
     try {
@@ -226,7 +229,8 @@ function CasesPage() {
                 onChange={(e) => setSearch({ departmentId: e.target.value || undefined })}
               >
                 <option value="">All departments</option>
-                {refData.data?.departments.map((d) => (
+                {/* Turned-off departments stay here: old cases still use them. */}
+                {allRef.data?.departments.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.name}
                   </option>
