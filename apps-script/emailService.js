@@ -1,12 +1,12 @@
 /**
  * Browser helper for the Hear Apps Script mail web app.
- * Paste the deployed /exec URL below. Keep that URL private.
+ * To use it, paste the deployed /exec URL below in your own copy. Never commit the URL.
  *
  * POST as text/plain so the browser does not send a CORS preflight.
  * Apps Script doPost reads the raw JSON body.
  */
 
-export const APPS_SCRIPT_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyzUaLsT6ACptqVNr7yprS4gJjOTiwQvYsj7bJVikdXt_BvyQcjT03HO1ZwbQgMQ-vOPg/exec";
+export const APPS_SCRIPT_WEB_APP_URL = "https://script.google.com/macros/s/REPLACE_WITH_DEPLOYMENT_ID/exec";
 
 /**
  * @param {{ email: string, subject: string, htmlContent: string, senderName?: string }} input
