@@ -400,6 +400,30 @@ describe("Document format, paper size, and NOD effectivity", () => {
     expect(onViolationsChange).not.toHaveBeenCalled();
   });
 
+  it("keeps NOD dropdowns open when the editor scrolls", () => {
+    const popoverBoundary = document.createElement("div");
+
+    render(
+      <DocumentSheet
+        kind="nod"
+        fields={{ penalty: "" }}
+        caseView={baseCase}
+        editable
+        popoverBoundary={popoverBoundary}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Decision or penalty" }));
+    const option = screen.getByRole("option", { name: "No violation found — case dismissed" });
+    expect(option).toBeVisible();
+
+    const wheel = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 100 });
+    fireEvent(popoverBoundary, wheel);
+    expect(wheel.defaultPrevented).toBe(false);
+    fireEvent.scroll(popoverBoundary);
+    expect(option).toBeVisible();
+  });
+
   it("shows only the section number in NOD while keeping titles in the option list", () => {
     render(
       <DocumentSheet
