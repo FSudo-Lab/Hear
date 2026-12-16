@@ -237,6 +237,39 @@ describe("Document format, paper size, and NOD effectivity", () => {
     ]);
   });
 
+  it("keeps a newly added blank NOD violation row visible while editing", () => {
+    let updatedViolations: Array<{ article: string; description: string }> = [];
+    const initialViolations = [{ article: "4.1", description: "Conflicts of interest" }];
+    const onViolationsChange = (next: typeof initialViolations) => {
+      updatedViolations = next;
+    };
+    const renderSheet = (violations: typeof initialViolations) => (
+      <DocumentSheet
+        kind="nod"
+        fields={{ violations: JSON.stringify(violations) }}
+        caseView={baseCase}
+        editable
+        onViolationsChange={onViolationsChange}
+      />
+    );
+
+    const { rerender } = render(renderSheet(initialViolations));
+    fireEvent.click(screen.getByRole("button", { name: "+ Add violation" }));
+
+    expect(updatedViolations).toHaveLength(2);
+    rerender(renderSheet(updatedViolations));
+
+    expect(screen.getByRole("button", { name: "Violation 2 code or section" })).toBeVisible();
+    expect(screen.getAllByPlaceholderText("Click to add violation description")).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove violation 2" }));
+
+    expect(updatedViolations).toHaveLength(1);
+    rerender(renderSheet(updatedViolations));
+    expect(screen.queryByRole("button", { name: "Violation 2 code or section" })).toBeNull();
+    expect(screen.getAllByPlaceholderText("Click to add violation description")).toHaveLength(1);
+  });
+
   it("formats NOD effectivity values cleanly", () => {
     expect(formatEffectivity("Effective immediately")).toBe("Effective immediately");
     expect(formatEffectivity("Effective on 2026-12-15")).toBe("Effective on December 15, 2026");
