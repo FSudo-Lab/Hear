@@ -51,7 +51,12 @@ export function startingFields(c: CaseView, kind: DocKind, me: { name: string; p
   const mine = [...c.documents]
     .reverse()
     .find((d) => d.kind === kind && (d.status === "draft" || d.status === "rejected"));
-  return mine ? { ...defaultFields(kind, c, me), ...mine.fields } : defaultFields(kind, c, me);
+  const fields = mine
+    ? { ...defaultFields(kind, c, me), ...mine.fields }
+    : defaultFields(kind, c, me);
+  if (kind === "nte" && mine && !("specificFacts" in mine.fields))
+    fields["specificFacts"] = mine.fields["allegations"] ?? "";
+  return fields;
 }
 
 /**
@@ -76,13 +81,13 @@ export function DocumentEditor({
   const me = session!.user;
   const signatureImage = session!.signature;
   const coc = useHear(["coc"], (api) => api.getCodeOfConduct(), kind === "nod");
-  const initial = useMemo(
-    () =>
-      initialFields
-        ? { ...startingFields(c, kind, me), ...initialFields }
-        : startingFields(c, kind, me),
-    [c, kind, me, initialFields],
-  );
+  const initial = useMemo(() => {
+    if (!initialFields) return startingFields(c, kind, me);
+    const fields = { ...startingFields(c, kind, me), ...initialFields };
+    if (kind === "nte" && !("specificFacts" in initialFields))
+      fields["specificFacts"] = initialFields["allegations"] ?? "";
+    return fields;
+  }, [c, kind, me, initialFields]);
   const [fields, setFields] = useState<Record<string, string>>(initial);
   // What was last saved, to tell whether closing would lose changes.
   const [baseline, setBaseline] = useState(() => JSON.stringify(initial));
@@ -352,19 +357,19 @@ export function DocumentEditor({
         </div>
       </DialogContent>
       <AlertDialog open={askClose} onOpenChange={setAskClose}>
-        <AlertDialogContent className="app-ui max-w-md rounded-2xl">
-          <AlertDialogHeader className="text-left">
+        <AlertDialogContent className="app-ui max-w-md overflow-x-hidden rounded-2xl">
+          <AlertDialogHeader className="min-w-0 text-left">
             <AlertDialogTitle className="text-base">Close without saving?</AlertDialogTitle>
             <AlertDialogDescription>
               You have changes to this {isExplanation ? "explanation" : label} that are not saved
               yet.
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter className="gap-2 sm:gap-0">
-            <AlertDialogCancel className="rounded-xl">Keep editing</AlertDialogCancel>
+          <AlertDialogFooter className="flex-col-reverse gap-2 sm:flex-col sm:gap-2 sm:space-x-0">
+            <AlertDialogCancel className="mt-0 w-full rounded-xl">Keep editing</AlertDialogCancel>
             <Button
               variant="secondary"
-              className="rounded-xl text-destructive hover:text-destructive"
+              className="w-full rounded-xl text-destructive hover:text-destructive"
               onClick={() => {
                 setAskClose(false);
                 onOpenChange(false);
@@ -373,7 +378,7 @@ export function DocumentEditor({
               Discard changes
             </Button>
             <AlertDialogAction
-              className="rounded-xl"
+              className="w-full rounded-xl"
               onClick={async () => {
                 if (await save(false)) onOpenChange(false);
               }}

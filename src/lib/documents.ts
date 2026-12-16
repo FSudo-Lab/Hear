@@ -218,6 +218,7 @@ export const DOC_FIELDS: Record<DocKind, FieldDef[]> = {
     { key: "subject", label: "Subject" },
     { key: "timeOfIncident", label: "Time of incident" },
     { key: "allegations", label: "Allegations", multiline: true },
+    { key: "specificFacts", label: "Specific facts and details", multiline: true },
     {
       key: "policy",
       label: "Policy concerned",
@@ -282,6 +283,7 @@ export function defaultFields(
       subject: `Notice to Explain: ${c.category.toLowerCase()} (${c.subcategory.toLowerCase()})`,
       timeOfIncident: "",
       allegations: "",
+      specificFacts: "",
       policy,
       supportingEvidence: "",
       instructions: `You are given ${numberWord(NTE_DEADLINE_DAYS)} (${NTE_DEADLINE_DAYS}) calendar days from receipt of this notice to submit a written explanation. Include any relevant information or documents you want considered. If you need clarification or additional time, contact HR before the deadline. No decision has been made; if you do not respond within the deadline, the matter may be decided based on the available information.`,
