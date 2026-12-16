@@ -168,7 +168,7 @@ describe("Supabase backend (H-019)", () => {
         password: "longenough",
         acceptTerms: true,
       }),
-    ).rejects.toThrow(/confirmation link to leo@acme.test/);
+    ).rejects.toThrow(/confirmation link to leo@acme.test.*Spam or Junk/);
   });
 
   it("does not reveal whether an email has an account when sending a reset", async () => {
