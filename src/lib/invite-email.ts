@@ -75,8 +75,8 @@ function cleanReported(input: ReportedNoticeInput): ReportedNoticeInput {
 export const sendAccountInviteEmail = createServerFn({ method: "POST" })
   .validator((input: AccountInviteInput) => clean(input))
   .handler(async ({ data }) => {
-    const { sendAccountInvite } = await import("./brevo.server");
-    const origin = new URL(getRequestUrl()).origin;
+    const { emailOrigin, sendAccountInvite } = await import("./brevo.server");
+    const origin = emailOrigin(getRequestUrl());
     await sendAccountInvite({ ...data, origin });
     return { sent: true };
   });
@@ -85,8 +85,8 @@ export const sendAccountInviteEmail = createServerFn({ method: "POST" })
 export const sendCaseInviteEmail = createServerFn({ method: "POST" })
   .validator((input: CaseInviteInput) => cleanCase(input))
   .handler(async ({ data }) => {
-    const { sendCaseInvite } = await import("./brevo.server");
-    const origin = new URL(getRequestUrl()).origin;
+    const { emailOrigin, sendCaseInvite } = await import("./brevo.server");
+    const origin = emailOrigin(getRequestUrl());
     await sendCaseInvite({ ...data, origin });
     return { sent: true };
   });
@@ -95,8 +95,8 @@ export const sendCaseInviteEmail = createServerFn({ method: "POST" })
 export const sendReportedNoticeEmail = createServerFn({ method: "POST" })
   .validator((input: ReportedNoticeInput) => cleanReported(input))
   .handler(async ({ data }) => {
-    const { sendReportedNotice } = await import("./brevo.server");
-    const origin = new URL(getRequestUrl()).origin;
+    const { emailOrigin, sendReportedNotice } = await import("./brevo.server");
+    const origin = emailOrigin(getRequestUrl());
     await sendReportedNotice({ ...data, origin });
     return { sent: true };
   });

@@ -31,6 +31,11 @@ export function isSupabaseConfigured() {
   return !demoBackendRequested() && !!supabaseUrl() && !!supabaseKey();
 }
 
+/** True when the app runs on the team's shared project, the one behind the live site. */
+export function usesSharedProject() {
+  return !demoBackendRequested() && supabaseUrl() === SHARED_SUPABASE_URL;
+}
+
 /**
  * A reset link signs the person in wherever it lands. If Supabase sends it to the Site URL
  * instead of /reset-password (address not in its Redirect URLs), open the reset form anyway,

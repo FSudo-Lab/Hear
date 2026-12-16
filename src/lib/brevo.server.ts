@@ -1,5 +1,8 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { hearEmailHtml } from "./email-layout";
+import { usesSharedProject } from "./supabase/client";
+import { SHARED_APP_URL } from "./supabase/project";
 import { CASE_INVITE_ROLE_LABEL, ROLE_LABEL, type CaseInviteRole, type Role } from "./types";
 
 export interface BrevoConfig {
@@ -62,12 +65,10 @@ export function brevoConfig(): BrevoConfig {
   };
 }
 
-const escapeHtml = (value: string) =>
-  value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
+/** Where email links point: the live site, or this server when it runs on separate data. */
+export function emailOrigin(requestUrl: string | URL, shared = usesSharedProject()) {
+  return shared ? SHARED_APP_URL : new URL(requestUrl).origin;
+}
 
 export function accountInviteMessage(input: AccountInviteMail) {
   const role = ROLE_LABEL[input.role];
@@ -77,9 +78,16 @@ export function accountInviteMessage(input: AccountInviteMail) {
 Email: ${input.to}
 Temporary password: ${input.temporaryPassword}
 Sign in at ${link} and choose a new password.`;
-  const html = `<p>${escapeHtml(input.invitedBy)} created your Hear account as <strong>${escapeHtml(role)}</strong>.</p>
-<p>Email: ${escapeHtml(input.to)}<br>Temporary password: <strong>${escapeHtml(input.temporaryPassword)}</strong></p>
-<p><a href="${escapeHtml(link)}">Sign in</a> and choose a new password. This password works once, until you replace it.</p>`;
+  const html = hearEmailHtml({
+    title: "Welcome to Hear",
+    intro: `${input.invitedBy} created your Hear account as ${role}.`,
+    details: [
+      { label: "Email", value: input.to },
+      { label: "Temporary password", value: input.temporaryPassword },
+    ],
+    paragraphs: ["Sign in and choose a new password. This one works only until you replace it."],
+    button: { label: "Sign in to Hear", href: link },
+  });
   return { subject, html, text, link };
 }
 
@@ -108,12 +116,21 @@ Hear will ask you to join this case as ${role}. This email does not describe the
 If you sign in with a different Hear account, Hear will tell you that you don't have access to this case. Sign out and use ${input.to} instead.
 
 Please don't forward this email. Open the invitation here: ${link}`;
-  const html = `<p>${escapeHtml(input.name)}, ${escapeHtml(input.invitedBy)} invited you to take part in a workplace case in Hear.</p>
-<p>Case code: <strong>${escapeHtml(input.code)}</strong><br>Your role: <strong>${escapeHtml(role)}</strong></p>
-<p>Hear will ask you to join this case as ${escapeHtml(role)}. This email does not describe the report, and it does not mean a decision has been made. Sign in with <strong>${escapeHtml(input.to)}</strong>, the email address this invitation was sent to. After you sign in, you will see the invitation and can join the case.</p>
-<p>If you sign in with a different Hear account, Hear will tell you that you don't have access to this case. Sign out and use ${escapeHtml(input.to)} instead.</p>
-<p>Please don't forward this email.</p>
-<p><a href="${escapeHtml(link)}">View case</a></p>`;
+  const html = hearEmailHtml({
+    title: "You're invited to a case",
+    intro: `${input.name}, ${input.invitedBy} invited you to take part in a workplace case in Hear.`,
+    details: [
+      { label: "Case code", value: input.code },
+      { label: "Your role", value: role },
+      { label: "Sign in with", value: input.to },
+    ],
+    paragraphs: [
+      `Hear will ask you to join this case as ${role}. This email does not describe the report, and it does not mean a decision has been made.`,
+      "After you sign in, you will see the invitation and can join the case.",
+    ],
+    button: { label: "View case", href: link },
+    note: `If you sign in with a different Hear account, Hear will tell you that you don't have access to this case. Sign out and use ${input.to} instead. Please don't forward this email.`,
+  });
   return { subject, html, text, link };
 }
 
@@ -134,11 +151,17 @@ Case code: ${input.code}
 This email is only a notice. It does not mean a decision has been made, and it does not describe what was reported. HR will review the report. If they need your account of what happened, they will send you a Notice to Explain in Hear. You do not need to reply to this email.
 
 Please wait for HR before discussing this with other employees. The case will appear in your Hear account after a Notice to Explain is issued. Sign in at ${link}.`;
-  const html = `<p>${escapeHtml(input.name)}, you have been named in a workplace report filed through Hear.</p>
-<p>Case code: <strong>${escapeHtml(input.code)}</strong></p>
-<p>This email is only a notice. It does not mean a decision has been made, and it does not describe what was reported. HR will review the report. If they need your account of what happened, they will send you a Notice to Explain in Hear. You do not need to reply to this email.</p>
-<p>Please wait for HR before discussing this with other employees. The case will appear in your Hear account after a Notice to Explain is issued.</p>
-<p><a href="${escapeHtml(link)}">Sign in to Hear</a></p>`;
+  const html = hearEmailHtml({
+    title: "You have been named in a report",
+    intro: `${input.name}, you have been named in a workplace report filed through Hear.`,
+    details: [{ label: "Case code", value: input.code }],
+    paragraphs: [
+      "This email is only a notice. It does not mean a decision has been made, and it does not describe what was reported.",
+      "HR will review the report. If they need your account of what happened, they will send you a Notice to Explain in Hear. The case will appear in your Hear account after that.",
+    ],
+    button: { label: "Sign in to Hear", href: link },
+    note: "Please wait for HR before discussing this with other employees. You do not need to reply to this email.",
+  });
   return { subject, html, text, link };
 }
 
