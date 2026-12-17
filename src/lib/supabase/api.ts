@@ -53,6 +53,7 @@ import type {
   Invitation,
   LogEntry,
   NotificationPrefs,
+  ReportLayout,
   PersonRef,
   Profile,
   ReferenceData,
@@ -98,6 +99,8 @@ interface ProfileRow {
   active: boolean;
   created_at: string;
   notification_prefs: NotificationPrefs;
+  /** H-027. Missing until the migration has run. */
+  report_layout?: ReportLayout;
   terms_accepted_version: number | null;
   terms_accepted_at: string | null;
   /** H-016: set on accounts created with a temporary password until the person picks their own. */
@@ -145,6 +148,7 @@ export const toProfile = (p: ProfileRow, hasSignature: boolean): Profile => ({
   hasSignature,
   mustChangePassword: !!p.must_change_password,
   notificationPrefs: p.notification_prefs,
+  reportLayout: p.report_layout ?? "onepage",
   termsAcceptance:
     p.terms_accepted_version != null && p.terms_accepted_at
       ? { version: p.terms_accepted_version, acceptedAt: p.terms_accepted_at }
@@ -482,6 +486,7 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
         const cur = await profileRow(id);
         row["notification_prefs"] = { ...cur?.notification_prefs, ...patch.notificationPrefs };
       }
+      if (patch.reportLayout) row["report_layout"] = patch.reportLayout;
       const { data, error } = await sb
         .from("profiles")
         .update(row)
@@ -490,7 +495,10 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
         .single();
       if (error) friendly(error, "Your profile could not be saved. Try again.");
       const prefsOnly = !!patch.notificationPrefs && Object.keys(row).length === 1;
-      await activity(prefsOnly ? "Updated notification preferences" : "Updated profile details");
+      // Switching the report form layout is a view choice, not activity worth listing (H-027).
+      const layoutOnly = !!patch.reportLayout && Object.keys(row).length === 1;
+      if (!layoutOnly)
+        await activity(prefsOnly ? "Updated notification preferences" : "Updated profile details");
       return toProfile(data as ProfileRow, !!(await signatureOf(id)));
     },
 
