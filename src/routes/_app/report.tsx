@@ -376,17 +376,19 @@ function ReportPage() {
           role: "" as const,
           roleOther: "",
         }));
-      // Require a fresh category choice instead of preselecting it from a saved draft.
+      // Require a fresh category choice instead of preselecting it from a saved draft, except
+      // "Other": its description was typed by hand and would be hidden until it is chosen again.
+      const keepOther = v.categoryId === "other";
       setF({
         ...EMPTY,
         ...v,
         people: restoredPeople,
-        categoryId: "",
+        categoryId: keepOther ? "other" : "",
         subcategory: "",
         subcategoryOther: "",
         termsAck: false,
       });
-      toast("Your draft was restored. Choose a category to continue.", {
+      toast(`Your draft was restored.${keepOther ? "" : " Choose a category to continue."}`, {
         action: { label: "Start over", onClick: () => setF(EMPTY) },
       });
     },
