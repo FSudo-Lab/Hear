@@ -687,3 +687,29 @@ describe("Supabase backend (H-027 report form layout)", () => {
     expect(rpcs).toEqual([]);
   });
 });
+
+describe("Supabase backend (H-028.2 file folders)", () => {
+  it("stores evidence under the signed-in person's company and case", async () => {
+    const { sb, calls } = fakeSupabase({ profiles: { u1: profile() } });
+    const stored: string[] = [];
+    Object.assign(sb, {
+      storage: {
+        from: (bucket: string) => ({
+          upload: async (path: string) => {
+            stored.push(`${bucket}/${path}`);
+            return { error: null };
+          },
+        }),
+      },
+    });
+    const api = createSupabaseApi(sb);
+    await api.signIn("mia@acme.test", "longpassword");
+    await api.uploadEvidence("case1", [new File(["x"], "photo.png", { type: "image/png" })]);
+    expect(stored).toEqual([expect.stringMatching(/^evidence\/co1\/case1\/[\w-]+-photo\.png$/)]);
+    const call = calls.rpc.find(([fn]) => fn === "add_evidence_files")!;
+    expect(call[1]).toMatchObject({
+      p_case: "case1",
+      p_files: [{ path: stored[0]!.replace("evidence/", "") }],
+    });
+  });
+});

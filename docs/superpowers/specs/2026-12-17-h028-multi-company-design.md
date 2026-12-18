@@ -140,6 +140,20 @@ not be merged until every H-028.2 test passes.
 - **H-033.2 (backup and restore)** must be per company once this lands.
 - **H-027** (PR #47) changes some of the same files and should merge before H-028.1.
 
+## Notes from building H-028.2
+
+- The per-company keys for settings, Code of Conduct, Terms, option names, user codes and approver
+  numbers moved from H-028.3 into H-028.2. With shared keys, one company saving its draft or settings
+  would overwrite the other's.
+- `company_id` still falls back to the only company for rows written in the SQL Editor (no signed-in
+  user), so the first-administrator steps and seeds keep working. With two companies it must be given.
+- Location and department names are unique per company through `save_ref_item()`, not an index: older
+  databases may hold duplicates that an index would refuse.
+- **For H-028.3:** someone not signed in sees no Terms once there are two companies. The sign-up page
+  must show the Terms of the company in the invitation.
+- **For H-028.4:** `set_site_maintenance()` covers the whole site, but any company's System Admin can
+  call it. It must move to Super Admins before a second company exists.
+
 ## To confirm with the client
 
 None of these block H-028.1.

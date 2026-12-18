@@ -350,6 +350,12 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
     return p?.name ?? "—";
   }
 
+  /** Stored files live under the company's own folder (H-028.2). */
+  async function companyFolder(): Promise<string> {
+    const p = await profileRow(await userId());
+    return p?.company_id ?? fail("Your session ended. Sign in again to continue.");
+  }
+
   /** Uploads one file to a private bucket and returns its object name. */
   async function upload(bucket: string, folder: string, file: File): Promise<string> {
     const path = objectName(folder, file);
@@ -373,8 +379,9 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
   /** Puts files in the case's evidence folder, then lists them on the case. */
   async function attachEvidence(caseId: string, files: File[], withReport: boolean) {
     const meta = [];
+    const folder = files.length ? `${await companyFolder()}/${caseId}` : caseId;
     for (const f of files) {
-      const path = await upload("evidence", caseId, f);
+      const path = await upload("evidence", folder, f);
       meta.push({ path, name: f.name, mime: f.type, size: f.size });
     }
     const { error } = await sb.rpc("add_evidence_files", {
@@ -1167,7 +1174,7 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
         if (e instanceof CocReadError) fail(e.message);
         fail(`"${file.name}" could not be read. Try another copy of the file.`);
       }
-      const path = await upload("coc-sources", "drafts", file);
+      const path = await upload("coc-sources", await companyFolder(), file);
       const { data, error } = await sb.rpc("save_coc_import", {
         p_sections: cleanCocSections(read!.sections.map((s) => ({ ...s, id: "" }))),
         p_source: {

@@ -30,15 +30,34 @@ export const Route = createFileRoute("/signin")({
   component: SignIn,
 });
 
-const DEMO_ACCOUNTS = [
-  { email: "admin@demo.com", name: "Alex Admin", role: "System Admin" },
-  { email: "hr@demo.com", name: "Hannah Reyes", role: "HR" },
-  { email: "hr2@demo.com", name: "Ramon Dela Cruz", role: "HR" },
-  { email: "ethan@demo.com", name: "Ethan Cruz", role: "Employee" },
-  { email: "mia@demo.com", name: "Mia Santos", role: "Employee" },
-  { email: "leo@demo.com", name: "Leo Garcia", role: "Employee" },
-  { email: "approver@demo.com", name: "Paula Lim", role: "Employee · Approver 1" },
-  { email: "approver2@demo.com", name: "Dante Villanueva", role: "Employee · Approver 2" },
+/** Demo mode has two companies, so their separation can be tried out (H-028.2). */
+const DEMO_COMPANIES = [
+  {
+    name: "Demo Corp",
+    accounts: [
+      { email: "admin@demo.com", name: "Alex Admin", role: "System Admin" },
+      { email: "hr@demo.com", name: "Hannah Reyes", role: "HR" },
+      { email: "hr2@demo.com", name: "Ramon Dela Cruz", role: "HR" },
+      { email: "ethan@demo.com", name: "Ethan Cruz", role: "Employee" },
+      { email: "mia@demo.com", name: "Mia Santos", role: "Employee" },
+      { email: "leo@demo.com", name: "Leo Garcia", role: "Employee" },
+      { email: "approver@demo.com", name: "Paula Lim", role: "Employee · Approver 1" },
+      { email: "approver2@demo.com", name: "Dante Villanueva", role: "Employee · Approver 2" },
+    ],
+  },
+  {
+    name: "Sample Inc",
+    accounts: [
+      { email: "admin@sample.com", name: "Sam Admin", role: "System Admin" },
+      { email: "hr@sample.com", name: "Grace Tan", role: "HR" },
+      { email: "hr2@sample.com", name: "Noel Bautista", role: "HR" },
+      { email: "ethan@sample.com", name: "Carlo Mendoza", role: "Employee" },
+      { email: "mia@sample.com", name: "Bea Aquino", role: "Employee" },
+      { email: "leo@sample.com", name: "Jun Ramos", role: "Employee" },
+      { email: "approver@sample.com", name: "Tess Navarro", role: "Employee · Approver 1" },
+      { email: "approver2@sample.com", name: "Victor Salazar", role: "Employee · Approver 2" },
+    ],
+  },
 ];
 
 function SignIn() {
@@ -150,29 +169,36 @@ function SignIn() {
             />
           </button>
           {demoOpen && (
-            <ul className="grid gap-1.5 px-3 pb-3 sm:grid-cols-2">
-              {DEMO_ACCOUNTS.map((a) => (
-                <li key={a.email}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEmail(a.email);
-                      setPassword(DEMO_PASSWORD);
-                      setError(null);
-                    }}
-                    className={`flex w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors hover:border-brand hover:bg-card ${email === a.email ? "border-brand bg-card" : "border-transparent bg-card/60"}`}
-                  >
-                    <UserRound className="size-4 shrink-0 text-primary" />
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-semibold">{a.name}</span>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {a.role} · {a.email}
-                      </span>
-                    </span>
-                  </button>
-                </li>
+            <div className="space-y-4 px-3 pb-3">
+              {DEMO_COMPANIES.map((company) => (
+                <div key={company.name}>
+                  <h2 className="px-2 pb-1.5 text-xs font-bold text-foreground">{company.name}</h2>
+                  <ul className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                    {company.accounts.map((a) => (
+                      <li key={a.email}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEmail(a.email);
+                            setPassword(DEMO_PASSWORD);
+                            setError(null);
+                          }}
+                          className={`flex w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors hover:border-brand hover:bg-card ${email === a.email ? "border-brand bg-card" : "border-transparent bg-card/60"}`}
+                        >
+                          <UserRound className="size-4 shrink-0 text-primary" />
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-semibold">{a.name}</span>
+                            <span className="block truncate text-xs text-muted-foreground">
+                              {a.role} · {a.email}
+                            </span>
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               ))}
-            </ul>
+            </div>
           )}
         </section>
       )}

@@ -19,6 +19,8 @@ export interface TestDb {
   sql<T = Record<string, unknown>>(query: string, params?: unknown[]): Promise<T[]>;
   /** Runs as a signed-in user (role `authenticated`, `auth.uid()` = userId), so row-level security applies. */
   as<T = Record<string, unknown>>(userId: string, query: string, params?: unknown[]): Promise<T[]>;
+  /** Runs as someone who is not signed in (role `anon`). */
+  anon<T = Record<string, unknown>>(query: string, params?: unknown[]): Promise<T[]>;
   /** Runs the migrations from the file whose name starts with `fromName` onwards. */
   migrate(fromName: string): Promise<void>;
   /** Runs supabase/seed/demo_accounts.sql. */
@@ -61,6 +63,12 @@ export async function openDb(opts: { until?: string } = {}): Promise<TestDb> {
           ? (await tx.query(query, params)).rows
           : ((await tx.exec(query)).at(-1)?.rows ?? []);
         return rows as never;
+      });
+    },
+    async anon(query, params) {
+      return db.transaction(async (tx) => {
+        await tx.exec("set local role anon");
+        return (await tx.query(query, params ?? [])).rows as never;
       });
     },
     async migrate(fromName) {
