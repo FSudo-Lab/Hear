@@ -18,6 +18,7 @@ import type {
   CocSection,
   PolicyRef,
   TermsSection,
+  MaintenanceStatus,
 } from "../types";
 import { CODE_OF_CONDUCT } from "../documents";
 import { SUGGESTED_TERMS } from "../terms";
@@ -243,6 +244,7 @@ export interface DB {
   settings?: CompanySettings;
   terms?: TermsStore;
   coc?: CocStore;
+  maintenance?: MaintenanceStatus;
   ref: {
     categories: Category[];
     departments: Department[];
@@ -577,6 +579,13 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
   return {
     schema: 1,
     rev: 1,
+    maintenance: {
+      enabled: false,
+      message: null,
+      expectedEndAt: null,
+      changedAt: null,
+      changedByLabel: null,
+    },
     users,
     cases: [c1, c2],
     docs: [

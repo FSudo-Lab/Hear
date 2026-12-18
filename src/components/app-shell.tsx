@@ -14,6 +14,7 @@ import {
   ScrollText,
   Settings,
   Users,
+  Wrench,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -26,6 +27,7 @@ import { ThemeToggle, useTheme } from "@/components/theme";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { useHear, useSession } from "@/lib/hear";
+import { useMaintenanceStatus } from "@/lib/maintenance";
 import { ROLE_LABEL, type Profile, type Role } from "@/lib/types";
 
 /**
@@ -72,6 +74,7 @@ const NAV: Record<Role, NavItem[]> = {
     { to: "/audit", label: "Audit log", icon: ScrollText, short: "Audit" },
     { to: "/stats", label: "Statistics", icon: BarChart3 },
     { to: "/activity", label: "Recent activity", icon: History },
+    { to: "/system", label: "System", icon: Wrench },
     { to: "/policies", label: "Code of Conduct", icon: BookOpen },
     { to: "/settings", label: "Settings", icon: Settings },
   ],
@@ -377,6 +380,7 @@ function AppFrame({ children, signOut }: { children: ReactNode; signOut: () => P
   const path = useRouterState({ select: (s) => s.location.pathname });
   const { theme, toggle } = useTheme();
   const { cardView } = useCardView();
+  const maintenance = useMaintenanceStatus();
   const [menuOpen, setMenuOpen] = useState(false);
   if (!session) return null;
   const me = session.user;
@@ -424,6 +428,18 @@ function AppFrame({ children, signOut }: { children: ReactNode; signOut: () => P
           </div>
         </div>
       </header>
+
+      {me.role === "admin" && maintenance.data?.enabled && (
+        <div
+          role="status"
+          className="shrink-0 border-b border-brand/30 bg-brand/10 px-4 py-2 text-center text-sm text-foreground sm:px-6 lg:px-8"
+        >
+          <span className="font-semibold">Maintenance mode is on.</span>
+          {maintenance.data.message && ` ${maintenance.data.message}`}
+          {maintenance.data.expectedEndAt &&
+            ` Expected end: ${new Date(maintenance.data.expectedEndAt).toLocaleString()}.`}
+        </div>
+      )}
 
       {/* Nav on the left, content filling the rest, lined up with the header's logo and controls. */}
       <div

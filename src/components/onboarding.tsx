@@ -15,6 +15,7 @@ const descriptions = {
   "/accounts": "Use Invite to send an invitation to an employee or approver.",
   "/options": "Choose a tab to manage the categories and other options people see on report forms.",
   "/audit": "Enter an action or a person's name here to find matching changes in the audit log.",
+  "/system": "Check maintenance mode and set an optional message and expected end time.",
   "/stats": "Choose a date range here to update the case counts and charts below.",
   "/activity-log":
     "Filter by actor, search, or pick a date range, then open any entry to inspect its details.",
@@ -131,7 +132,10 @@ export function Onboarding({
   const storageKey = `hear:tour:${user.id}`;
   const firstPage = pages[0]!.to;
   const start = useCallback(() => {
-    if (typeof window !== "undefined" && tourShouldWait(window.location.pathname + window.location.search)) {
+    if (
+      typeof window !== "undefined" &&
+      tourShouldWait(window.location.pathname + window.location.search)
+    ) {
       return;
     }
     setOpen(true);
