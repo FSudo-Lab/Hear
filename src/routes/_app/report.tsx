@@ -36,7 +36,6 @@ import { PrivacyNote } from "@/components/privacy-note";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { errorText, getApi, useHear, useSession } from "@/lib/hear";
-import { sendReportedNoticeEmail } from "@/lib/invite-email";
 import { normalizeEvidenceUrl } from "@/lib/evidence";
 import {
   DESCRIPTION_MAX,
@@ -480,9 +479,7 @@ function ReportPage() {
       const r = await getApi().submitReport(input, files);
       let noticeError: string | null = null;
       try {
-        await sendReportedNoticeEmail({
-          data: { to: r.reported.email, name: r.reported.name, code: r.code },
-        });
+        await getApi().sendEmail({ kind: "reported", code: r.code });
       } catch (err) {
         noticeError = errorText(err);
       }

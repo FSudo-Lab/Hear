@@ -89,6 +89,7 @@ export function isValidSignatureDataUrl(dataUrl: string) {
 
 interface ProfileRow {
   id: string;
+  company_id: string;
   user_code: string;
   name: string;
   email: string;
@@ -151,6 +152,7 @@ interface InvitationRow {
 
 export const toProfile = (p: ProfileRow, hasSignature: boolean): Profile => ({
   id: p.id,
+  companyId: p.company_id,
   userCode: p.user_code,
   name: p.name,
   email: p.email,
@@ -437,11 +439,10 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
       need(name.trim().length >= 2, "Enter your full name.");
       need(EMAIL.test(em), "Enter a valid work email.");
       need(password.length >= 8, "Use at least 8 characters for your password.");
-      if (inviteToken) {
-        const inv = await api.getInvitation(inviteToken);
-        need(inv, "This invitation link is invalid or was already used.");
-        need(inv!.email === em, "Use the email address the invitation was sent to.");
-      }
+      need(inviteToken, "Ask your HR team for an invitation."); // invite-only (H-028.1)
+      const inv = await api.getInvitation(inviteToken!);
+      need(inv, "This invitation link is invalid or was already used.");
+      need(inv!.email === em, "Use the email address the invitation was sent to.");
       const { data, error } = await sb.auth.signUp({
         email: em,
         password,
@@ -449,15 +450,26 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
           data: {
             name: name.trim(),
             accept_terms: true,
-            ...(inviteToken ? { invite_token: inviteToken } : {}),
+            invite_token: inviteToken,
           },
           emailRedirectTo: `${origin}/signin`,
         },
       });
       if (error) {
-        if (/database error/i.test(error.message) && inviteToken)
-          fail("This invitation link is invalid or was already used.");
-        friendly(error, "Your account could not be created. Try again.");
+        if (/database error/i.test(error.message)) {
+          // A concurrent signup can consume the invitation after the first check.
+          if (!(await api.getInvitation(inviteToken!)))
+            fail("This invitation link is invalid or was already used.");
+          fail("Hear could not save your account. Contact your System Admin for help.");
+        }
+        if (/error sending confirmation email/i.test(error.message))
+          fail("Hear could not send the confirmation email. Contact your System Admin for help.");
+        if (error.code === "signup_disabled" || error.code === "email_provider_disabled")
+          fail("Email sign-up is disabled. Contact your System Admin for help.");
+        friendly(
+          error,
+          "Reopen your HR invitation and try again. If this continues, contact your System Admin.",
+        );
       }
       // With email confirmation on, Supabase hides existing emails behind a user with no identities.
       if (data.user && data.user.identities?.length === 0)
@@ -579,6 +591,20 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
       if (error) friendly(error, "The account could not be created. Try again.");
       const made = data as { profile: ProfileRow; tempPassword: string };
       return { profile: toProfile(made.profile, false), tempPassword: made.tempPassword };
+    },
+
+    async sendEmail(input) {
+      // The send-email Edge Function holds the mail settings, so no clone needs them (H-028.1).
+      const { error } = await sb.functions.invoke("send-email", { body: input });
+      if (!error) return;
+      let msg = "";
+      try {
+        const context = (error as { context?: Response }).context;
+        msg = ((await context?.json()) as { error?: string } | undefined)?.error ?? "";
+      } catch {
+        msg = "";
+      }
+      fail(msg || "The email could not be sent. Check your connection and try again.");
     },
 
     async listInvitations() {

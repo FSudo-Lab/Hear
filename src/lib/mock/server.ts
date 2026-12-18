@@ -82,6 +82,7 @@ import {
   seedCoc,
   seedTerms,
   migrateApproverRole,
+  migrateCompanies,
   migrateDepartments,
   openPendingReports,
   seedDb,
@@ -189,6 +190,7 @@ export function createLocalApi(
       const movedDepartments = migrateDepartments(db);
       const movedApprovers = migrateApproverRole(db);
       const openedReports = openPendingReports(db);
+      const addedCompany = migrateCompanies(db);
       const addedMaintenance = !db.maintenance;
       db.maintenance ??= {
         enabled: false,
@@ -197,7 +199,7 @@ export function createLocalApi(
         changedAt: null,
         changedByLabel: null,
       };
-      if (movedDepartments || movedApprovers || openedReports || addedMaintenance)
+      if (movedDepartments || movedApprovers || openedReports || addedCompany || addedMaintenance)
         store.set(DB_KEY, JSON.stringify(db));
       if (!db.terms) {
         db.terms = seedTerms(new Date(now()).toISOString());
@@ -243,6 +245,7 @@ export function createLocalApi(
     db.ref.departments.find((d) => d.id === id)?.name ?? null;
   const toProfile = (u: UserRec): Profile => ({
     id: u.id,
+    companyId: u.companyId,
     userCode: u.userCode,
     name: u.name,
     email: u.email,
@@ -828,6 +831,7 @@ export function createLocalApi(
         acceptTerms === true,
         "Read and agree to the Terms and Conditions before creating an account.",
       );
+      need(inviteToken, "Ask your HR team for an invitation."); // invite-only (H-028.1)
       need(name.trim().length >= 2, "Enter your full name.");
       need(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em), "Enter a valid work email.");
       need(password.length >= 8, "Use at least 8 characters for your password.");
@@ -847,6 +851,7 @@ export function createLocalApi(
       const u = await newUser(
         db,
         {
+          companyId: inv!.companyId,
           name: name.trim(),
           email: em,
           role,
@@ -1075,6 +1080,7 @@ export function createLocalApi(
       const person = await newUser(
         db,
         {
+          companyId: u.companyId,
           name: name.trim(),
           email: em,
           role,
@@ -1093,6 +1099,7 @@ export function createLocalApi(
       } else {
         db.invitations.unshift({
           id: uid("inv"),
+          companyId: u.companyId,
           email: em,
           name: person.name,
           role,
@@ -1111,6 +1118,32 @@ export function createLocalApi(
       );
       commit(db);
       return { profile: toProfile(person), tempPassword };
+    },
+
+    async sendEmail(input) {
+      // Same checks as email_to_send() on Supabase. The demo has no mail server, so nothing
+      // leaves the browser.
+      const db = await load();
+      const u = me(db);
+      if (input.kind === "account") {
+        need(u.role === "admin" || u.role === "hr", "You cannot send invitations.");
+        const em = input.email.trim().toLowerCase();
+        const t = db.users.find((x) => x.email.toLowerCase() === em && x.companyId === u.companyId);
+        need(t?.mustChangePassword, "This account no longer has a temporary password to send.");
+      } else if (input.kind === "case") {
+        const inv = db.caseInvites?.find(
+          (x) => x.token === input.token && !x.acceptedAt && !x.removedAt,
+        );
+        need(inv, "This invitation was accepted or removed.");
+        const { c, rel } = getCaseFor(db, inv!.caseId, u);
+        need(permsFor(db, c, u, rel).manageParticipants, "Only HR can invite people to a case.");
+      } else {
+        const code = input.code.trim().toUpperCase();
+        need(
+          db.cases.some((x) => x.code === code && x.reporterId === u.id),
+          "Only the person who filed this report can send this notice.",
+        );
+      }
     },
 
     async listInvitations() {
@@ -2712,7 +2745,14 @@ export function createLocalApi(
 
   async function newUser(
     db: DB,
-    p: { name: string; email: string; role: Role; departmentId: string | null; position: string },
+    p: {
+      companyId: string;
+      name: string;
+      email: string;
+      role: Role;
+      departmentId: string | null;
+      position: string;
+    },
     password: string,
     approver = false,
   ) {

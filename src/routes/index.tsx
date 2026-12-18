@@ -79,14 +79,6 @@ function Landing() {
                     <ArrowRight />
                   </Link>
                 </Button>
-                <Button
-                  asChild
-                  size="lg"
-                  variant="outline"
-                  className="h-12 bg-card/90 px-6 text-base sm:hidden"
-                >
-                  <Link to="/signup">Create account</Link>
-                </Button>
               </div>
             </div>
           </div>

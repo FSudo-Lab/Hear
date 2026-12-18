@@ -21,6 +21,26 @@ const as = async (email: string) => {
   return api;
 };
 const anon = () => createLocalApi({ store, sessionStore: kv(), now: () => clock });
+/** A pending invitation link, written into the stored demo data. Returns its token. */
+const pendingInvite = async (email: string, role: "hr" | "employee" = "employee") => {
+  await (await as("hr@demo.com")).getSession(); // make sure the demo data is stored
+  const db = JSON.parse(store.get("hear.db.v1")!);
+  const token = `tok_${email}`;
+  db.invitations.unshift({
+    id: `inv_${email}`,
+    email,
+    name: "Invited Person",
+    role,
+    departmentId: null,
+    token,
+    invitedById: "u_hr",
+    createdAt: new Date(clock).toISOString(),
+    acceptedAt: null,
+    companyId: "co_demo",
+  });
+  store.set("hear.db.v1", JSON.stringify(db));
+  return token;
+};
 
 const report = (over: Partial<ReportInput> = {}): ReportInput => ({
   accusedId: "u_leo",
@@ -48,16 +68,26 @@ describe("auth", () => {
     await expect(api.signIn("hr@demo.com", "nope")).rejects.toThrow(/do not match/);
     expect((await api.signIn("hr@demo.com", "hear1234")).user.role).toBe("hr");
   });
-  it("sign-up without invitation always creates an employee; an invitation creates the account", async () => {
-    const api = anon();
-    const s = await api.signUp({
+  it("refuses sign-up without an invitation; an invitation creates the account (H-028.1)", async () => {
+    await expect(
+      anon().signUp({
+        name: "New Person",
+        email: "new@demo.com",
+        password: "longpassword",
+        acceptTerms: true,
+      }),
+    ).rejects.toThrow("Ask your HR team for an invitation.");
+    const token = await pendingInvite("new@demo.com");
+    const s = await anon().signUp({
       name: "New Person",
       email: "new@demo.com",
       password: "longpassword",
       acceptTerms: true,
+      inviteToken: token,
     });
     expect(s.user.role).toBe("employee");
     expect(s.user.userCode).toMatch(/^EMP-\d{4}$/);
+    expect(s.user.companyId).toBe("co_demo");
     const admin = await as("admin@demo.com");
     const created = await admin.inviteUser({
       name: "Nina HR",
@@ -975,9 +1005,45 @@ describe("Independent locations and departments", () => {
   });
 });
 
+describe("companies (H-028.1)", () => {
+  it("puts every demo account and new invitation in the demo company", async () => {
+    const hr = await as("hr@demo.com");
+    expect((await hr.getSession())!.user.companyId).toBe("co_demo");
+    const made = await hr.inviteUser({
+      name: "Nia Ramos",
+      email: "nia@demo.com",
+      role: "employee",
+      departmentId: null,
+    });
+    if (!("profile" in made)) throw new Error("expected an account");
+    expect(made.profile.companyId).toBe("co_demo");
+    const inv = (await hr.listInvitations()).find((i) => i.email === "nia@demo.com");
+    expect(inv).toBeTruthy();
+    const db = JSON.parse(store.get("hear.db.v1")!);
+    expect(
+      db.invitations.find((i: { email: string }) => i.email === "nia@demo.com").companyId,
+    ).toBe("co_demo");
+  });
+
+  it("upgrades demo data saved before companies existed", async () => {
+    await (await as("hr@demo.com")).getSession();
+    const db = JSON.parse(store.get("hear.db.v1")!);
+    delete db.companies;
+    for (const u of db.users) delete u.companyId;
+    for (const i of db.invitations) delete i.companyId;
+    store.set("hear.db.v1", JSON.stringify(db));
+    const api = await as("ethan@demo.com");
+    expect((await api.getSession())!.user.companyId).toBe("co_demo");
+    expect(JSON.parse(store.get("hear.db.v1")!).companies).toEqual([
+      expect.objectContaining({ id: "co_demo", name: "Demo Corp", code: "DEMO", status: "active" }),
+    ]);
+  });
+});
+
 describe("Terms and Conditions", () => {
   it("is public, required at sign-up, and recorded with the version", async () => {
     const anonApi = anon();
+    const inviteToken = await pendingInvite("withterms@demo.com");
     const terms = await anonApi.getTerms();
     expect(terms.version).toBe(1);
     expect(terms.sections.length).toBeGreaterThan(0);
@@ -987,6 +1053,7 @@ describe("Terms and Conditions", () => {
         email: "noterms@demo.com",
         password: "longpassword",
         acceptTerms: false,
+        inviteToken,
       }),
     ).rejects.toThrow(/Terms and Conditions/);
     const created = await anonApi.signUp({
@@ -994,6 +1061,7 @@ describe("Terms and Conditions", () => {
       email: "withterms@demo.com",
       password: "longpassword",
       acceptTerms: true,
+      inviteToken,
     });
     expect(created.user.termsAcceptance).toMatchObject({ version: 1 });
     expect(created.user.termsAcceptance?.acceptedAt).toBeTruthy();

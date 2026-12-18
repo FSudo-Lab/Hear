@@ -14,11 +14,23 @@ export const ROLE_LABEL: Record<Role, string> = {
   employee: "Employee",
 };
 
+/** A client company. Every account and record belongs to exactly one (H-028). */
+export interface Company {
+  id: string;
+  name: string;
+  /** Short code, 2 to 8 capital letters or digits, e.g. FSUDO. */
+  code: string;
+  logoUrl: string | null;
+  status: "active" | "suspended";
+  createdAt: string;
+}
 /** How "File a report" is laid out on wide screens (H-027). Narrow screens always stack. */
 export type ReportLayout = "scroll" | "onepage";
 
 export interface Profile {
   id: string;
+  /** The company this account belongs to; never changes (H-028). */
+  companyId: string;
   /** Human-readable unique ID, e.g. EMP-0004. Avoids confusion between people with the same name. */
   userCode: string;
   name: string;
@@ -537,6 +549,12 @@ export interface AssistReply {
   draft?: { kind: DocKind; fields: Record<string, string> };
 }
 
+/** An email Hear sends itself. The server looks up who it goes to. */
+export type EmailRequest =
+  | { kind: "account"; email: string; temporaryPassword: string }
+  | { kind: "case"; token: string }
+  | { kind: "reported"; code: string };
+
 /** The single API contract used by every screen. */
 export interface HearApi {
   // system
@@ -591,6 +609,12 @@ export interface HearApi {
     giveApprover?: boolean;
   }): Promise<{ profile: Profile; tempPassword: string } | Invitation>;
   listInvitations(): Promise<Invitation[]>;
+  /**
+   * Sends one of Hear's own emails. The server finds the recipient and checks that the
+   * signed-in person may send it: HR or the System Admin for a new account's temporary
+   * password, case managers for a case invitation, the reporter for the reported notice.
+   */
+  sendEmail(input: EmailRequest): Promise<void>;
   updateAccount(
     id: string,
     patch: Partial<Pick<Profile, "name" | "position" | "departmentId" | "active">>,

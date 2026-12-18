@@ -13,7 +13,6 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { getApi, errorText, useHear, useSession } from "@/lib/hear";
-import { sendAccountInviteEmail } from "@/lib/invite-email";
 import { fmtDate } from "@/lib/format";
 import { validateAccountSearch, type AccountSearch } from "@/lib/search";
 import {
@@ -605,14 +604,10 @@ function InviteDialog({
               const created = box.created;
               if (!ok || !created || !("tempPassword" in created)) return;
               try {
-                await sendAccountInviteEmail({
-                  data: {
-                    to: created.profile.email,
-                    name: created.profile.name,
-                    role: created.profile.role,
-                    invitedBy: me.name,
-                    temporaryPassword: created.tempPassword,
-                  },
+                await getApi().sendEmail({
+                  kind: "account",
+                  email: created.profile.email,
+                  temporaryPassword: created.tempPassword,
                 });
               } catch (err) {
                 setEmailError(errorText(err));
@@ -745,14 +740,10 @@ function ResendInvite({ invitation }: { invitation: Invitation }) {
         return;
       }
       created = result;
-      await sendAccountInviteEmail({
-        data: {
-          to: created.profile.email,
-          name: created.profile.name,
-          role: created.profile.role,
-          invitedBy: invitation.invitedByLabel,
-          temporaryPassword: created.tempPassword,
-        },
+      await getApi().sendEmail({
+        kind: "account",
+        email: created.profile.email,
+        temporaryPassword: created.tempPassword,
       });
       toast.success(`Temporary password sent to ${created.profile.email}.`);
       await qc.invalidateQueries();

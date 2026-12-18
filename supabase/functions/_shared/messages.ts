@@ -1,15 +1,24 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { hearEmailHtml } from "./email-layout";
-import { usesSharedProject } from "./supabase/client";
-import { SHARED_APP_URL } from "./supabase/project";
-import { CASE_INVITE_ROLE_LABEL, ROLE_LABEL, type CaseInviteRole, type Role } from "./types";
+/**
+ * The emails Hear sends itself: account invitations, case invitations and the notice to a
+ * reported employee. Shared by the send-email Edge Function and the app's tests, so it
+ * imports nothing from the app (Deno needs the .ts extensions).
+ */
+import { hearEmailHtml } from "./email-layout.ts";
 
-export interface BrevoConfig {
-  apiKey: string;
-  senderEmail: string;
-  senderName: string;
-}
+export type Role = "admin" | "hr" | "employee";
+export type CaseInviteRole = "witness" | "approver" | "involved";
+
+export const ROLE_LABEL: Record<Role, string> = {
+  admin: "System Admin",
+  hr: "HR",
+  employee: "Employee",
+};
+
+export const CASE_INVITE_ROLE_LABEL: Record<CaseInviteRole, string> = {
+  witness: "Witness",
+  approver: "Approver",
+  involved: "Person involved",
+};
 
 export interface AccountInviteMail {
   to: string;
@@ -18,56 +27,6 @@ export interface AccountInviteMail {
   invitedBy: string;
   temporaryPassword: string;
   origin: string;
-}
-
-const KEYS = ["BREVO_API_KEY", "BREVO_SENDER_EMAIL", "BREVO_SENDER_NAME"] as const;
-
-/** Reads the gitignored .env without exposing it to the browser bundle. */
-export function readEnvFile(text: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const line of text.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const eq = trimmed.indexOf("=");
-    if (eq < 1) continue;
-    const key = trimmed.slice(0, eq).trim();
-    let value = trimmed.slice(eq + 1).trim();
-    if (
-      (value.startsWith('"') && value.endsWith('"')) ||
-      (value.startsWith("'") && value.endsWith("'"))
-    ) {
-      value = value.slice(1, -1);
-    }
-    out[key] = value;
-  }
-  return out;
-}
-
-export function brevoConfig(): BrevoConfig {
-  let file: Record<string, string> = {};
-  try {
-    file = readEnvFile(readFileSync(resolve(process.cwd(), ".env"), "utf8"));
-  } catch {
-    file = {};
-  }
-  const pick = (key: (typeof KEYS)[number], fallback = "") =>
-    (process.env[key] || file[key] || fallback).trim();
-  const apiKey = pick("BREVO_API_KEY");
-  if (!apiKey) {
-    throw new Error(
-      "Email is not configured. Paste the Brevo API key into the .env file and restart the dev server.",
-    );
-  }
-  return {
-    apiKey,
-    senderEmail: pick("BREVO_SENDER_EMAIL", "hear.fsudolab@gmail.com"),
-    senderName: pick("BREVO_SENDER_NAME", "Hear"),
-  };
-}
-
-/** Where email links point: the live site, or this server when it runs on separate data. */
-export function emailOrigin(requestUrl: string | URL, shared = usesSharedProject()) {
-  return shared ? SHARED_APP_URL : new URL(requestUrl).origin;
 }
 
 export function accountInviteMessage(input: AccountInviteMail) {
@@ -90,7 +49,6 @@ Sign in at ${link} and choose a new password.`;
   });
   return { subject, html, text, link };
 }
-
 export interface CaseInviteMail {
   to: string;
   name: string;
@@ -101,7 +59,6 @@ export interface CaseInviteMail {
   token: string;
   origin: string;
 }
-
 export function caseInviteMessage(input: CaseInviteMail) {
   const role = CASE_INVITE_ROLE_LABEL[input.role];
   const link = `${input.origin}/cases/${input.caseId}?invite=${input.token}`;
@@ -133,14 +90,12 @@ Please don't forward this email. Open the invitation here: ${link}`;
   });
   return { subject, html, text, link };
 }
-
 export interface ReportedNoticeMail {
   to: string;
   name: string;
   code: string;
   origin: string;
 }
-
 export function reportedNoticeMessage(input: ReportedNoticeMail) {
   const link = `${input.origin}/signin`;
   const subject = `You have been named in a workplace report: ${input.code}`;
@@ -163,70 +118,4 @@ Please wait for HR before discussing this with other employees. The case will ap
     note: "Please wait for HR before discussing this with other employees. You do not need to reply to this email.",
   });
   return { subject, html, text, link };
-}
-
-function envFile(): Record<string, string> {
-  try {
-    return readEnvFile(readFileSync(resolve(process.cwd(), ".env"), "utf8"));
-  } catch {
-    return {};
-  }
-}
-
-/** The deployed Apps Script web app. Mail leaves from that Gmail account. */
-export function appsScriptUrl(): string {
-  const file = envFile();
-  const url = (process.env["APPS_SCRIPT_WEB_APP_URL"] || file["APPS_SCRIPT_WEB_APP_URL"] || "").trim();
-  if (!url.startsWith("https://script.google.com/macros/s/") || !url.endsWith("/exec")) {
-    throw new Error(
-      "Email is not configured. Paste the Apps Script web app URL into APPS_SCRIPT_WEB_APP_URL in the .env file.",
-    );
-  }
-  return url;
-}
-
-function senderName(): string {
-  const file = envFile();
-  return (process.env["BREVO_SENDER_NAME"] || file["BREVO_SENDER_NAME"] || "Hear").trim() || "Hear";
-}
-
-async function sendThroughGmail(
-  input: { to: string; subject: string; html: string },
-  fetchImpl: typeof fetch,
-) {
-  const response = await fetchImpl(appsScriptUrl(), {
-    method: "POST",
-    redirect: "follow",
-    headers: { "content-type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({
-      email: input.to,
-      subject: input.subject,
-      htmlContent: input.html,
-      senderName: senderName(),
-    }),
-  });
-  let detail = "";
-  try {
-    const body = (await response.json()) as { status?: string; message?: string };
-    if (body.status === "success") return;
-    detail = body.message ? ` ${body.message}` : "";
-  } catch {
-    detail = "";
-  }
-  throw new Error(`The invitation email could not be sent.${detail}`);
-}
-
-export async function sendCaseInvite(input: CaseInviteMail, fetchImpl: typeof fetch = fetch) {
-  const message = caseInviteMessage(input);
-  await sendThroughGmail({ to: input.to, subject: message.subject, html: message.html }, fetchImpl);
-}
-
-export async function sendReportedNotice(input: ReportedNoticeMail, fetchImpl: typeof fetch = fetch) {
-  const message = reportedNoticeMessage(input);
-  await sendThroughGmail({ to: input.to, subject: message.subject, html: message.html }, fetchImpl);
-}
-
-export async function sendAccountInvite(input: AccountInviteMail, fetchImpl: typeof fetch = fetch) {
-  const message = accountInviteMessage(input);
-  await sendThroughGmail({ to: input.to, subject: message.subject, html: message.html }, fetchImpl);
 }

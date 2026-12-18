@@ -18,9 +18,6 @@ export function PublicHeader({ signedIn = false }: { signedIn?: boolean }) {
             <Button asChild variant="ghost" className="px-2.5 sm:px-4">
               <Link to="/signin">Sign in</Link>
             </Button>
-            <Button asChild className="hidden sm:inline-flex">
-              <Link to="/signup">Create account</Link>
-            </Button>
           </nav>
         )}
       </div>

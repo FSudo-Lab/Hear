@@ -33,8 +33,11 @@ are read-only and are written through functions added in each feature's ticket.
    `20261219000000_h019_2_everything_else.sql`, then
    `20261221000000_h021_1_no_approver_alert.sql`, then
    `20261222000000_h027_report_layout.sql`, then
-   `20261223000000_h033_1_maintenance_mode.sql`. With the Supabase CLI linked
-   to the project, `supabase db push` does the same.
+   `20261223000000_h028_1_companies.sql`, then
+   `20261223000000_h033_1_maintenance_mode.sql`, then
+   `20261224000000_email_to_send.sql`, then
+   `20261224010000_h028_1_with_maintenance.sql`. With the Supabase CLI linked to the
+   project, `supabase db push` does the same.
 
    **Report options.** Run `seed/demo_reference.sql` for the same categories,
    departments, locations, sources and positions as demo mode, or add your own
@@ -52,7 +55,17 @@ are read-only and are written through functions added in each feature's ticket.
    `VITE_SUPABASE_ANON_KEY` (the publishable key) from **Project Settings →
    API**, then restart `npm run dev`. `.env` is git-ignored. Never put the
    `service_role` (secret) key in `.env`, `project.ts` or anywhere in the app.
-5. **First System Admin.** Sign up once in the app, then run in the SQL Editor:
+5. **First System Admin.** Sign-up is invite-only (H-028.1), and an invitation
+   cannot be for System Admin. Create an HR invitation in the SQL Editor:
+
+   ```sql
+   insert into public.invitations (email, name, role)
+   values ('you@company.com', 'Your Name', 'hr')
+   returning token;
+   ```
+
+   Open `<site>/signup?invite=<token>` and create the account with that email.
+   Then make it the System Admin:
 
    ```sql
    update public.profiles set role = 'admin' where email = 'you@company.com';
@@ -88,11 +101,37 @@ paste the whole file into the message body:
 
 The files are not deployed with the app: after changing one, paste it again.
 
+## App emails
+
+Account invitations (temporary password), case invitations and the notice to a
+reported employee are sent by the `send-email` Edge Function
+(`supabase/functions/send-email`) through the Apps Script web app in
+`apps-script/Code.gs`. The Apps Script URL is a Supabase secret, so no clone,
+Lovable preview or host needs it in `.env`. The browser only names the email
+(which account, invitation or case); `email_to_send()` checks that the
+signed-in person may send it and returns the recipient from the database.
+
+After the migrations are applied, someone with access to the project runs once:
+
+```sh
+npx supabase login
+npx supabase secrets set --project-ref qeaxlceivvlsttcdhtjl APPS_SCRIPT_WEB_APP_URL=https://script.google.com/macros/s/<deployment>/exec
+npx supabase functions deploy send-email --project-ref qeaxlceivvlsttcdhtjl --no-verify-jwt
+```
+
+`--no-verify-jwt` is safe: `email_to_send()` refuses anyone not signed in.
+Optional secrets: `HEAR_APP_URL` (where email links point, default
+`https://hear.fsudolab.com`) and `HEAR_SENDER_NAME` (default `Hear`).
+Redeploy the function after changing `supabase/functions/`.
+
 ## Rules worth knowing
 
-- The role is set by the database from a valid, unused invitation whose email
-  matches. Without an invitation, a new account is an Employee. The client
-  cannot choose or change a role.
+- Sign-up is invite-only (H-028.1). The database sets the role and the company
+  from a valid, unused invitation whose email matches, and refuses an account
+  without one. The client cannot choose or change a role or a company.
+- Every company table has a required `company_id` (H-028.1). All existing data
+  belongs to one company, and the database refuses a second company until
+  H-028.4. Limiting every rule and function to the caller's company is H-028.2.
 - Full profiles (with email) are readable by their owner, HR and the System
   Admin only. eSignatures are readable only by their owner.
 - Reports, NTEs and NODs go to every approver (H-021): an active account with

@@ -94,8 +94,20 @@ function fakeSupabase(opts: {
   return { sb: sb as unknown as SupabaseClient, calls };
 }
 
+const leoInvite = {
+  id: "i2",
+  email: "leo@acme.test",
+  name: "Leo Garcia",
+  role: "employee",
+  token: "t",
+  invited_by_label: "Hannah",
+  created_at: "",
+  accepted_at: null,
+};
+
 const profile = (over: object = {}) => ({
   id: "u1",
+  company_id: "co1",
   user_code: "EMP-0001",
   name: "Mia Santos",
   email: "mia@acme.test",
@@ -172,6 +184,27 @@ describe("Supabase backend (H-019)", () => {
     expect(calls.signOut).toBe(1);
   });
 
+  it("refuses sign-up without an invitation before calling Supabase (H-028.1)", async () => {
+    const signUpCalls: unknown[] = [];
+    const { sb } = fakeSupabase({ signUpCalls });
+    await expect(
+      createSupabaseApi(sb).signUp({
+        name: "A B",
+        email: "a@b.co",
+        password: "longpassword",
+        acceptTerms: true,
+      }),
+    ).rejects.toThrow("Ask your HR team for an invitation.");
+    expect(signUpCalls).toEqual([]);
+  });
+
+  it("reads the company on the profile (H-028.1)", async () => {
+    const { sb } = fakeSupabase({ profiles: { u1: profile({ company_id: "co1" }) } });
+    expect((await createSupabaseApi(sb).signIn("mia@acme.test", "secret123")).user.companyId).toBe(
+      "co1",
+    );
+  });
+
   it("checks the invitation email before creating an account", async () => {
     const { sb } = fakeSupabase({
       invitation: {
@@ -196,14 +229,32 @@ describe("Supabase backend (H-019)", () => {
     ).rejects.toThrow("Use the email address the invitation was sent to.");
   });
 
+  it.each([
+    ["Database error saving new user", "Hear could not save your account"],
+    ["Error sending confirmation email", "Hear could not send the confirmation email"],
+    ["Unexpected failure", "Reopen your HR invitation"],
+  ])("explains signup failure with a valid invitation: %s", async (message, expected) => {
+    const { sb } = fakeSupabase({ signUp: { error: { message } }, invitation: leoInvite });
+    await expect(
+      createSupabaseApi(sb).signUp({
+        name: leoInvite.name,
+        email: leoInvite.email,
+        password: "longenough",
+        acceptTerms: true,
+        inviteToken: leoInvite.token,
+      }),
+    ).rejects.toThrow(expected);
+  });
+
   it("tells the user to confirm their email when sign-up needs it", async () => {
-    const { sb } = fakeSupabase({ signUp: { session: false } });
+    const { sb } = fakeSupabase({ signUp: { session: false }, invitation: leoInvite });
     await expect(
       createSupabaseApi(sb).signUp({
         name: "Leo Garcia",
         email: "leo@acme.test",
         password: "longenough",
         acceptTerms: true,
+        inviteToken: "t",
       }),
     ).rejects.toThrow(/confirmation link to leo@acme.test.*Spam or Junk/);
   });
@@ -246,9 +297,14 @@ describe("Supabase backend (H-019)", () => {
 
   it("requires agreeing to the terms at sign-up and records it with the account", async () => {
     const signUpCalls: unknown[] = [];
-    const { sb } = fakeSupabase({ signUp: { session: true }, signUpCalls });
+    const { sb } = fakeSupabase({ signUp: { session: true }, signUpCalls, invitation: leoInvite });
     const api = createSupabaseApi(sb);
-    const base = { name: "Leo Garcia", email: "leo@acme.test", password: "longenough" };
+    const base = {
+      name: "Leo Garcia",
+      email: "leo@acme.test",
+      password: "longenough",
+      inviteToken: "t",
+    };
     await expect(api.signUp({ ...base, acceptTerms: false })).rejects.toThrow(
       "Read and agree to the Terms and Conditions before creating an account.",
     );
