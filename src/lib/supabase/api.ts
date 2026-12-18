@@ -87,6 +87,7 @@ export function isValidSignatureDataUrl(dataUrl: string) {
 
 interface ProfileRow {
   id: string;
+  company_id: string;
   user_code: string;
   name: string;
   email: string;
@@ -131,6 +132,7 @@ interface InvitationRow {
 
 export const toProfile = (p: ProfileRow, hasSignature: boolean): Profile => ({
   id: p.id,
+  companyId: p.company_id,
   userCode: p.user_code,
   name: p.name,
   email: p.email,
@@ -381,11 +383,10 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
       need(name.trim().length >= 2, "Enter your full name.");
       need(EMAIL.test(em), "Enter a valid work email.");
       need(password.length >= 8, "Use at least 8 characters for your password.");
-      if (inviteToken) {
-        const inv = await api.getInvitation(inviteToken);
-        need(inv, "This invitation link is invalid or was already used.");
-        need(inv!.email === em, "Use the email address the invitation was sent to.");
-      }
+      need(inviteToken, "Ask your HR team for an invitation."); // invite-only (H-028.1)
+      const inv = await api.getInvitation(inviteToken!);
+      need(inv, "This invitation link is invalid or was already used.");
+      need(inv!.email === em, "Use the email address the invitation was sent to.");
       const { data, error } = await sb.auth.signUp({
         email: em,
         password,
@@ -393,7 +394,7 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
           data: {
             name: name.trim(),
             accept_terms: true,
-            ...(inviteToken ? { invite_token: inviteToken } : {}),
+            invite_token: inviteToken,
           },
           emailRedirectTo: `${origin}/signin`,
         },
