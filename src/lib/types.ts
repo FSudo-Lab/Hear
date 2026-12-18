@@ -446,6 +446,14 @@ export interface AuditEntry {
   action: string;
 }
 
+export interface MaintenanceStatus {
+  enabled: boolean;
+  message: string | null;
+  expectedEndAt: string | null;
+  changedAt: string | null;
+  changedByLabel: string | null;
+}
+
 export type ActivityFilter = "all" | "mine" | "employee" | "approver";
 
 export interface ActivityLogEntry {
@@ -531,6 +539,14 @@ export interface AssistReply {
 
 /** The single API contract used by every screen. */
 export interface HearApi {
+  // system
+  getMaintenance(): Promise<MaintenanceStatus>;
+  setMaintenance(input: {
+    enabled: boolean;
+    message?: string | null;
+    expectedEndAt?: string | null;
+  }): Promise<MaintenanceStatus>;
+
   // auth
   getSession(): Promise<Session | null>;
   signIn(email: string, password: string): Promise<Session>;

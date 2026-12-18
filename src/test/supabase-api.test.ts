@@ -10,6 +10,7 @@ function fakeSupabase(opts: {
   signUp?: { session?: boolean; identities?: number; error?: { message: string } };
   invitation?: object | null;
   terms?: object;
+  maintenance?: object;
   signUpCalls?: unknown[];
   rpcError?: { message: string };
 }) {
@@ -26,7 +27,9 @@ function fakeSupabase(opts: {
         ? Object.fromEntries(
             Object.entries(opts.signatures ?? {}).map(([k, v]) => [k, { data_url: v }]),
           )
-        : {};
+        : table === "site_maintenance"
+          ? { true: opts.maintenance ?? { enabled: false } }
+          : {};
   const sb = {
     auth: {
       getSession: async () => ({ data: { session } }),
@@ -71,6 +74,10 @@ function fakeSupabase(opts: {
           data: (rows(table) as Record<string, object>)[id] ?? null,
           error: null,
         }),
+        single: async () => ({
+          data: (rows(table) as Record<string, object>)[id] ?? null,
+          error: null,
+        }),
       };
       return q;
     },
@@ -109,6 +116,36 @@ const profile = (over: object = {}) => ({
 });
 
 describe("Supabase backend (H-019)", () => {
+  it("reads maintenance status without requiring a signed-in user", async () => {
+    const { sb } = fakeSupabase({
+      maintenance: {
+        enabled: true,
+        message: "Deploying",
+        expected_end_at: "2026-12-18T10:00:00.000Z",
+        changed_at: "2026-12-18T09:00:00.000Z",
+        changed_by_label: "Alex Admin",
+      },
+    });
+    await expect(createSupabaseApi(sb).getMaintenance()).resolves.toMatchObject({
+      enabled: true,
+      message: "Deploying",
+      expectedEndAt: "2026-12-18T10:00:00.000Z",
+      changedByLabel: "Alex Admin",
+    });
+  });
+
+  it("keeps a non-admin auth session while maintenance blocks the profile", async () => {
+    const { sb, calls } = fakeSupabase({
+      signIn: { userId: "u1" },
+      maintenance: { enabled: true },
+    });
+    const api = createSupabaseApi(sb);
+
+    await expect(api.signIn("mia@acme.test", "secret123")).rejects.toThrow(/under maintenance/i);
+    await expect(api.getSession()).resolves.toBeNull();
+    expect(calls.signOut).toBe(0);
+  });
+
   it("signs in and returns the profile and saved signature", async () => {
     const { sb } = fakeSupabase({
       profiles: { u1: profile() },

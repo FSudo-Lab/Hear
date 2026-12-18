@@ -4,16 +4,21 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
+  useRouterState,
   HeadContent,
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
-import { HearProvider } from "../lib/hear";
+import { errorText, HearProvider, useSession } from "../lib/hear";
+import { useMaintenanceStatus } from "../lib/maintenance";
 import { Toaster } from "../components/ui/sonner";
+import { MaintenanceNotice } from "../components/maintenance";
+import { HearMark } from "../components/brand/logo";
+import { Button } from "../components/ui/button";
 
 function NotFoundComponent() {
   return (
@@ -134,9 +139,55 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <HearProvider>
-        <Outlet />
+        <MaintenanceGuard>
+          <Outlet />
+        </MaintenanceGuard>
         <Toaster position="top-center" />
       </HearProvider>
     </QueryClientProvider>
   );
+}
+
+function MaintenanceGuard({ children }: { children: ReactNode }) {
+  const { session, ready, refresh } = useSession();
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  const maintenance = useMaintenanceStatus();
+  const wasEnabled = useRef(false);
+
+  useEffect(() => {
+    if (maintenance.data?.enabled) {
+      wasEnabled.current = true;
+      return;
+    }
+    if (maintenance.data?.enabled === false && wasEnabled.current && ready && !session) {
+      wasEnabled.current = false;
+      void refresh();
+    }
+  }, [maintenance.data?.enabled, ready, refresh, session]);
+
+  if (path === "/signin") return children;
+  if (!ready || maintenance.isLoading)
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-background">
+        <HearMark className="size-10 animate-pulse" title="Loading" />
+      </div>
+    );
+  if (maintenance.error)
+    return (
+      <main className="flex min-h-dvh items-center justify-center bg-background px-4">
+        <section className="max-w-md rounded-2xl border border-border bg-card p-6 text-center">
+          <h1 className="text-lg font-semibold">Hear could not check its status</h1>
+          <p className="mt-2 text-sm text-muted-foreground">{errorText(maintenance.error)}</p>
+          <Button className="mt-5" onClick={() => void maintenance.refetch()}>
+            Try again
+          </Button>
+        </section>
+      </main>
+    );
+
+  const isAdmin = session?.user.role === "admin";
+  const status = maintenance.data;
+  if (status?.enabled && (!isAdmin || path === "/signup"))
+    return <MaintenanceNotice status={status} />;
+  return children;
 }

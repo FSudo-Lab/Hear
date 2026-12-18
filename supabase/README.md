@@ -11,7 +11,7 @@ Unit tests always use the demo backend. Every feature runs on Supabase:
 | Reports | Filing (evidence files and links), case list, case view, deciding reports, dashboard, recent activity, people picker |
 | Notices | NTE and NOD drafting, sending and approval; the written explanation; proceeding after the deadline |
 | Case work | People in a case, case invitations, private and group chat, evidence files, Hear Assist |
-| HR and admin | Statistics, CSV export, activity log, audit log, company settings, report options, Terms and Conditions |
+| HR and admin | Statistics, CSV export, activity log, audit log, company settings, report options, Terms and Conditions, site-wide maintenance mode |
 | Code of Conduct | Reading, editing, importing from a file, publishing |
 
 The database schema for every feature is already in the migrations, with
@@ -32,8 +32,9 @@ are read-only and are written through functions added in each feature's ticket.
    `20261218000000_h019_2_notices.sql`, then
    `20261219000000_h019_2_everything_else.sql`, then
    `20261221000000_h021_1_no_approver_alert.sql`, then
-   `20261222000000_h027_report_layout.sql`. With the Supabase CLI linked to the
-   project, `supabase db push` does the same.
+   `20261222000000_h027_report_layout.sql`, then
+   `20261223000000_h033_1_maintenance_mode.sql`. With the Supabase CLI linked
+   to the project, `supabase db push` does the same.
 
    **Report options.** Run `seed/demo_reference.sql` for the same categories,
    departments, locations, sources and positions as demo mode, or add your own

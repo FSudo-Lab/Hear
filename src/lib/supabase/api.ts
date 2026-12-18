@@ -52,6 +52,7 @@ import type {
   HearApi,
   Invitation,
   LogEntry,
+  MaintenanceStatus,
   NotificationPrefs,
   ReportLayout,
   PersonRef,
@@ -113,6 +114,22 @@ interface TermsRow {
   published_at: string;
   published_by_label: string;
 }
+
+interface MaintenanceRow {
+  enabled: boolean;
+  message: string | null;
+  expected_end_at: string | null;
+  changed_at: string | null;
+  changed_by_label: string | null;
+}
+
+const toMaintenance = (m: MaintenanceRow): MaintenanceStatus => ({
+  enabled: m.enabled,
+  message: m.message,
+  expectedEndAt: m.expected_end_at,
+  changedAt: m.changed_at,
+  changedByLabel: m.changed_by_label,
+});
 
 const toTerms = (t: TermsRow): TermsVersion => ({
   version: t.version,
@@ -283,6 +300,16 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
     return (data as ProfileRow | null) ?? null;
   }
 
+  async function readMaintenance(): Promise<MaintenanceStatus> {
+    const { data, error } = await sb
+      .from("site_maintenance")
+      .select("enabled, message, expected_end_at, changed_at, changed_by_label")
+      .eq("id", true)
+      .single();
+    if (error) friendly(error, "Maintenance status could not be loaded. Try again.");
+    return toMaintenance(data as MaintenanceRow);
+  }
+
   async function signatureOf(id: string): Promise<string | null> {
     const { data, error } = await sb
       .from("profile_signatures")
@@ -299,6 +326,7 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
     if (!id) return null;
     const p = await profileRow(id);
     if (!p || !p.active) {
+      if ((await readMaintenance()).enabled) return null;
       await sb.auth.signOut();
       return null;
     }
@@ -356,6 +384,28 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
   }
 
   const api: HearApi = {
+    getMaintenance: readMaintenance,
+
+    async setMaintenance(input) {
+      need((await myRole()) === "admin", "Only the System Admin can manage maintenance mode.");
+      need(
+        !input.message || input.message.trim().length <= 500,
+        "Keep the maintenance message to 500 characters or fewer.",
+      );
+      if (input.enabled && input.expectedEndAt)
+        need(
+          Date.parse(input.expectedEndAt) > Date.now(),
+          "Choose a future date and time for the expected end.",
+        );
+      const { data, error } = await sb.rpc("set_site_maintenance", {
+        p_enabled: input.enabled,
+        p_message: input.message?.trim() || null,
+        p_expected_end_at: input.expectedEndAt ?? null,
+      });
+      if (error) friendly(error, "Maintenance mode could not be changed. Try again.");
+      return toMaintenance(data as MaintenanceRow);
+    },
+
     getSession: loadSession,
 
     async signIn(email, password) {
@@ -364,6 +414,8 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
       const { data, error } = await sb.auth.signInWithPassword({ email: em, password });
       if (error || !data.session) friendly(error, "Sign-in failed. Try again.");
       const p = await profileRow(data.session!.user.id);
+      if (!p && (await readMaintenance()).enabled)
+        fail("Hear is under maintenance. Your session will be available when maintenance ends.");
       if (!p || !p.active) {
         await sb.auth.signOut();
         fail(

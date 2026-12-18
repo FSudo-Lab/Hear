@@ -25,6 +25,7 @@ import { Route as AppOptionsRouteImport } from './routes/_app/options'
 import { Route as AppReportRouteImport } from './routes/_app/report'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppStatsRouteImport } from './routes/_app/stats'
+import { Route as AppSystemRouteImport } from './routes/_app/system'
 import { Route as AppCasesIndexRouteImport } from './routes/_app/cases/index'
 import { Route as AppCasesCaseIdRouteImport } from './routes/_app/cases/$caseId'
 import { Route as AppPoliciesIndexRouteImport } from './routes/_app/policies/index'
@@ -110,6 +111,11 @@ const AppStatsRoute = AppStatsRouteImport.update({
   path: '/stats',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSystemRoute = AppSystemRouteImport.update({
+  id: '/system',
+  path: '/system',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppCasesIndexRoute = AppCasesIndexRouteImport.update({
   id: '/cases/',
   path: '/cases/',
@@ -152,6 +158,7 @@ export interface FileRoutesByFullPath {
   '/report': typeof AppReportRoute
   '/settings': typeof AppSettingsRoute
   '/stats': typeof AppStatsRoute
+  '/system': typeof AppSystemRoute
   '/cases/$caseId': typeof AppCasesCaseIdRoute
   '/policies/edit': typeof AppPoliciesEditRoute
   '/settings/locations': typeof AppSettingsLocationsRoute
@@ -174,6 +181,7 @@ export interface FileRoutesByTo {
   '/report': typeof AppReportRoute
   '/settings': typeof AppSettingsRoute
   '/stats': typeof AppStatsRoute
+  '/system': typeof AppSystemRoute
   '/cases/$caseId': typeof AppCasesCaseIdRoute
   '/policies/edit': typeof AppPoliciesEditRoute
   '/settings/locations': typeof AppSettingsLocationsRoute
@@ -198,6 +206,7 @@ export interface FileRoutesById {
   '/_app/report': typeof AppReportRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/stats': typeof AppStatsRoute
+  '/_app/system': typeof AppSystemRoute
   '/_app/cases/$caseId': typeof AppCasesCaseIdRoute
   '/_app/policies/edit': typeof AppPoliciesEditRoute
   '/_app/settings_/locations': typeof AppSettingsLocationsRoute
@@ -222,6 +231,7 @@ export interface FileRouteTypes {
     | '/report'
     | '/settings'
     | '/stats'
+    | '/system'
     | '/cases/$caseId'
     | '/policies/edit'
     | '/settings/locations'
@@ -244,6 +254,7 @@ export interface FileRouteTypes {
     | '/report'
     | '/settings'
     | '/stats'
+    | '/system'
     | '/cases/$caseId'
     | '/policies/edit'
     | '/settings/locations'
@@ -267,6 +278,7 @@ export interface FileRouteTypes {
     | '/_app/report'
     | '/_app/settings'
     | '/_app/stats'
+    | '/_app/system'
     | '/_app/cases/$caseId'
     | '/_app/policies/edit'
     | '/_app/settings_/locations'
@@ -398,6 +410,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppStatsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/system': {
+      id: '/_app/system'
+      path: '/system'
+      fullPath: '/system'
+      preLoaderRoute: typeof AppSystemRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/cases/': {
       id: '/_app/cases/'
       path: '/cases'
@@ -446,6 +465,7 @@ interface AppRouteChildren {
   AppReportRoute: typeof AppReportRoute
   AppSettingsRoute: typeof AppSettingsRoute
   AppStatsRoute: typeof AppStatsRoute
+  AppSystemRoute: typeof AppSystemRoute
   AppCasesCaseIdRoute: typeof AppCasesCaseIdRoute
   AppPoliciesEditRoute: typeof AppPoliciesEditRoute
   AppSettingsLocationsRoute: typeof AppSettingsLocationsRoute
@@ -463,6 +483,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppReportRoute: AppReportRoute,
   AppSettingsRoute: AppSettingsRoute,
   AppStatsRoute: AppStatsRoute,
+  AppSystemRoute: AppSystemRoute,
   AppCasesCaseIdRoute: AppCasesCaseIdRoute,
   AppPoliciesEditRoute: AppPoliciesEditRoute,
   AppSettingsLocationsRoute: AppSettingsLocationsRoute,
