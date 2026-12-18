@@ -9,6 +9,30 @@ import type { CaseView } from "@/lib/types";
 import { Route as ReportRoute } from "@/routes/_app/report";
 import { Route as SettingsRoute } from "@/routes/_app/settings";
 
+vi.hoisted(() => {
+  // Node 26 has its own, incomplete localStorage; the demo backend needs a working one, in
+  // place before it loads (it keeps the storage it finds at start).
+  const m = new Map<string, string>();
+  const ls = {
+    getItem: (k: string) => m.get(k) ?? null,
+    setItem: (k: string, v: string) => void m.set(k, String(v)),
+    removeItem: (k: string) => void m.delete(k),
+    clear: () => m.clear(),
+    key: (i: number) => [...m.keys()][i] ?? null,
+    get length() {
+      return m.size;
+    },
+  };
+  Object.defineProperty(window, "localStorage", { configurable: true, value: ls });
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: ls });
+  // jsdom has no ResizeObserver; the checkbox measures itself with one.
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+});
+
 beforeAll(() => {
   HTMLCanvasElement.prototype.getContext = (() => ({
     save: vi.fn(),
@@ -73,11 +97,11 @@ describe("H-018 UI", () => {
     cleanup();
   });
 
-  it("shows HR Settings only to HR and Owner (Admin) and lets them switch Hidden / Shown", async () => {
+  it("shows the reporter name setting only to HR and Owner (Admin) and lets them switch Hidden / Shown", async () => {
     await signInAs("hr@demo.com");
     const first = renderWithApp(<SettingsPage />);
 
-    await waitFor(() => expect(screen.getByText("HR Settings")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Reporters Confidentiality")).toBeInTheDocument());
     expect(screen.getByText("Reporter name visible to reported employee")).toBeInTheDocument();
 
     const visibility = await screen.findByRole("switch", {
@@ -92,7 +116,7 @@ describe("H-018 UI", () => {
 
     await signInAs("admin@demo.com");
     const adminView = renderWithApp(<SettingsPage />);
-    await waitFor(() => expect(screen.getByText("HR Settings")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Reporters Confidentiality")).toBeInTheDocument());
     const adminVisibility = await screen.findByRole("switch", {
       name: /Reporter name visible to reported employee/i,
     });
@@ -102,13 +126,13 @@ describe("H-018 UI", () => {
     await signInAs("ethan@demo.com");
     const empView = renderWithApp(<SettingsPage />);
     await waitFor(() => expect(screen.getByText("Profile")).toBeInTheDocument());
-    expect(screen.queryByText("HR Settings")).not.toBeInTheDocument();
+    expect(screen.queryByText("Reporters Confidentiality")).not.toBeInTheDocument();
     empView.unmount();
 
     await signInAs("approver@demo.com");
     const appView = renderWithApp(<SettingsPage />);
     await waitFor(() => expect(screen.getByText("Profile")).toBeInTheDocument());
-    expect(screen.queryByText("HR Settings")).not.toBeInTheDocument();
+    expect(screen.queryByText("Reporters Confidentiality")).not.toBeInTheDocument();
     appView.unmount();
   });
 
@@ -149,9 +173,7 @@ describe("H-018 UI", () => {
     await signInAs("hr@demo.com");
     const hrCase: CaseView = await getApi().getCase("c1");
     const hrView = renderWithApp(<DetailsColumn c={hrCase} />);
-    await waitFor(() =>
-      expect(screen.getByRole("tab", { name: "Details" })).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Details" })).toBeInTheDocument());
     fireEvent.click(screen.getByRole("tab", { name: "Details" }));
     expect(screen.getByText("Ethan Cruz")).toBeInTheDocument();
     hrView.unmount();

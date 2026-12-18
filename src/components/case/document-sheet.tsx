@@ -1227,7 +1227,7 @@ function InlineEdit({
   useLayoutEffect(() => {
     const editor = editorRef.current;
     if (!editor) return;
-    const usesInnerText = "innerText" in editor;
+    const usesInnerText = typeof editor.innerText === "string";
     const currentText = usesInnerText ? editor.innerText : (editor.textContent ?? "");
     if (currentText !== value) {
       if (usesInnerText) editor.innerText = value;

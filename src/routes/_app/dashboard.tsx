@@ -31,7 +31,7 @@ import type { DashboardCounts, Profile } from "@/lib/types";
 export type DashboardSearch = { view?: "overview" };
 
 function validateDashboardSearch(s: Record<string, unknown>): DashboardSearch {
-  return s.view === "overview" ? { view: "overview" } : {};
+  return s["view"] === "overview" ? { view: "overview" } : {};
 }
 
 export const Route = createFileRoute("/_app/dashboard")({

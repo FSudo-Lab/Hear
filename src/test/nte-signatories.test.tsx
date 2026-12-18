@@ -7,7 +7,7 @@ function makeCaseView(overrides: Partial<CaseView> = {}): CaseView {
   return {
     id: "c_test",
     code: "HEAR-26-TEST",
-    status: "nte",
+    status: "nte_review",
     category: "Workplace conduct",
     subcategory: "Disrespect",
     severity: "medium",
@@ -20,6 +20,8 @@ function makeCaseView(overrides: Partial<CaseView> = {}): CaseView {
     nteDueAt: "2026-12-07T08:00:00.000Z",
     needsMyAction: false,
     reporter: { id: "u_rep", name: "Mia Santos" },
+    reporterNameVisibility: "hidden",
+    policy: null,
     accused: {
       id: "u_acc",
       userCode: "EMP-002",

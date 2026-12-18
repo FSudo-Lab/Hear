@@ -236,14 +236,16 @@ export function DocumentEditor({
                   </div>
                   <textarea
                     id="resolutionSummary"
-                    value={fields.resolutionSummary ?? ""}
+                    value={fields["resolutionSummary"] ?? ""}
                     onChange={(event) => set("resolutionSummary", event.target.value)}
                     placeholder="Add the internal resolution summary"
                     rows={4}
-                    aria-invalid={(tried && !(fields.resolutionSummary ?? "").trim()) || undefined}
+                    aria-invalid={
+                      (tried && !(fields["resolutionSummary"] ?? "").trim()) || undefined
+                    }
                     className={cn(
                       "w-full resize-y rounded-lg border border-border bg-background p-3 leading-6",
-                      tried && !(fields.resolutionSummary ?? "").trim() && "border-destructive",
+                      tried && !(fields["resolutionSummary"] ?? "").trim() && "border-destructive",
                     )}
                   />
                 </div>

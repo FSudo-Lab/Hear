@@ -96,6 +96,7 @@ describe("auth", () => {
       role: "hr",
       departmentId: "dep4",
     });
+    if (!("profile" in created)) throw new Error("expected an account");
     expect(created.profile.role).toBe("hr");
     expect(created.profile.mustChangePassword).toBe(true);
     const nina = anon();
