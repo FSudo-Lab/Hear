@@ -621,6 +621,8 @@ export interface HearApi {
   ): Promise<Profile>;
 
   // company settings
+  /** The signed-in person's own company (H-028.3). */
+  getMyCompany(): Promise<Company>;
   getCompanySettings(): Promise<CompanySettings>;
   updateCompanySettings(patch: Partial<CompanySettings>): Promise<CompanySettings>;
 

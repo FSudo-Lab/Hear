@@ -713,3 +713,31 @@ describe("Supabase backend (H-028.2 file folders)", () => {
     });
   });
 });
+
+describe("Supabase backend (H-028.3 company name)", () => {
+  it("reads the signed-in person's company", async () => {
+    const row = {
+      id: "co1",
+      name: "FSudoLab-JuanT",
+      code: "JUANT",
+      logo_url: null,
+      status: "active",
+      created_at: "2026-12-19T00:00:00Z",
+    };
+    const sb = {
+      from: (table: string) => ({
+        select: () => ({
+          maybeSingle: async () => ({ data: table === "companies" ? row : null, error: null }),
+        }),
+      }),
+    } as unknown as SupabaseClient;
+    expect(await createSupabaseApi(sb).getMyCompany()).toEqual({
+      id: "co1",
+      name: "FSudoLab-JuanT",
+      code: "JUANT",
+      logoUrl: null,
+      status: "active",
+      createdAt: "2026-12-19T00:00:00Z",
+    });
+  });
+});

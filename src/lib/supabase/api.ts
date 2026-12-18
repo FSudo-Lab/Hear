@@ -47,6 +47,7 @@ import type {
   CaseSummary,
   CaseView,
   CocVersion,
+  Company,
   CompanySettings,
   DashboardCounts,
   HearApi,
@@ -1104,6 +1105,32 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
       return row
         ? toTerms(row)
         : fail("The Terms and Conditions could not be published. Try again.");
+    },
+
+    async getMyCompany(): Promise<Company> {
+      // Row-level security returns only the signed-in person's own company.
+      const { data, error } = await sb
+        .from("companies")
+        .select("id, name, code, logo_url, status, created_at")
+        .maybeSingle();
+      if (error) friendly(error, "Your company could not be loaded. Try again.");
+      const c =
+        (data as {
+          id: string;
+          name: string;
+          code: string;
+          logo_url: string | null;
+          status: Company["status"];
+          created_at: string;
+        } | null) ?? fail("Your company could not be loaded. Try again.");
+      return {
+        id: c.id,
+        name: c.name,
+        code: c.code,
+        logoUrl: c.logo_url,
+        status: c.status,
+        createdAt: c.created_at,
+      };
     },
 
     async getCompanySettings(): Promise<CompanySettings> {

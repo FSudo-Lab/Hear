@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import {
+  Building2,
   ChevronRight,
   Eraser,
   MapPin,
@@ -53,6 +54,7 @@ function SettingsPage() {
         actions={<TakeTourButton />}
         description={`${me.email} · ${roleTitle(me)} · ${me.userCode}`}
       />
+      <CompanyCard />
       <Profile />
       <TermsSettings />
       {(me.role === "hr" || me.role === "admin") && <HRSettings />}
@@ -171,6 +173,32 @@ function Profile() {
           </Button>
         </div>
       </form>
+    </Panel>
+  );
+}
+
+/** Everyone: which company this account belongs to (H-028.3). */
+function CompanyCard() {
+  const company = useHear(["my-company"], (api) => api.getMyCompany());
+  return (
+    <Panel title="Company">
+      <div className="flex items-center gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-info-soft text-primary">
+          <Building2 className="h-5 w-5" />
+        </span>
+        {company.isError ? (
+          <p className="text-sm text-muted-foreground">
+            Your company could not be loaded. Refresh the page.
+          </p>
+        ) : !company.data ? (
+          <p className="text-sm text-muted-foreground">Loading…</p>
+        ) : (
+          <div className="min-w-0">
+            <p className="truncate font-semibold">{company.data.name}</p>
+            <p className="text-sm text-muted-foreground">Company code: {company.data.code}</p>
+          </div>
+        )}
+      </div>
     </Panel>
   );
 }

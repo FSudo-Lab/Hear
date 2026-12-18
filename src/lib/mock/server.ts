@@ -1213,6 +1213,12 @@ export function createLocalApi(
     },
 
     // ----- company settings -----
+    async getMyCompany() {
+      const db = await load();
+      const u = me(db);
+      return db.companies.find((c) => c.id === u.companyId)!;
+    },
+
     async getCompanySettings(): Promise<CompanySettings> {
       const db = await load();
       me(db);

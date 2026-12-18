@@ -37,7 +37,8 @@ are read-only and are written through functions added in each feature's ticket.
    `20261223000000_h033_1_maintenance_mode.sql`, then
    `20261224000000_email_to_send.sql`, then
    `20261224010000_h028_1_with_maintenance.sql`, then
-   `20261225000000_h028_2_separation.sql`. With the Supabase CLI linked to the
+   `20261225000000_h028_2_separation.sql`, then
+   `20261226000000_h028_4_company_setup.sql`. With the Supabase CLI linked to the
    project, `supabase db push` does the same.
 
    **Report options.** Run `seed/demo_reference.sql` for the same categories,
@@ -126,14 +127,44 @@ Optional secrets: `HEAR_APP_URL` (where email links point, default
 `https://hear.fsudolab.com`) and `HEAR_SENDER_NAME` (default `Hear`).
 Redeploy the function after changing `supabase/functions/`.
 
+## Adding a company
+
+Companies are added in the SQL Editor only (H-028.4). Each one starts with the
+first company's current Terms and its active categories, sources and positions;
+its own HR adds locations, departments and the Code of Conduct.
+
+```sql
+-- Adds 3 companies, each with its own System Admin. Edit the 3 lines below first.
+-- Code: 2 to 8 letters or digits. Rows still using example.com are skipped.
+with input (company, code, admin_name, admin_email) as (values
+  ('Company One',   'ONE',   'Admin One',   'admin1@example.com'),
+  ('Company Two',   'TWO',   'Admin Two',   'admin2@example.com'),
+  ('Company Three', 'THREE', 'Admin Three', 'admin3@example.com')
+), made as materialized (
+  select input.*, public.setup_company(company, code) as company_id
+  from input where admin_email not like '%@example.com'
+)
+select company, admin_name, admin_email,
+       public.setup_company_account(code, admin_name, admin_email) as temporary_password
+from made where company_id is not null;
+```
+
+It is all or nothing. Hand each temporary password to its admin privately: they
+choose their own at the first sign-in. For one more HR account in a company:
+`select public.setup_company_account('CODE', 'Full Name', 'email', 'hr');`
+
+With more than one company, SQL Editor inserts must name the `company_id`, and
+maintenance mode belongs to the first company's System Admin. **Never re-run an
+older migration file:** some would put back functions without the company check.
+
 ## Rules worth knowing
 
 - Sign-up is invite-only (H-028.1). The database sets the role and the company
   from a valid, unused invitation whose email matches, and refuses an account
   without one. The client cannot choose or change a role or a company.
 - Every company table has a required `company_id` (H-028.1). All existing data
-  belongs to one company, and the database refuses a second company until
-  H-028.4. Policies, functions and foreign keys are limited to the caller's
+  belongs to one company, and since H-028.4
+  more companies can be added (see "Adding a company"). Policies, functions and foreign keys are limited to the caller's
   company (H-028.2); `src/test/db/separation.test.ts` checks every table and
   every function the app may call.
 - Files are stored under `<company id>/` (H-028.2). Files stored before that

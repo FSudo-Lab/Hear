@@ -36,16 +36,14 @@ export interface TwoCompanies {
 const PNG = "data:image/png;base64,iVBORw0KGgo=";
 const one = async <T>(rows: Promise<T[]>) => (await rows)[0]!;
 
-/** Adds a second company. H-028.4 removes the block; until then only tests may do this. */
+/** Adds an empty second company, as the SQL Editor may (H-028.4). */
 export async function addCompany(db: TestDb, name: string, code: string): Promise<string> {
-  await db.sql("alter table public.companies disable trigger companies_single");
   const row = await one(
     db.sql<{ id: string }>(
       "insert into public.companies (name, code) values ($1, $2) returning id",
       [name, code],
     ),
   );
-  await db.sql("alter table public.companies enable trigger companies_single");
   return row.id;
 }
 
