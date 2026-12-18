@@ -99,9 +99,12 @@ The files are not deployed with the app: after changing one, paste it again.
 
 ## Rules worth knowing
 
-- The role is set by the database from a valid, unused invitation whose email
-  matches. Without an invitation, a new account is an Employee. The client
-  cannot choose or change a role.
+- Sign-up is invite-only (H-028.1). The database sets the role and the company
+  from a valid, unused invitation whose email matches, and refuses an account
+  without one. The client cannot choose or change a role or a company.
+- Every company table has a required `company_id` (H-028.1). All existing data
+  belongs to one company, and the database refuses a second company until
+  H-028.4. Limiting every rule and function to the caller's company is H-028.2.
 - Full profiles (with email) are readable by their owner, HR and the System
   Admin only. eSignatures are readable only by their owner.
 - Reports, NTEs and NODs go to every approver (H-021): an active account with
