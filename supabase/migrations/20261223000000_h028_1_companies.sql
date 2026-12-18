@@ -173,4 +173,37 @@ begin
 end
 $$;
 
+-- company_id is set by the server: a signed-in user cannot choose it or change it later.
+-- The SQL Editor (no signed-in user) may still set it, for setting up companies.
+create function public.guard_company_id() returns trigger
+language plpgsql security definer set search_path = '' as $fn$
+begin
+  if tg_op = 'UPDATE' then
+    if new.company_id is distinct from old.company_id then
+      raise exception 'The company of a record cannot be changed.';
+    end if;
+  elsif auth.uid() is not null and new.company_id is distinct from public.default_company_id() then
+    raise exception 'The company is set by the server.';
+  end if;
+  return new;
+end
+$fn$;
+revoke execute on function public.guard_company_id() from public, anon, authenticated;
+
+do $$
+declare t text;
+begin
+  foreach t in array array[
+    'locations', 'departments', 'categories', 'sources', 'positions', 'profiles',
+    'profile_signatures', 'invitations', 'company_settings', 'audit_log', 'coc_versions',
+    'coc_draft', 'cases', 'case_participants', 'case_documents', 'case_evidence', 'case_messages',
+    'case_log', 'notifications', 'terms_versions', 'case_invites'
+  ] loop
+    execute format(
+      'create trigger %I before insert or update of company_id on public.%I
+         for each row execute function public.guard_company_id()', t || '_guard_company', t);
+  end loop;
+end
+$$;
+
 commit;

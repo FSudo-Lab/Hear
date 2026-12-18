@@ -155,3 +155,41 @@ describe("invite-only sign-up (H-028.1)", () => {
     expect(await db.sql("select count(*)::int as n from public.profiles")).toEqual([{ n: 8 }]);
   }, 60_000);
 });
+
+describe("company_id is set by the server (H-028.1 review)", () => {
+  const PNG = "data:image/png;base64,iVBORw0KGgo=";
+
+  it("refuses moving a record to another company", async () => {
+    const db = await openDb();
+    await db.seedAccounts();
+    const ethan = await db.userId("ethan@demo.com");
+    await expect(
+      db.as(
+        ethan,
+        "update public.profiles set company_id = gen_random_uuid() where id = auth.uid()",
+      ),
+    ).rejects.toThrow("The company of a record cannot be changed.");
+  }, 60_000);
+
+  it("refuses a company sent by a signed-in user, and fills it in when left out", async () => {
+    const db = await openDb();
+    await db.seedAccounts();
+    const ethan = await db.userId("ethan@demo.com");
+    await expect(
+      db.as(
+        ethan,
+        `insert into public.profile_signatures (user_id, data_url, company_id)
+         values (auth.uid(), '${PNG}', gen_random_uuid())`,
+      ),
+    ).rejects.toThrow("The company is set by the server.");
+    await db.as(
+      ethan,
+      `insert into public.profile_signatures (user_id, data_url) values (auth.uid(), '${PNG}')`,
+    );
+    expect(
+      await db.sql(
+        "select c.code from public.profile_signatures s join public.companies c on c.id = s.company_id",
+      ),
+    ).toEqual([{ code: "FSUDO" }]);
+  }, 60_000);
+});
