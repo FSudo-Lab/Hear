@@ -400,9 +400,20 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
         },
       });
       if (error) {
-        if (/database error/i.test(error.message) && inviteToken)
-          fail("This invitation link is invalid or was already used.");
-        friendly(error, "Your account could not be created. Try again.");
+        if (/database error/i.test(error.message)) {
+          // A concurrent signup can consume the invitation after the first check.
+          if (!(await api.getInvitation(inviteToken!)))
+            fail("This invitation link is invalid or was already used.");
+          fail("Hear could not save your account. Contact your System Admin for help.");
+        }
+        if (/error sending confirmation email/i.test(error.message))
+          fail("Hear could not send the confirmation email. Contact your System Admin for help.");
+        if (error.code === "signup_disabled" || error.code === "email_provider_disabled")
+          fail("Email sign-up is disabled. Contact your System Admin for help.");
+        friendly(
+          error,
+          "Reopen your HR invitation and try again. If this continues, contact your System Admin.",
+        );
       }
       // With email confirmation on, Supabase hides existing emails behind a user with no identities.
       if (data.user && data.user.identities?.length === 0)

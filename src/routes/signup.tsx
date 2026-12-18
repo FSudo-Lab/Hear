@@ -26,11 +26,19 @@ export const Route = createFileRoute("/signup")({
 
 function SignUp() {
   const { invite } = Route.useSearch();
+  return invite ? (
+    <AcceptInvitation key={invite} invite={invite} />
+  ) : (
+    <InvitationNeeded linkGiven={false} />
+  );
+}
+
+function AcceptInvitation({ invite }: { invite: string }) {
   const { refresh } = useSession();
   const navigate = useNavigate();
-  const [inv, setInv] = useState<Invitation | null | undefined>(invite ? undefined : null);
+  const [inv, setInv] = useState<Invitation | null | undefined>();
+  const [attempt, setAttempt] = useState(0);
   const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [agreed, setAgreed] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,20 +46,25 @@ function SignUp() {
   const [confirmEmail, setConfirmEmail] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!invite) return;
+    let active = true;
     void getApi()
       .getInvitation(invite)
       .then((i) => {
+        if (!active) return;
         setInv(i);
-        if (i) {
-          setName(i.name);
-          setEmail(i.email);
-        }
+        if (i) setName(i.name);
+      })
+      .catch((err) => {
+        if (active) setError(errorText(err));
       });
-  }, [invite]);
+    return () => {
+      active = false;
+    };
+  }, [invite, attempt]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (!inv || busy) return;
     setError(null);
     if (!agreed) {
       setError("Read and agree to the Terms and Conditions before creating an account.");
@@ -61,10 +74,10 @@ function SignUp() {
     try {
       await getApi().signUp({
         name,
-        email,
+        email: inv.email,
         password,
         acceptTerms: true,
-        ...(inv ? { inviteToken: inv.token } : {}),
+        inviteToken: invite,
       });
       await refresh();
       await navigate({ to: "/dashboard" });
@@ -78,25 +91,44 @@ function SignUp() {
 
   if (confirmEmail) return <CheckYourEmail email={confirmEmail} />;
   // Sign-up is invite-only (H-028.1): no valid invitation, no form.
-  if (inv === null) return <InvitationNeeded linkGiven={!!invite} />;
+  if (inv === null) return <InvitationNeeded linkGiven />;
+  if (!inv)
+    return (
+      <PublicShell>
+        <h1 className="text-4xl font-extrabold">Create your account</h1>
+        {error ? (
+          <div className="mt-6 space-y-4">
+            <FormError>{error}</FormError>
+            <Button
+              onClick={() => {
+                setError(null);
+                setAttempt((n) => n + 1);
+              }}
+            >
+              Try again
+            </Button>
+          </div>
+        ) : (
+          <p role="status" className="mt-2 text-sm text-muted-foreground">
+            Checking your invitation…
+          </p>
+        )}
+      </PublicShell>
+    );
 
   return (
     <PublicShell>
       <h1 className="text-4xl font-extrabold">Create your account</h1>
-      <p className="mt-2 text-sm text-muted-foreground">
-        {inv ? "You were invited to join Hear." : "Checking your invitation…"}
-      </p>
+      <p className="mt-2 text-sm text-muted-foreground">You were invited to join Hear.</p>
 
-      {inv && (
-        <div className="mt-6 flex items-start gap-3 rounded-xl border border-brand/40 bg-secondary px-4 py-3">
-          <MailCheck className="mt-0.5 size-5 shrink-0 text-primary" />
-          <p className="text-sm">
-            <span className="font-semibold">{inv.invitedByLabel}</span> invited you as{" "}
-            <span className="font-semibold">{ROLE_LABEL[inv.role]}</span>. Use{" "}
-            <span className="font-semibold">{inv.email}</span> to accept.
-          </p>
-        </div>
-      )}
+      <div className="mt-6 flex items-start gap-3 rounded-xl border border-brand/40 bg-secondary px-4 py-3">
+        <MailCheck className="mt-0.5 size-5 shrink-0 text-primary" />
+        <p className="min-w-0 break-words text-sm">
+          <span className="font-semibold">{inv.invitedByLabel}</span> invited you as{" "}
+          <span className="font-semibold">{ROLE_LABEL[inv.role]}</span>. Use{" "}
+          <span className="font-semibold">{inv.email}</span> to accept.
+        </p>
+      </div>
 
       <form
         onSubmit={submit}
@@ -114,10 +146,9 @@ function SignUp() {
           label="Work email"
           type="email"
           autoComplete="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          disabled={!!inv}
-          hint={inv ? "Set by your invitation." : undefined}
+          value={inv.email}
+          disabled
+          hint="Set by your invitation."
         />
         <PasswordInput
           label="Password"
@@ -144,11 +175,7 @@ function SignUp() {
             </Link>
           </span>
         </label>
-        <Button
-          type="submit"
-          disabled={busy || inv === undefined || !agreed}
-          className="h-11 w-full text-base"
-        >
+        <Button type="submit" disabled={busy || !agreed} className="h-11 w-full text-base">
           {busy ? "Creating account…" : "Accept invitation"}
           <ArrowRight />
         </Button>

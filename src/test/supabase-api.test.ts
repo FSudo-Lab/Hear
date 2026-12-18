@@ -192,6 +192,23 @@ describe("Supabase backend (H-019)", () => {
     ).rejects.toThrow("Use the email address the invitation was sent to.");
   });
 
+  it.each([
+    ["Database error saving new user", "Hear could not save your account"],
+    ["Error sending confirmation email", "Hear could not send the confirmation email"],
+    ["Unexpected failure", "Reopen your HR invitation"],
+  ])("explains signup failure with a valid invitation: %s", async (message, expected) => {
+    const { sb } = fakeSupabase({ signUp: { error: { message } }, invitation: leoInvite });
+    await expect(
+      createSupabaseApi(sb).signUp({
+        name: leoInvite.name,
+        email: leoInvite.email,
+        password: "longenough",
+        acceptTerms: true,
+        inviteToken: leoInvite.token,
+      }),
+    ).rejects.toThrow(expected);
+  });
+
   it("tells the user to confirm their email when sign-up needs it", async () => {
     const { sb } = fakeSupabase({ signUp: { session: false }, invitation: leoInvite });
     await expect(

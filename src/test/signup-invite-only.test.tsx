@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // H-028.1: sign-up is invite-only. Without a valid invitation the page shows no form.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getApi, HearProvider } from "@/lib/hear";
 
@@ -96,6 +96,22 @@ describe("sign-up page (H-028.1)", () => {
     expect(await screen.findByText("Ask your HR team for an invitation.")).toBeInTheDocument();
     expect(screen.queryByText(/You can still create an employee account/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+  });
+
+  it("keeps the form hidden until a failed lookup succeeds on retry", async () => {
+    const token = await pendingInvitationToken();
+    const lookup = vi.spyOn(getApi(), "getInvitation").mockRejectedValueOnce(new Error("Offline"));
+    try {
+      renderSignUp({ invite: token });
+      expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+      const retry = await screen.findByRole("button", { name: "Try again" });
+      expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+      fireEvent.click(retry);
+      expect(await screen.findByLabelText("Work email")).toHaveValue("invited@demo.com");
+      expect(screen.getByLabelText("Work email")).toBeDisabled();
+    } finally {
+      lookup.mockRestore();
+    }
   });
 
   it("shows the form for a valid invitation", async () => {
