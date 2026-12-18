@@ -81,6 +81,7 @@ import {
   seedCoc,
   seedTerms,
   migrateApproverRole,
+  migrateCompanies,
   migrateDepartments,
   openPendingReports,
   seedDb,
@@ -188,7 +189,8 @@ export function createLocalApi(
       const movedDepartments = migrateDepartments(db);
       const movedApprovers = migrateApproverRole(db);
       const openedReports = openPendingReports(db);
-      if (movedDepartments || movedApprovers || openedReports)
+      const addedCompany = migrateCompanies(db);
+      if (movedDepartments || movedApprovers || openedReports || addedCompany)
         store.set(DB_KEY, JSON.stringify(db));
       if (!db.terms) {
         db.terms = seedTerms(new Date(now()).toISOString());
@@ -230,6 +232,7 @@ export function createLocalApi(
     db.ref.departments.find((d) => d.id === id)?.name ?? null;
   const toProfile = (u: UserRec): Profile => ({
     id: u.id,
+    companyId: u.companyId,
     userCode: u.userCode,
     name: u.name,
     email: u.email,
@@ -781,6 +784,7 @@ export function createLocalApi(
         acceptTerms === true,
         "Read and agree to the Terms and Conditions before creating an account.",
       );
+      need(inviteToken, "Ask your HR team for an invitation."); // invite-only (H-028.1)
       need(name.trim().length >= 2, "Enter your full name.");
       need(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em), "Enter a valid work email.");
       need(password.length >= 8, "Use at least 8 characters for your password.");
@@ -800,6 +804,7 @@ export function createLocalApi(
       const u = await newUser(
         db,
         {
+          companyId: inv!.companyId,
           name: name.trim(),
           email: em,
           role,
@@ -1023,6 +1028,7 @@ export function createLocalApi(
       const person = await newUser(
         db,
         {
+          companyId: u.companyId,
           name: name.trim(),
           email: em,
           role,
@@ -1041,6 +1047,7 @@ export function createLocalApi(
       } else {
         db.invitations.unshift({
           id: uid("inv"),
+          companyId: u.companyId,
           email: em,
           name: person.name,
           role,
@@ -2660,7 +2667,14 @@ export function createLocalApi(
 
   async function newUser(
     db: DB,
-    p: { name: string; email: string; role: Role; departmentId: string | null; position: string },
+    p: {
+      companyId: string;
+      name: string;
+      email: string;
+      role: Role;
+      departmentId: string | null;
+      position: string;
+    },
     password: string,
     approver = false,
   ) {

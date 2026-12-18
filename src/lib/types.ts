@@ -14,8 +14,21 @@ export const ROLE_LABEL: Record<Role, string> = {
   employee: "Employee",
 };
 
+/** A client company. Every account and record belongs to exactly one (H-028). */
+export interface Company {
+  id: string;
+  name: string;
+  /** Short code, 2 to 8 capital letters or digits, e.g. FSUDO. */
+  code: string;
+  logoUrl: string | null;
+  status: "active" | "suspended";
+  createdAt: string;
+}
+
 export interface Profile {
   id: string;
+  /** The company this account belongs to; never changes (H-028). */
+  companyId: string;
   /** Human-readable unique ID, e.g. EMP-0004. Avoids confusion between people with the same name. */
   userCode: string;
   name: string;

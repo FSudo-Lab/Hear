@@ -1,4 +1,5 @@
 import type {
+  Company,
   Category,
   CasePerson,
   Department,
@@ -23,6 +24,8 @@ import { SUGGESTED_TERMS } from "../terms";
 
 export interface UserRec {
   id: string;
+  /** H-028. Older saved data may lack it; migrateCompanies fills it in. */
+  companyId: string;
   userCode: string;
   name: string;
   email: string;
@@ -170,6 +173,7 @@ export interface NotifRec {
 }
 export interface InviteRec {
   id: string;
+  companyId: string;
   email: string;
   name: string;
   role: Role;
@@ -226,6 +230,8 @@ export interface TermsStore {
 export interface DB {
   schema: 1;
   rev: number;
+  /** H-028. Older saved data may lack it; migrateCompanies fills it in. */
+  companies: CompanyRec[];
   users: UserRec[];
   cases: CaseRec[];
   docs: DocRec[];
@@ -355,6 +361,35 @@ export function migrateDepartments(db: DB): boolean {
  * number, cases and history), the H-012.2 tag becomes the privilege, and pending approver
  * invitations become Employee invitations that give the privilege. Returns true when anything changed.
  */
+export type CompanyRec = Company;
+
+/** The demo workspace's company (H-028.1). */
+export const DEMO_COMPANY_ID = "co_demo";
+export const demoCompany = (createdAt: string): CompanyRec => ({
+  id: DEMO_COMPANY_ID,
+  name: "Demo Corp",
+  code: "DEMO",
+  logoUrl: null,
+  status: "active",
+  createdAt,
+});
+
+/** Demo data saved before H-028.1 has no companies: put everything in the demo company. */
+export function migrateCompanies(db: DB): boolean {
+  let changed = false;
+  if (!Array.isArray(db.companies) || db.companies.length === 0) {
+    db.companies = [demoCompany(db.audit?.[0]?.at ?? new Date(0).toISOString())];
+    changed = true;
+  }
+  for (const row of [...db.users, ...db.invitations] as { companyId?: string }[]) {
+    if (!row.companyId) {
+      row.companyId = DEMO_COMPANY_ID;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 export function migrateApproverRole(db: DB): boolean {
   let changed = false;
   for (const u of db.users) {
@@ -433,6 +468,7 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
     approverNumber: number | null = null,
   ): Promise<UserRec> => ({
     id,
+    companyId: DEMO_COMPANY_ID,
     userCode,
     name,
     email,
@@ -574,6 +610,7 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
   return {
     schema: 1,
     rev: 1,
+    companies: [demoCompany(daysAgo(60))],
     users,
     cases: [c1, c2],
     docs: [
