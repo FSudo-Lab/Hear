@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef } from "react";
+import { format } from "date-fns";
 import { Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { HearMark } from "@/components/brand/logo";
 import { PillSelect } from "@/components/case/pill-select";
+import { DatePicker } from "@/components/date-picker";
 import {
   DEFAULT_PAPER_SIZE,
   DOC_FIELDS,
@@ -1115,6 +1117,7 @@ function EffectivityEdit({
   const date = mode === "specific" ? value.slice("Effective on".length).trim() : "";
   const startDate = mode === "suspension_range" ? (range?.[1] ?? "") : "";
   const endDate = mode === "suspension_range" ? (range?.[2] ?? "") : "";
+  const today = format(new Date(), "yyyy-MM-dd");
   const sentence = isValidEffectivity(value, penalty) ? formatEffectivity(value, penalty) : "";
   const options = [
     { value: "immediately", label: "Effective immediately" },
@@ -1145,50 +1148,45 @@ function EffectivityEdit({
           )}
         />
         {mode === "specific" && (
-          <input
-            type="date"
+          <DatePicker
+            id="effectivity-date"
             value={date}
-            onChange={(event) =>
-              onChange(event.target.value ? `Effective on ${event.target.value}` : "Effective on ")
+            onChange={(nextDate) =>
+              onChange(nextDate ? `Effective on ${nextDate}` : "Effective on ")
             }
-            aria-label="Effectivity date"
-            aria-invalid={invalid || undefined}
-            className={cn(
-              "doc-date-input rounded-md border border-[#D6E4F0] px-3 py-2",
-              invalid && "doc-required-empty",
-            )}
+            ariaLabel="Effectivity date"
+            min={today}
+            {...(invalid !== undefined ? { invalid } : {})}
+            {...(popoverBoundary !== undefined ? { collisionBoundary: popoverBoundary } : {})}
+            className="h-10 w-[10.5rem] rounded-md border-[#D6E4F0] px-3 py-2 text-xs"
           />
         )}
         {mode === "suspension_range" && isSuspension && (
           <>
             <label className="flex items-center gap-2 text-xs">
               From
-              <input
-                type="date"
+              <DatePicker
+                id="suspension-start-date"
                 value={startDate}
-                onChange={(event) => onChange(`Effective from ${event.target.value} to ${endDate}`)}
-                aria-label="Suspension start date"
-                aria-invalid={invalid || undefined}
-                className={cn(
-                  "doc-date-input rounded-md border border-[#D6E4F0] px-3 py-2",
-                  invalid && "doc-required-empty",
-                )}
+                onChange={(nextDate) => onChange(`Effective from ${nextDate} to ${endDate}`)}
+                ariaLabel="Suspension start date"
+                {...(endDate ? { max: endDate } : {})}
+                {...(invalid !== undefined ? { invalid } : {})}
+                {...(popoverBoundary !== undefined ? { collisionBoundary: popoverBoundary } : {})}
+                className="h-10 w-[10.5rem] rounded-md border-[#D6E4F0] px-3 py-2 text-xs"
               />
             </label>
             <label className="flex items-center gap-2 text-xs">
               To
-              <input
-                type="date"
+              <DatePicker
+                id="suspension-end-date"
                 value={endDate}
-                onChange={(event) =>
-                  onChange(`Effective from ${startDate} to ${event.target.value}`)
-                }
-                aria-label="Suspension end date"
-                aria-invalid={invalid || undefined}
-                className={cn(
-                  "doc-date-input rounded-md border border-[#D6E4F0] px-3 py-2",
-                  invalid && "doc-required-empty",
-                )}
+                onChange={(nextDate) => onChange(`Effective from ${startDate} to ${nextDate}`)}
+                ariaLabel="Suspension end date"
+                {...(startDate ? { min: startDate } : {})}
+                {...(invalid !== undefined ? { invalid } : {})}
+                {...(popoverBoundary !== undefined ? { collisionBoundary: popoverBoundary } : {})}
+                className="h-10 w-[10.5rem] rounded-md border-[#D6E4F0] px-3 py-2 text-xs"
               />
             </label>
           </>
