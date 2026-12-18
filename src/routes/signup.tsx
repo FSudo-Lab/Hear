@@ -17,7 +17,7 @@ export const Route = createFileRoute("/signup")({
       { title: "Create account — Hear" },
       {
         name: "description",
-        content: "Create your Hear account, or accept an invitation from your System Admin.",
+        content: "Accept your invitation to Hear and create your account.",
       },
     ],
   }),
@@ -46,10 +46,7 @@ function SignUp() {
         if (i) {
           setName(i.name);
           setEmail(i.email);
-        } else
-          setError(
-            "This invitation link is invalid or was already used. You can still create an employee account.",
-          );
+        }
       });
   }, [invite]);
 
@@ -80,14 +77,14 @@ function SignUp() {
   }
 
   if (confirmEmail) return <CheckYourEmail email={confirmEmail} />;
+  // Sign-up is invite-only (H-028.1): no valid invitation, no form.
+  if (inv === null) return <InvitationNeeded linkGiven={!!invite} />;
 
   return (
     <PublicShell>
       <h1 className="text-4xl font-extrabold">Create your account</h1>
       <p className="mt-2 text-sm text-muted-foreground">
-        {inv
-          ? "You were invited to join Hear."
-          : "Accounts start as Employee. HR accounts are created by invitation from the System Admin or HR."}
+        {inv ? "You were invited to join Hear." : "Checking your invitation…"}
       </p>
 
       {inv && (
@@ -152,7 +149,7 @@ function SignUp() {
           disabled={busy || inv === undefined || !agreed}
           className="h-11 w-full text-base"
         >
-          {busy ? "Creating account…" : inv ? "Accept invitation" : "Create account"}
+          {busy ? "Creating account…" : "Accept invitation"}
           <ArrowRight />
         </Button>
         <p className="text-center text-sm text-muted-foreground">
@@ -162,6 +159,35 @@ function SignUp() {
           </Link>
         </p>
       </form>
+    </PublicShell>
+  );
+}
+
+/** Shown instead of the form when there is no invitation, or the link is invalid or used. */
+function InvitationNeeded({ linkGiven }: { linkGiven: boolean }) {
+  return (
+    <PublicShell>
+      <h1 className="text-4xl font-extrabold">Create your account</h1>
+      <div className="mt-6 space-y-5 rounded-2xl border border-border bg-card p-5 shadow-[var(--shadow-card)] sm:p-6">
+        <div className="flex items-start gap-3">
+          <MailCheck className="mt-0.5 size-5 shrink-0 text-primary" />
+          <div className="min-w-0 space-y-1 text-sm">
+            <p className="font-semibold">Ask your HR team for an invitation.</p>
+            <p className="text-muted-foreground">
+              {linkGiven
+                ? "This invitation link is invalid or was already used. "
+                : "Hear accounts are created by invitation. "}
+              Invitations arrive by email: open the link in the email to create your account.
+            </p>
+          </div>
+        </div>
+        <p className="text-center text-sm text-muted-foreground">
+          Already have an account?{" "}
+          <Link to="/signin" className="font-semibold text-primary hover:underline">
+            Sign in
+          </Link>
+        </p>
+      </div>
     </PublicShell>
   );
 }

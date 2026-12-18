@@ -124,10 +124,7 @@ function SignIn() {
           <ArrowRight />
         </Button>
         <p className="text-center text-sm text-muted-foreground">
-          New here?{" "}
-          <Link to="/signup" className="font-semibold text-primary hover:underline">
-            Create an account
-          </Link>
+          New here? Ask your HR team for an invitation.
         </p>
       </form>
 
