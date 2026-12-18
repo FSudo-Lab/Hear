@@ -537,6 +537,12 @@ export interface AssistReply {
   draft?: { kind: DocKind; fields: Record<string, string> };
 }
 
+/** An email Hear sends itself. The server looks up who it goes to. */
+export type EmailRequest =
+  | { kind: "account"; email: string; temporaryPassword: string }
+  | { kind: "case"; token: string }
+  | { kind: "reported"; code: string };
+
 /** The single API contract used by every screen. */
 export interface HearApi {
   // auth
@@ -581,6 +587,12 @@ export interface HearApi {
     giveApprover?: boolean;
   }): Promise<{ profile: Profile; tempPassword: string } | Invitation>;
   listInvitations(): Promise<Invitation[]>;
+  /**
+   * Sends one of Hear's own emails. The server finds the recipient and checks that the
+   * signed-in person may send it: HR or the System Admin for a new account's temporary
+   * password, case managers for a case invitation, the reporter for the reported notice.
+   */
+  sendEmail(input: EmailRequest): Promise<void>;
   updateAccount(
     id: string,
     patch: Partial<Pick<Profile, "name" | "position" | "departmentId" | "active">>,

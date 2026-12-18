@@ -1068,6 +1068,32 @@ export function createLocalApi(
       return { profile: toProfile(person), tempPassword };
     },
 
+    async sendEmail(input) {
+      // Same checks as email_to_send() on Supabase. The demo has no mail server, so nothing
+      // leaves the browser.
+      const db = await load();
+      const u = me(db);
+      if (input.kind === "account") {
+        need(u.role === "admin" || u.role === "hr", "You cannot send invitations.");
+        const em = input.email.trim().toLowerCase();
+        const t = db.users.find((x) => x.email.toLowerCase() === em && x.companyId === u.companyId);
+        need(t?.mustChangePassword, "This account no longer has a temporary password to send.");
+      } else if (input.kind === "case") {
+        const inv = db.caseInvites?.find(
+          (x) => x.token === input.token && !x.acceptedAt && !x.removedAt,
+        );
+        need(inv, "This invitation was accepted or removed.");
+        const { c, rel } = getCaseFor(db, inv!.caseId, u);
+        need(permsFor(db, c, u, rel).manageParticipants, "Only HR can invite people to a case.");
+      } else {
+        const code = input.code.trim().toUpperCase();
+        need(
+          db.cases.some((x) => x.code === code && x.reporterId === u.id),
+          "Only the person who filed this report can send this notice.",
+        );
+      }
+    },
+
     async listInvitations() {
       const db = await load();
       const u = me(db);

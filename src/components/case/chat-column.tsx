@@ -7,8 +7,13 @@ import { useRun } from "@/components/case/use-run";
 import { cn } from "@/lib/utils";
 import { getApi, useHear, useSession } from "@/lib/hear";
 import { fmtDateTime, timeAgo } from "@/lib/format";
-import { sendCaseInviteEmail } from "@/lib/invite-email";
-import { CASE_INVITE_ROLE_LABEL, type CaseInviteResult, type CaseInviteRole, type CaseView, type Channel } from "@/lib/types";
+import {
+  CASE_INVITE_ROLE_LABEL,
+  type CaseInviteResult,
+  type CaseInviteRole,
+  type CaseView,
+  type Channel,
+} from "@/lib/types";
 
 /**
  * Two separate conversations: the private reporter–HR thread (only those two sides)
@@ -211,7 +216,9 @@ function Participants({ c }: { c: CaseView }) {
   const [role, setRole] = useState<CaseInviteRole>("witness");
   const { run, busy } = useRun();
   const inChat = new Set(c.participants.map((x) => x.id));
-  const pendingIds = new Set(c.invites.filter((invite) => invite.status === "pending").map((invite) => invite.userId));
+  const pendingIds = new Set(
+    c.invites.filter((invite) => invite.status === "pending").map((invite) => invite.userId),
+  );
   const pending = c.invites.filter((invite) => invite.status === "pending");
   const options = (people.data ?? [])
     .filter(
@@ -241,17 +248,7 @@ function Participants({ c }: { c: CaseView }) {
       if (!result?.sent || !result.invite) {
         throw new Error(result?.message ?? "The invitation was not sent.");
       }
-      await sendCaseInviteEmail({
-        data: {
-          to: result.invite.email,
-          name: result.invite.name,
-          invitedBy: session?.user.name ?? "HR",
-          code: result.invite.code,
-          role: result.invite.role,
-          caseId: c.id,
-          token: result.invite.token,
-        },
-      });
+      await getApi().sendEmail({ kind: "case", token: result.invite.token });
     }, "Invitation email sent.");
     if (sent) {
       setPick("");
@@ -322,18 +319,7 @@ function Participants({ c }: { c: CaseView }) {
                       disabled={busy}
                       onClick={() =>
                         void run(
-                          () =>
-                            sendCaseInviteEmail({
-                              data: {
-                                to: invite.email,
-                                name: invite.name,
-                                invitedBy: session?.user.name ?? "HR",
-                                code: c.code,
-                                role: invite.role,
-                                caseId: c.id,
-                                token: invite.token,
-                              },
-                            }),
+                          () => getApi().sendEmail({ kind: "case", token: invite.token }),
                           "Invitation email sent.",
                         )
                       }
@@ -346,10 +332,7 @@ function Participants({ c }: { c: CaseView }) {
                       className="h-8 rounded-xl"
                       disabled={busy}
                       onClick={() =>
-                        void run(
-                          () => getApi().removeCaseInvite(invite.id),
-                          "Invitation removed.",
-                        )
+                        void run(() => getApi().removeCaseInvite(invite.id), "Invitation removed.")
                       }
                     >
                       Remove

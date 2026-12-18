@@ -533,6 +533,20 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
       return { profile: toProfile(made.profile, false), tempPassword: made.tempPassword };
     },
 
+    async sendEmail(input) {
+      // The send-email Edge Function holds the mail settings, so no clone needs them (H-028.1).
+      const { error } = await sb.functions.invoke("send-email", { body: input });
+      if (!error) return;
+      let msg = "";
+      try {
+        const context = (error as { context?: Response }).context;
+        msg = ((await context?.json()) as { error?: string } | undefined)?.error ?? "";
+      } catch {
+        msg = "";
+      }
+      fail(msg || "The email could not be sent. Check your connection and try again.");
+    },
+
     async listInvitations() {
       const { data, error } = await sb
         .from("invitations")

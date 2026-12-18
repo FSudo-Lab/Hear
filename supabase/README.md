@@ -97,6 +97,29 @@ paste the whole file into the message body:
 
 The files are not deployed with the app: after changing one, paste it again.
 
+## App emails
+
+Account invitations (temporary password), case invitations and the notice to a
+reported employee are sent by the `send-email` Edge Function
+(`supabase/functions/send-email`) through the Apps Script web app in
+`apps-script/Code.gs`. The Apps Script URL is a Supabase secret, so no clone,
+Lovable preview or host needs it in `.env`. The browser only names the email
+(which account, invitation or case); `email_to_send()` checks that the
+signed-in person may send it and returns the recipient from the database.
+
+After the migrations are applied, someone with access to the project runs once:
+
+```sh
+npx supabase login
+npx supabase secrets set --project-ref qeaxlceivvlsttcdhtjl APPS_SCRIPT_WEB_APP_URL=https://script.google.com/macros/s/<deployment>/exec
+npx supabase functions deploy send-email --project-ref qeaxlceivvlsttcdhtjl --no-verify-jwt
+```
+
+`--no-verify-jwt` is safe: `email_to_send()` refuses anyone not signed in.
+Optional secrets: `HEAR_APP_URL` (where email links point, default
+`https://hear.fsudolab.com`) and `HEAR_SENDER_NAME` (default `Hear`).
+Redeploy the function after changing `supabase/functions/`.
+
 ## Rules worth knowing
 
 - Sign-up is invite-only (H-028.1). The database sets the role and the company
