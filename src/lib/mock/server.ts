@@ -242,6 +242,7 @@ export function createLocalApi(
     createdAt: u.createdAt,
     hasSignature: !!u.signature,
     notificationPrefs: u.notificationPrefs,
+    reportLayout: u.reportLayout ?? "onepage",
     termsAcceptance:
       u.termsAcceptedVersion != null && u.termsAcceptedAt
         ? { version: u.termsAcceptedVersion, acceptedAt: u.termsAcceptedAt }
@@ -898,16 +899,20 @@ export function createLocalApi(
       if (patch.departmentId !== undefined) u.departmentId = patch.departmentId;
       if (patch.notificationPrefs)
         u.notificationPrefs = { ...u.notificationPrefs, ...patch.notificationPrefs };
+      if (patch.reportLayout) u.reportLayout = patch.reportLayout;
+      const layoutOnly = Object.keys(patch).length === 1 && !!patch.reportLayout;
       const prefsOnly =
         patch.notificationPrefs &&
         patch.name === undefined &&
         patch.position === undefined &&
         patch.departmentId === undefined;
-      recordActivity(
-        db,
-        u.id,
-        prefsOnly ? "Updated notification preferences" : "Updated profile details",
-      );
+      // Switching the report form layout is a view choice, not activity worth listing (H-027).
+      if (!layoutOnly)
+        recordActivity(
+          db,
+          u.id,
+          prefsOnly ? "Updated notification preferences" : "Updated profile details",
+        );
       commit(db);
       return toProfile(u);
     },

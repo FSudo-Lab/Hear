@@ -6,6 +6,7 @@ import type {
   DocKind,
   DocStatus,
   NotificationPrefs,
+  ReportLayout,
   RefItem,
   ReporterNameVisibility,
   Role,
@@ -37,6 +38,8 @@ export interface UserRec {
   passwordHash: string;
   signature: string | null;
   notificationPrefs: NotificationPrefs;
+  /** Absent until the person picks a report form layout (H-027). */
+  reportLayout?: ReportLayout;
   resetToken: string | null;
   /** Absent on accounts created before terms were added. */
   termsAcceptedVersion?: number | null;

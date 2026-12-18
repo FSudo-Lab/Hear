@@ -14,6 +14,9 @@ export const ROLE_LABEL: Record<Role, string> = {
   employee: "Employee",
 };
 
+/** How "File a report" is laid out on wide screens (H-027). Narrow screens always stack. */
+export type ReportLayout = "scroll" | "onepage";
+
 export interface Profile {
   id: string;
   /** Human-readable unique ID, e.g. EMP-0004. Avoids confusion between people with the same name. */
@@ -31,6 +34,8 @@ export interface Profile {
   createdAt: string;
   hasSignature: boolean;
   notificationPrefs: NotificationPrefs;
+  /** The report form layout this person last chose. */
+  reportLayout: ReportLayout;
   /** Null until this account accepts the current terms. */
   termsAcceptance: TermsAcceptance | null;
   /** True until they replace the temporary password from an invitation. */
@@ -545,7 +550,9 @@ export interface HearApi {
   /** Replaces the invitation password. Only works while mustChangePassword is set. */
   completeTemporaryPassword(next: string): Promise<Session>;
   updateProfile(
-    patch: Partial<Pick<Profile, "name" | "position" | "departmentId" | "notificationPrefs">>,
+    patch: Partial<
+      Pick<Profile, "name" | "position" | "departmentId" | "notificationPrefs" | "reportLayout">
+    >,
   ): Promise<Profile>;
   saveSignature(dataUrl: string | null): Promise<void>;
 
