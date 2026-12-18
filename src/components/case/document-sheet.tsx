@@ -211,6 +211,7 @@ export function DocumentSheet({
   tried = false,
   violationOptions = [],
   onViolationsChange,
+  popoverBoundary,
 }: {
   kind: DocKind;
   fields: Record<string, string>;
@@ -225,6 +226,7 @@ export function DocumentSheet({
   tried?: boolean;
   violationOptions?: Array<{ value: string; label: string; description: string }>;
   onViolationsChange?: (violations: NodViolation[]) => void;
+  popoverBoundary?: Element | null;
 }) {
   const f = (k: string) => fields[k]?.trim() ?? "";
   const specificFacts =
@@ -681,6 +683,9 @@ export function DocumentSheet({
                                 {editable ? (
                                   <PillSelect
                                     ariaLabel={`Violation ${index + 1} code or section`}
+                                    {...(popoverBoundary
+                                      ? { collisionBoundary: popoverBoundary }
+                                      : {})}
                                     value={violation.article}
                                     selectedLabel={violation.article || undefined}
                                     showFullOptionLabels
@@ -790,6 +795,7 @@ export function DocumentSheet({
                 {editable ? (
                   <PillSelect
                     ariaLabel="Decision or penalty"
+                    {...(popoverBoundary ? { collisionBoundary: popoverBoundary } : {})}
                     value={f("penalty")}
                     placeholder="Choose decision / penalty"
                     invalid={tried && requiredKeys.includes("penalty") && !f("penalty")}
@@ -817,6 +823,7 @@ export function DocumentSheet({
                   <EffectivityEdit
                     value={f("effectivity")}
                     penalty={f("penalty")}
+                    popoverBoundary={popoverBoundary ?? null}
                     invalid={
                       tried &&
                       requiredKeys.includes("effectivity") &&
@@ -1085,11 +1092,13 @@ function EffectivityEdit({
   penalty,
   invalid,
   onChange,
+  popoverBoundary,
 }: {
   value: string;
   penalty: string;
   invalid?: boolean;
   onChange: (value: string) => void;
+  popoverBoundary?: Element | null;
 }) {
   const isSuspension = isSuspensionDecision(penalty);
   const range = /^Effective from (.*?) to(?: (.*))?$/.exec(value);
@@ -1118,6 +1127,7 @@ function EffectivityEdit({
       <div className="no-print flex flex-wrap items-center gap-2">
         <PillSelect
           ariaLabel="Effectivity"
+          {...(popoverBoundary ? { collisionBoundary: popoverBoundary } : {})}
           value={mode}
           placeholder="Choose effectivity"
           invalid={invalid}

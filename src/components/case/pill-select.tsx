@@ -24,6 +24,7 @@ export function PillSelect<T extends string>({
   invalid,
   disabled = false,
   className,
+  collisionBoundary,
 }: {
   id?: string;
   value: T | "";
@@ -36,6 +37,7 @@ export function PillSelect<T extends string>({
   invalid?: boolean;
   disabled?: boolean;
   className?: string;
+  collisionBoundary?: Element | null;
 }) {
   const [open, setOpen] = useState(false);
   const current = options.find((o) => o.value === value);
@@ -64,8 +66,12 @@ export function PillSelect<T extends string>({
       </PopoverTrigger>
       <PopoverContent
         align={showFullOptionLabels ? "start" : "end"}
+        sticky="always"
+        hideWhenDetached={!!collisionBoundary}
+        updatePositionStrategy="always"
+        {...(collisionBoundary ? { collisionBoundary } : {})}
         className={cn(
-          "max-h-[var(--radix-popper-available-height)] w-[max(var(--radix-popover-trigger-width),10rem)] overflow-y-auto overscroll-contain rounded-2xl border-border bg-card p-1.5 shadow-lg",
+          "max-h-[min(var(--radix-popper-available-height),calc(100dvh-2rem))] w-[max(var(--radix-popover-trigger-width),10rem)] overflow-y-auto overscroll-contain rounded-2xl border-border bg-card p-1.5 shadow-lg",
           showFullOptionLabels && "w-[min(24rem,calc(100vw-2rem))]",
         )}
       >
