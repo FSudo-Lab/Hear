@@ -14,6 +14,9 @@ export function DatePicker({
   min,
   max,
   invalid,
+  ariaLabel,
+  className,
+  collisionBoundary,
 }: {
   id: string;
   value: string;
@@ -21,6 +24,9 @@ export function DatePicker({
   min?: string | undefined;
   max?: string | undefined;
   invalid?: boolean;
+  ariaLabel?: string;
+  className?: string;
+  collisionBoundary?: Element | null;
 }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -28,6 +34,7 @@ export function DatePicker({
   useEffect(() => {
     if (!open || !triggerRef.current) return;
 
+    if (typeof IntersectionObserver === "undefined") return;
     const trigger = triggerRef.current;
     const scrollContainer = trigger.closest("#app-main");
     const label = trigger.labels?.[0] ?? trigger;
@@ -58,10 +65,12 @@ export function DatePicker({
           ref={triggerRef}
           id={id}
           type="button"
+          aria-label={ariaLabel}
           aria-invalid={invalid || undefined}
           className={cn(
             inputClass,
             "flex items-center justify-between gap-2 text-left cursor-pointer data-[state=open]:border-brand",
+            className,
             invalid && "border-destructive",
           )}
         >
@@ -73,7 +82,11 @@ export function DatePicker({
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        collisionBoundary={triggerRef.current?.closest("#app-main") ?? null}
+        collisionBoundary={
+          collisionBoundary !== undefined
+            ? collisionBoundary
+            : (triggerRef.current?.closest("#app-main") ?? null)
+        }
         hideWhenDetached
         onCloseAutoFocus={(event) => {
           if (closedByScroll.current) {
