@@ -31,7 +31,8 @@ are read-only and are written through functions added in each feature's ticket.
    `20261217000000_h019_2_reports.sql`, then
    `20261218000000_h019_2_notices.sql`, then
    `20261219000000_h019_2_everything_else.sql`, then
-   `20261221000000_h021_1_no_approver_alert.sql`. With the Supabase CLI linked to the
+   `20261221000000_h021_1_no_approver_alert.sql`, then
+   `20261223000000_h028_1_companies.sql`. With the Supabase CLI linked to the
    project, `supabase db push` does the same.
 
    **Report options.** Run `seed/demo_reference.sql` for the same categories,
@@ -50,7 +51,17 @@ are read-only and are written through functions added in each feature's ticket.
    `VITE_SUPABASE_ANON_KEY` (the publishable key) from **Project Settings →
    API**, then restart `npm run dev`. `.env` is git-ignored. Never put the
    `service_role` (secret) key in `.env`, `project.ts` or anywhere in the app.
-5. **First System Admin.** Sign up once in the app, then run in the SQL Editor:
+5. **First System Admin.** Sign-up is invite-only (H-028.1), and an invitation
+   cannot be for System Admin. Create an HR invitation in the SQL Editor:
+
+   ```sql
+   insert into public.invitations (email, name, role)
+   values ('you@company.com', 'Your Name', 'hr')
+   returning token;
+   ```
+
+   Open `<site>/signup?invite=<token>` and create the account with that email.
+   Then make it the System Admin:
 
    ```sql
    update public.profiles set role = 'admin' where email = 'you@company.com';

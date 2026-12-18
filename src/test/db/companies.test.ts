@@ -104,3 +104,54 @@ describe("companies (H-028.1)", () => {
     ).rejects.toThrow();
   }, 60_000);
 });
+
+/** The auth.users insert Supabase sign-up makes; handle_new_user() runs on it. */
+function insertAuthUser(email: string, meta: Record<string, string>) {
+  const json = JSON.stringify({ name: "Test Person", ...meta }).replace(/'/g, "''");
+  return `insert into auth.users (id, email, raw_user_meta_data)
+          values (gen_random_uuid(), '${email}', '${json}'::jsonb)`;
+}
+
+describe("invite-only sign-up (H-028.1)", () => {
+  it("refuses an account without an invitation", async () => {
+    const db = await openDb();
+    await expect(db.sql(insertAuthUser("x@acme.test", {}))).rejects.toThrow(
+      "Ask your HR team for an invitation.",
+    );
+  }, 60_000);
+
+  it("creates an account from an invitation sent before the migration, in that company", async () => {
+    const db = await openDb({ until: "20261221000000" });
+    const [inv] = await db.sql<{ token: string }>(
+      "insert into public.invitations (email, name, role) values ('old@acme.test', 'Old Invite', 'hr') returning token",
+    );
+    await db.migrate("20261223000000");
+    await db.sql(insertAuthUser("old@acme.test", { invite_token: inv!.token }));
+    expect(
+      await db.sql(
+        "select p.role::text as role, c.code from public.profiles p join public.companies c on c.id = p.company_id where p.email = 'old@acme.test'",
+      ),
+    ).toEqual([{ role: "hr", code: "FSUDO" }]);
+  }, 60_000);
+
+  it("still lets HR add an account with a temporary password, in HR's company", async () => {
+    const db = await openDb();
+    await db.seedAccounts();
+    const hr = await db.userId("hr@demo.com");
+    await db.as(
+      hr,
+      "select public.create_account('New Person', 'new@acme.test', 'employee', null, false)",
+    );
+    expect(
+      await db.sql(
+        "select c.code from public.profiles p join public.companies c on c.id = p.company_id where p.email = 'new@acme.test'",
+      ),
+    ).toEqual([{ code: "FSUDO" }]);
+  }, 60_000);
+
+  it("runs the demo accounts seed under invite-only sign-up", async () => {
+    const db = await openDb();
+    await db.seedAccounts();
+    expect(await db.sql("select count(*)::int as n from public.profiles")).toEqual([{ n: 8 }]);
+  }, 60_000);
+});

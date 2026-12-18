@@ -16,6 +16,7 @@ do $$
 declare
   acct record;
   uid uuid;
+  v_token text;
 begin
   for acct in
     select * from (values
@@ -37,6 +38,12 @@ begin
 
     uid := gen_random_uuid();
 
+    -- Sign-up is invite-only (H-028.1). Invitations cannot be for System Admin, so every
+    -- account is invited as Employee and gets its demo role below.
+    insert into public.invitations (email, name, role)
+    values (acct.email, acct.name, 'employee')
+    returning token into v_token;
+
     -- The auth user, already confirmed so it can sign in at once. Empty strings
     -- (not NULL) in the token columns are what Supabase Auth expects.
     insert into auth.users (
@@ -47,7 +54,7 @@ begin
       '00000000-0000-0000-0000-000000000000', uid, 'authenticated', 'authenticated',
       acct.email, extensions.crypt('hear1234', extensions.gen_salt('bf')), now(),
       '{"provider":"email","providers":["email"]}'::jsonb,
-      jsonb_build_object('name', acct.name), now(), now(),
+      jsonb_build_object('name', acct.name, 'invite_token', v_token), now(), now(),
       '', '', '', ''
     );
 
