@@ -24,6 +24,8 @@ export interface Company {
   status: "active" | "suspended";
   createdAt: string;
 }
+/** How "File a report" is laid out on wide screens (H-027). Narrow screens always stack. */
+export type ReportLayout = "scroll" | "onepage";
 
 export interface Profile {
   id: string;
@@ -44,6 +46,8 @@ export interface Profile {
   createdAt: string;
   hasSignature: boolean;
   notificationPrefs: NotificationPrefs;
+  /** The report form layout this person last chose. */
+  reportLayout: ReportLayout;
   /** Null until this account accepts the current terms. */
   termsAcceptance: TermsAcceptance | null;
   /** True until they replace the temporary password from an invitation. */
@@ -454,6 +458,14 @@ export interface AuditEntry {
   action: string;
 }
 
+export interface MaintenanceStatus {
+  enabled: boolean;
+  message: string | null;
+  expectedEndAt: string | null;
+  changedAt: string | null;
+  changedByLabel: string | null;
+}
+
 export type ActivityFilter = "all" | "mine" | "employee" | "approver";
 
 export interface ActivityLogEntry {
@@ -545,6 +557,14 @@ export type EmailRequest =
 
 /** The single API contract used by every screen. */
 export interface HearApi {
+  // system
+  getMaintenance(): Promise<MaintenanceStatus>;
+  setMaintenance(input: {
+    enabled: boolean;
+    message?: string | null;
+    expectedEndAt?: string | null;
+  }): Promise<MaintenanceStatus>;
+
   // auth
   getSession(): Promise<Session | null>;
   signIn(email: string, password: string): Promise<Session>;
@@ -564,7 +584,9 @@ export interface HearApi {
   /** Replaces the invitation password. Only works while mustChangePassword is set. */
   completeTemporaryPassword(next: string): Promise<Session>;
   updateProfile(
-    patch: Partial<Pick<Profile, "name" | "position" | "departmentId" | "notificationPrefs">>,
+    patch: Partial<
+      Pick<Profile, "name" | "position" | "departmentId" | "notificationPrefs" | "reportLayout">
+    >,
   ): Promise<Profile>;
   saveSignature(dataUrl: string | null): Promise<void>;
 

@@ -44,6 +44,7 @@ import type {
   HearApi,
   Invitation,
   LogEntry,
+  MaintenanceStatus,
   Message,
   PersonRef,
   Profile,
@@ -190,7 +191,15 @@ export function createLocalApi(
       const movedApprovers = migrateApproverRole(db);
       const openedReports = openPendingReports(db);
       const addedCompany = migrateCompanies(db);
-      if (movedDepartments || movedApprovers || openedReports || addedCompany)
+      const addedMaintenance = !db.maintenance;
+      db.maintenance ??= {
+        enabled: false,
+        message: null,
+        expectedEndAt: null,
+        changedAt: null,
+        changedByLabel: null,
+      };
+      if (movedDepartments || movedApprovers || openedReports || addedCompany || addedMaintenance)
         store.set(DB_KEY, JSON.stringify(db));
       if (!db.terms) {
         db.terms = seedTerms(new Date(now()).toISOString());
@@ -219,6 +228,10 @@ export function createLocalApi(
   function me(db: DB): UserRec {
     const u = current(db);
     if (!u) throw new HearError("Your session ended. Sign in again to continue.");
+    need(
+      !db.maintenance?.enabled || u.role === "admin",
+      "Hear is under maintenance. Please try again later.",
+    );
     return u;
   }
   const need = (cond: unknown, msg: string) => {
@@ -245,6 +258,7 @@ export function createLocalApi(
     createdAt: u.createdAt,
     hasSignature: !!u.signature,
     notificationPrefs: u.notificationPrefs,
+    reportLayout: u.reportLayout ?? "onepage",
     termsAcceptance:
       u.termsAcceptedVersion != null && u.termsAcceptedAt
         ? { version: u.termsAcceptedVersion, acceptedAt: u.termsAcceptedAt }
@@ -761,6 +775,38 @@ export function createLocalApi(
 
   // ---------- API ----------
   const api: HearApi = {
+    async getMaintenance(): Promise<MaintenanceStatus> {
+      const db = await load();
+      return { ...db.maintenance! };
+    },
+
+    async setMaintenance(input) {
+      const db = await load();
+      const u = current(db);
+      need(u, "Your session ended. Sign in again to continue.");
+      need(u!.role === "admin", "Only the System Admin can manage maintenance mode.");
+      need(
+        !input.message || input.message.trim().length <= 500,
+        "Keep the maintenance message to 500 characters or fewer.",
+      );
+      if (input.enabled && input.expectedEndAt)
+        need(
+          Date.parse(input.expectedEndAt) > now(),
+          "Choose a future date and time for the expected end.",
+        );
+      const status: MaintenanceStatus = {
+        enabled: input.enabled,
+        message: input.enabled ? input.message?.trim() || null : null,
+        expectedEndAt: input.enabled ? (input.expectedEndAt ?? null) : null,
+        changedAt: iso(),
+        changedByLabel: u!.name,
+      };
+      db.maintenance = status;
+      audit(db, u!.id, `${input.enabled ? "Turned on" : "Turned off"} maintenance mode`);
+      commit(db);
+      return { ...status };
+    },
+
     async getSession() {
       const db = await load();
       const u = current(db);
@@ -779,6 +825,7 @@ export function createLocalApi(
 
     async signUp({ name, email, password, inviteToken, acceptTerms }) {
       const db = await load();
+      need(!db.maintenance?.enabled, "Hear is under maintenance. Sign-up is temporarily closed.");
       const em = email.trim().toLowerCase();
       need(
         acceptTerms === true,
@@ -834,6 +881,7 @@ export function createLocalApi(
 
     async getInvitation(token) {
       const db = await load();
+      need(!db.maintenance?.enabled, "Hear is under maintenance. Sign-up is temporarily closed.");
       const i = db.invitations.find((x) => x.token === token && !x.acceptedAt);
       return i ? toInvitation(db, i) : null;
     },
@@ -903,16 +951,20 @@ export function createLocalApi(
       if (patch.departmentId !== undefined) u.departmentId = patch.departmentId;
       if (patch.notificationPrefs)
         u.notificationPrefs = { ...u.notificationPrefs, ...patch.notificationPrefs };
+      if (patch.reportLayout) u.reportLayout = patch.reportLayout;
+      const layoutOnly = Object.keys(patch).length === 1 && !!patch.reportLayout;
       const prefsOnly =
         patch.notificationPrefs &&
         patch.name === undefined &&
         patch.position === undefined &&
         patch.departmentId === undefined;
-      recordActivity(
-        db,
-        u.id,
-        prefsOnly ? "Updated notification preferences" : "Updated profile details",
-      );
+      // Switching the report form layout is a view choice, not activity worth listing (H-027).
+      if (!layoutOnly)
+        recordActivity(
+          db,
+          u.id,
+          prefsOnly ? "Updated notification preferences" : "Updated profile details",
+        );
       commit(db);
       return toProfile(u);
     },

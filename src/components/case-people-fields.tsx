@@ -35,9 +35,9 @@ export function CasePeopleFields({
           Witnesses, affected people or others involved.
         </p>
       </div>
-      {/* On laptop screens (H-025) a long list scrolls inside its own area. */}
+      {/* In the one-page report form (H-025) a long list scrolls inside its own area. */}
       {value.length > 0 && (
-        <div className="space-y-3 xl:min-h-28 xl:flex-1 xl:overflow-y-auto xl:overscroll-contain xl:pr-1">
+        <div className="space-y-3 onepage:min-h-28 onepage:flex-1 onepage:overflow-y-auto onepage:overscroll-contain onepage:pr-1">
           {value.map((p, index) => (
             <div key={p.key} className="space-y-3 rounded-xl border border-border p-4">
               <div className="flex items-center justify-between gap-2">

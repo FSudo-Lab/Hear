@@ -7,6 +7,7 @@ import type {
   DocKind,
   DocStatus,
   NotificationPrefs,
+  ReportLayout,
   RefItem,
   ReporterNameVisibility,
   Role,
@@ -18,6 +19,7 @@ import type {
   CocSection,
   PolicyRef,
   TermsSection,
+  MaintenanceStatus,
 } from "../types";
 import { CODE_OF_CONDUCT } from "../documents";
 import { SUGGESTED_TERMS } from "../terms";
@@ -40,6 +42,8 @@ export interface UserRec {
   passwordHash: string;
   signature: string | null;
   notificationPrefs: NotificationPrefs;
+  /** Absent until the person picks a report form layout (H-027). */
+  reportLayout?: ReportLayout;
   resetToken: string | null;
   /** Absent on accounts created before terms were added. */
   termsAcceptedVersion?: number | null;
@@ -246,6 +250,7 @@ export interface DB {
   settings?: CompanySettings;
   terms?: TermsStore;
   coc?: CocStore;
+  maintenance?: MaintenanceStatus;
   ref: {
     categories: Category[];
     departments: Department[];
@@ -611,6 +616,13 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
     schema: 1,
     rev: 1,
     companies: [demoCompany(daysAgo(60))],
+    maintenance: {
+      enabled: false,
+      message: null,
+      expectedEndAt: null,
+      changedAt: null,
+      changedByLabel: null,
+    },
     users,
     cases: [c1, c2],
     docs: [

@@ -1267,3 +1267,24 @@ describe("Auto-send reports to all approvers (H-021)", () => {
     expect(view.permissions.decideReport).toBe(true);
   });
 });
+
+describe("report form layout (H-027)", () => {
+  it("starts on One page and remembers each person's own choice on their next sign-in", async () => {
+    const ethan = await as("ethan@demo.com");
+    expect((await ethan.getSession())!.user.reportLayout).toBe("onepage");
+    const saved = await ethan.updateProfile({ reportLayout: "scroll" });
+    expect(saved.reportLayout).toBe("scroll");
+    const again = (await (await as("ethan@demo.com")).getSession())!.user;
+    expect(again.reportLayout).toBe("scroll");
+    expect((await (await as("mia@demo.com")).getSession())!.user.reportLayout).toBe("onepage");
+  });
+
+  it("does not list a layout switch in recent activity", async () => {
+    const hr = await as("hr@demo.com");
+    const before = await hr.listActivityLog();
+    await hr.updateProfile({ reportLayout: "scroll" });
+    expect(await hr.listActivityLog()).toEqual(before);
+    await hr.updateProfile({ position: "Lead" });
+    expect((await hr.listActivityLog()).length).toBe(before.length + 1);
+  });
+});

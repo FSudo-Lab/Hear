@@ -10,6 +10,7 @@ function fakeSupabase(opts: {
   signUp?: { session?: boolean; identities?: number; error?: { message: string } };
   invitation?: object | null;
   terms?: object;
+  maintenance?: object;
   signUpCalls?: unknown[];
   rpcError?: { message: string };
 }) {
@@ -26,7 +27,9 @@ function fakeSupabase(opts: {
         ? Object.fromEntries(
             Object.entries(opts.signatures ?? {}).map(([k, v]) => [k, { data_url: v }]),
           )
-        : {};
+        : table === "site_maintenance"
+          ? { true: opts.maintenance ?? { enabled: false } }
+          : {};
   const sb = {
     auth: {
       getSession: async () => ({ data: { session } }),
@@ -68,6 +71,10 @@ function fakeSupabase(opts: {
           return q;
         },
         maybeSingle: async () => ({
+          data: (rows(table) as Record<string, object>)[id] ?? null,
+          error: null,
+        }),
+        single: async () => ({
           data: (rows(table) as Record<string, object>)[id] ?? null,
           error: null,
         }),
@@ -121,6 +128,36 @@ const profile = (over: object = {}) => ({
 });
 
 describe("Supabase backend (H-019)", () => {
+  it("reads maintenance status without requiring a signed-in user", async () => {
+    const { sb } = fakeSupabase({
+      maintenance: {
+        enabled: true,
+        message: "Deploying",
+        expected_end_at: "2026-12-18T10:00:00.000Z",
+        changed_at: "2026-12-18T09:00:00.000Z",
+        changed_by_label: "Alex Admin",
+      },
+    });
+    await expect(createSupabaseApi(sb).getMaintenance()).resolves.toMatchObject({
+      enabled: true,
+      message: "Deploying",
+      expectedEndAt: "2026-12-18T10:00:00.000Z",
+      changedByLabel: "Alex Admin",
+    });
+  });
+
+  it("keeps a non-admin auth session while maintenance blocks the profile", async () => {
+    const { sb, calls } = fakeSupabase({
+      signIn: { userId: "u1" },
+      maintenance: { enabled: true },
+    });
+    const api = createSupabaseApi(sb);
+
+    await expect(api.signIn("mia@acme.test", "secret123")).rejects.toThrow(/under maintenance/i);
+    await expect(api.getSession()).resolves.toBeNull();
+    expect(calls.signOut).toBe(0);
+  });
+
   it("signs in and returns the profile and saved signature", async () => {
     const { sb } = fakeSupabase({
       profiles: { u1: profile() },
@@ -347,6 +384,7 @@ function recordingSupabase(result: { data?: unknown; count?: number; error?: unk
         single = true;
         return { data: meRow, error: null };
       };
+      q["single"] = async () => ({ error: null, ...result });
       q["then"] = (resolve: (v: unknown) => void) =>
         resolve(single ? { data: meRow, error: null } : { error: null, ...result });
       return q;
@@ -623,5 +661,29 @@ describe("Supabase backend (H-019.2 notices)", () => {
       "decide_document",
       { p_doc: "d1", p_approve: true, p_remarks: "", p_sign: true },
     ]);
+  });
+});
+
+describe("Supabase backend (H-027 report form layout)", () => {
+  it("reads the saved layout, and One page when none is stored", async () => {
+    const saved = fakeSupabase({ profiles: { u1: profile({ report_layout: "scroll" }) } });
+    const s = await createSupabaseApi(saved.sb).signIn("mia@acme.test", "longpassword");
+    expect(s.user.reportLayout).toBe("scroll");
+    const none = fakeSupabase({ profiles: { u1: profile() } });
+    const n = await createSupabaseApi(none.sb).signIn("mia@acme.test", "longpassword");
+    expect(n.user.reportLayout).toBe("onepage");
+  });
+
+  it("saves only the layout on the signed-in person's profile, with no activity entry", async () => {
+    const { sb, log, rpcs } = recordingSupabase({
+      data: profile({ report_layout: "scroll" }),
+    });
+    const user = await createSupabaseApi(sb).updateProfile({ reportLayout: "scroll" });
+    expect(user.reportLayout).toBe("scroll");
+    const update = log.find((l) => l.calls.some(([m]) => m === "update"))!;
+    expect(update.table).toBe("profiles");
+    expect(update.calls).toContainEqual(["update", [{ report_layout: "scroll" }]]);
+    expect(update.calls).toContainEqual(["eq", ["id", "u1"]]);
+    expect(rpcs).toEqual([]);
   });
 });

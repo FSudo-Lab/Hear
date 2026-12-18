@@ -87,6 +87,28 @@ const baseCase: CaseView = {
   version: 1,
 };
 
+function addDays(date: Date, days: number) {
+  const result = new Date(date);
+  result.setDate(result.getDate() + days);
+  return result;
+}
+
+function isoDate(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function getCalendarDayButton(date: Date) {
+  const label = date.toLocaleDateString();
+  const button = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-day]")).find(
+    (element) => element.getAttribute("data-day") === label,
+  );
+  if (!button) throw new Error(`Calendar day ${label} was not rendered`);
+  return button;
+}
+
 describe("Document format, paper size, and NOD effectivity", () => {
   it("uses the employee profile for notice position and leaves employment status blank", () => {
     const nteFields = defaultFields("nte", baseCase, {
@@ -400,6 +422,30 @@ describe("Document format, paper size, and NOD effectivity", () => {
     expect(onViolationsChange).not.toHaveBeenCalled();
   });
 
+  it("keeps NOD dropdowns open when the editor scrolls", () => {
+    const popoverBoundary = document.createElement("div");
+
+    render(
+      <DocumentSheet
+        kind="nod"
+        fields={{ penalty: "" }}
+        caseView={baseCase}
+        editable
+        popoverBoundary={popoverBoundary}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Decision or penalty" }));
+    const option = screen.getByRole("option", { name: "No violation found — case dismissed" });
+    expect(option).toBeVisible();
+
+    const wheel = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 100 });
+    fireEvent(popoverBoundary, wheel);
+    expect(wheel.defaultPrevented).toBe(false);
+    fireEvent.scroll(popoverBoundary);
+    expect(option).toBeVisible();
+  });
+
   it("shows only the section number in NOD while keeping titles in the option list", () => {
     render(
       <DocumentSheet
@@ -494,14 +540,45 @@ describe("Document format, paper size, and NOD effectivity", () => {
     rerender(renderSheet("1-day suspension", "Effective from  to "));
     fireEvent.click(screen.getByRole("button", { name: "Effectivity" }));
     fireEvent.click(screen.getByRole("option", { name: "For suspension: a date range" }));
-    expect(screen.getByLabelText("Suspension start date")).toBeInTheDocument();
-    expect(screen.getByLabelText("Suspension end date")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Suspension start date"), {
-      target: { value: "2026-12-15" },
-    });
-    expect(changedValue).toBe("Effective from 2026-12-15 to ");
-    rerender(renderSheet("1-day suspension", "Effective from 2026-12-15 to 2026-12-19"));
-    expect(screen.getAllByText("Effective December 15 to December 19, 2026")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Suspension start date" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Suspension end date" })).toBeInTheDocument();
+
+    const startDate = addDays(new Date(), 1);
+    fireEvent.click(screen.getByRole("button", { name: "Suspension start date" }));
+    fireEvent.click(getCalendarDayButton(startDate));
+    expect(changedValue).toBe(`Effective from ${isoDate(startDate)} to `);
+
+    const endDate = addDays(startDate, 1);
+    rerender(renderSheet("1-day suspension", `Effective from ${isoDate(startDate)} to `));
+    fireEvent.click(screen.getByRole("button", { name: "Suspension end date" }));
+    expect(getCalendarDayButton(new Date())).toBeDisabled();
+    fireEvent.click(getCalendarDayButton(endDate));
+    expect(changedValue).toBe(`Effective from ${isoDate(startDate)} to ${isoDate(endDate)}`);
+
+    const range = `Effective from ${isoDate(startDate)} to ${isoDate(endDate)}`;
+    rerender(renderSheet("1-day suspension", range));
+    expect(screen.getAllByText(formatEffectivity(range, "1-day suspension"))).toHaveLength(2);
+  });
+
+  it("disables past dates for specific effectivity", () => {
+    let changedValue = "";
+    render(
+      <DocumentSheet
+        kind="nod"
+        fields={{ penalty: "Written warning", effectivity: "Effective on " }}
+        caseView={baseCase}
+        editable
+        onFieldChange={(_key, value) => {
+          changedValue = value;
+        }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Effectivity date" }));
+
+    expect(getCalendarDayButton(addDays(new Date(), -1))).toBeDisabled();
+    fireEvent.click(getCalendarDayButton(new Date()));
+    expect(changedValue).toBe(`Effective on ${isoDate(new Date())}`);
   });
 
   it("marks missing effectivity as invalid after a submit attempt", () => {

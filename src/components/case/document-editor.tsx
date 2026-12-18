@@ -101,6 +101,7 @@ export function DocumentEditor({
   const [sign, setSign] = useState(me.hasSignature);
   const [zoom, setZoom] = useState(100);
   const [paperSize, setPaperSize] = useState<PaperSize>(DEFAULT_PAPER_SIZE);
+  const [popoverBoundary, setPopoverBoundary] = useState<HTMLDivElement | null>(null);
   const [tried, setTried] = useState(false);
   const { run, busy } = useRun();
   const effectivityInvalid =
@@ -198,6 +199,7 @@ export function DocumentEditor({
 
         <div className="h-0 min-h-0 flex-1">
           <div
+            ref={setPopoverBoundary}
             className={cn(
               "print-area no-scrollbar h-full min-h-0 overflow-y-auto overflow-x-hidden bg-muted p-3 sm:p-6",
               "lg:col-span-2",
@@ -220,6 +222,7 @@ export function DocumentEditor({
                 tried={tried}
                 violationOptions={violationOptions}
                 onViolationsChange={(next) => set("violations", JSON.stringify(next))}
+                popoverBoundary={kind === "nod" ? popoverBoundary : null}
               />
               {kind === "nod" && (
                 <div className="w-full max-w-[794px] rounded-xl border border-border bg-card p-4 text-sm no-print">

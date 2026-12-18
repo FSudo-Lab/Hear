@@ -49,7 +49,7 @@ async function counts(db: Awaited<ReturnType<typeof openDb>>) {
 
 describe("companies (H-028.1)", () => {
   it("moves every existing row into FSudo Lab without changing counts", async () => {
-    const db = await openDb({ until: "20261221000000" });
+    const db = await openDb({ until: "20261222000000" });
     await db.seedAccounts();
     const before = await counts(db);
     await db.migrate("20261223000000");
@@ -94,6 +94,19 @@ describe("companies (H-028.1)", () => {
     expect(await db.as(hr, "select count(*)::int as n from public.cases")).toEqual([{ n: 0 }]);
   }, 60_000);
 
+  it("keeps the H-033.1 maintenance rule alongside the company rule", async () => {
+    const db = await openDb();
+    await db.seedAccounts();
+    const hr = await db.userId("hr@demo.com");
+    const admin = await db.userId("admin@demo.com");
+    await db.sql("update public.site_maintenance set enabled = true");
+    const who = "select public.my_role() as r, public.is_active_user() as a";
+    expect(await db.as(hr, who)).toEqual([{ r: null, a: false }]);
+    expect(await db.as(admin, who)).toEqual([{ r: "admin", a: true }]);
+    await db.sql("update public.companies set status = 'suspended'");
+    expect(await db.as(admin, who)).toEqual([{ r: null, a: false }]);
+  }, 60_000);
+
   it("lets people read only their own company row", async () => {
     const db = await openDb();
     await db.seedAccounts();
@@ -121,7 +134,7 @@ describe("invite-only sign-up (H-028.1)", () => {
   }, 60_000);
 
   it("creates an account from an invitation sent before the migration, in that company", async () => {
-    const db = await openDb({ until: "20261221000000" });
+    const db = await openDb({ until: "20261222000000" });
     const [inv] = await db.sql<{ token: string }>(
       "insert into public.invitations (email, name, role) values ('old@acme.test', 'Old Invite', 'hr') returning token",
     );
