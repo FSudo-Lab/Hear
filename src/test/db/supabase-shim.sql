@@ -19,3 +19,9 @@ create table storage.objects (id uuid primary key default gen_random_uuid(), buc
   owner uuid, created_at timestamptz default now());
 alter table storage.objects enable row level security;
 grant select, insert on storage.objects to authenticated;
+-- Supabase's default privileges: API roles may reach every new table, function and sequence in
+-- public, and row-level security decides which rows they see. Copying this keeps the tests strict:
+-- a leak cannot hide behind a missing grant.
+alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
+alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;

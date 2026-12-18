@@ -1,0 +1,120 @@
+-- H-028.1 Multi-company foundation.
+--
+-- Adds companies, puts every existing row into one company, and makes the identity checks
+-- company-aware. Users notice nothing else in this stage: H-028.2 limits every rule and function
+-- to the caller's company, and until H-028.4 the database refuses a second company.
+--
+-- Runs as one transaction: if any step fails, nothing changes.
+-- Before running it on the shared project, export the data (the Free plan has no automatic backups).
+
+begin;
+
+create type public.company_status as enum ('active', 'suspended');
+
+create table public.companies (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (char_length(btrim(name)) between 2 and 120),
+  code text not null unique check (code ~ '^[A-Z0-9]{2,8}$'),
+  logo_url text,
+  status public.company_status not null default 'active',
+  created_at timestamptz not null default now()
+);
+
+-- The company that holds all existing data. Change the name and code here before running.
+insert into public.companies (name, code) values ('FSudo Lab', 'FSUDO');
+
+-- Until H-028.4 (Super Admin) there is exactly one company.
+create function public.guard_single_company() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if exists (select 1 from public.companies) then
+    raise exception 'Only one company is allowed until H-028.4.';
+  end if;
+  return new;
+end
+$$;
+create trigger companies_single before insert on public.companies
+  for each row execute function public.guard_single_company();
+
+alter table public.companies enable row level security;
+revoke all on public.companies from anon, authenticated;
+
+-- company_id on every table that holds one company's data: add, fill, require, index.
+do $$
+declare
+  t text;
+  first_company uuid := (select id from public.companies);
+begin
+  foreach t in array array[
+    'locations', 'departments', 'categories', 'sources', 'positions', 'profiles',
+    'profile_signatures', 'invitations', 'company_settings', 'audit_log', 'coc_versions',
+    'coc_draft', 'cases', 'case_participants', 'case_documents', 'case_evidence', 'case_messages',
+    'case_log', 'notifications', 'terms_versions', 'case_invites'
+  ] loop
+    execute format(
+      'alter table public.%I add column company_id uuid references public.companies (id) on delete restrict', t);
+    execute format('update public.%I set company_id = %L', t, first_company);
+    execute format('alter table public.%I alter column company_id set not null', t);
+    execute format('create index %I on public.%I (company_id)', t || '_company_id', t);
+  end loop;
+end
+$$;
+
+-- The signed-in person's company, or null when their account is inactive or the company is suspended.
+create function public.my_company_id() returns uuid
+language sql stable security definer set search_path = '' as $$
+  select p.company_id
+  from public.profiles p
+  join public.companies c on c.id = p.company_id
+  where p.id = auth.uid() and p.active and c.status = 'active'
+$$;
+
+-- Default for company_id. Rows written with no signed-in user (SQL Editor, seed files, sign-up)
+-- get the only company. H-028.2 replaces this with my_company_id() alone.
+create function public.default_company_id() returns uuid
+language sql stable security definer set search_path = '' as $$
+  select coalesce(
+    public.my_company_id(),
+    (select c.id from public.companies c where (select count(*) from public.companies) = 1)
+  )
+$$;
+
+-- People in a suspended company are treated as signed out by every existing check.
+create or replace function public.my_role() returns public.hear_role
+language sql stable security definer set search_path = '' as $$
+  select p.role
+  from public.profiles p
+  join public.companies c on c.id = p.company_id
+  where p.id = auth.uid() and p.active and c.status = 'active'
+$$;
+
+create or replace function public.is_active_user() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select public.my_company_id() is not null
+$$;
+
+do $$
+declare t text;
+begin
+  foreach t in array array[
+    'locations', 'departments', 'categories', 'sources', 'positions', 'profiles',
+    'profile_signatures', 'invitations', 'company_settings', 'audit_log', 'coc_versions',
+    'coc_draft', 'cases', 'case_participants', 'case_documents', 'case_evidence', 'case_messages',
+    'case_log', 'notifications', 'terms_versions', 'case_invites'
+  ] loop
+    execute format(
+      'alter table public.%I alter column company_id set default public.default_company_id()', t);
+  end loop;
+end
+$$;
+
+-- People read only their own company's row.
+create policy companies_read_own on public.companies
+  for select to authenticated using (id = public.my_company_id());
+grant select on public.companies to authenticated;
+
+revoke execute on function public.my_company_id(), public.default_company_id(),
+  public.guard_single_company() from public, anon;
+grant execute on function public.my_company_id(), public.default_company_id() to authenticated;
+
+commit;
