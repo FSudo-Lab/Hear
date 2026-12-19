@@ -44,6 +44,7 @@ import type {
   HearApi,
   Invitation,
   LogEntry,
+  MaintenanceStatus,
   Message,
   PersonRef,
   Profile,
@@ -81,9 +82,13 @@ import {
   seedCoc,
   seedTerms,
   migrateApproverRole,
+  migrateCompanies,
   migrateDepartments,
   openPendingReports,
   seedDb,
+  seedSampleDb,
+  DEMO_COMPANY_ID,
+  DEMO_COMPANY_IDS,
   type Audience,
   type CaseRec,
   type CocStore,
@@ -108,6 +113,11 @@ export class HearError extends Error {}
 
 const DB_KEY = "hear.db.v1";
 const SESSION_KEY = "hear.session";
+/** The signed-in person's company; absent means Demo Corp (H-028.2). */
+const COMPANY_KEY = "hear.company";
+/** Each company's data is saved separately. Demo Corp keeps the original key. */
+const storeKey = (companyId: string) =>
+  companyId === DEMO_COMPANY_ID ? DB_KEY : `${DB_KEY}.${companyId}`;
 const ALPHA = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const OPEN: CaseStatus[] = [
   "pending_approval",
@@ -180,31 +190,70 @@ export function createLocalApi(
   };
   const uid = (p: string) => `${p}_${rand(10).toLowerCase()}`;
 
-  let seeding: Promise<DB> | null = null;
-  async function load(): Promise<DB> {
-    const raw = store.get(DB_KEY);
+  const seeding = new Map<string, Promise<DB>>();
+  const myCompany = () => sess.get(COMPANY_KEY) ?? DEMO_COMPANY_ID;
+
+  /** One company's data: the signed-in person's, unless another is named (sign-in and sign-up only). */
+  async function load(companyId = myCompany()): Promise<DB> {
+    const db = await loadCompany(companyId);
+    // Maintenance covers the whole site, so every company reads Demo Corp's copy.
+    const site = companyId === DEMO_COMPANY_ID ? db : await loadCompany(DEMO_COMPANY_ID);
+    if (site.maintenance) db.maintenance = site.maintenance;
+    return db;
+  }
+
+  async function loadCompany(companyId: string): Promise<DB> {
+    const key = storeKey(companyId);
+    const raw = store.get(key);
     if (raw) {
       const db = JSON.parse(raw) as DB;
       const movedDepartments = migrateDepartments(db);
       const movedApprovers = migrateApproverRole(db);
       const openedReports = openPendingReports(db);
-      if (movedDepartments || movedApprovers || openedReports)
-        store.set(DB_KEY, JSON.stringify(db));
+      const addedCompany = migrateCompanies(db);
+      const addedMaintenance = !db.maintenance;
+      db.maintenance ??= {
+        enabled: false,
+        message: null,
+        expectedEndAt: null,
+        changedAt: null,
+        changedByLabel: null,
+      };
+      if (movedDepartments || movedApprovers || openedReports || addedCompany || addedMaintenance)
+        store.set(key, JSON.stringify(db));
       if (!db.terms) {
         db.terms = seedTerms(new Date(now()).toISOString());
-        store.set(DB_KEY, JSON.stringify(db));
+        store.set(key, JSON.stringify(db));
       }
       return db;
     }
-    seeding ??= seedDb(now()).then((d) => {
-      store.set(DB_KEY, JSON.stringify(d));
-      return d;
-    });
-    return JSON.parse(JSON.stringify(await seeding));
+    const seed = companyId === DEMO_COMPANY_ID ? seedDb : seedSampleDb;
+    if (!seeding.has(key))
+      seeding.set(
+        key,
+        seed(now()).then((d) => {
+          store.set(key, JSON.stringify(d));
+          return d;
+        }),
+      );
+    return JSON.parse(JSON.stringify(await seeding.get(key)));
   }
+
+  /** For people who are not signed in yet: the company whose data matches, or Demo Corp. */
+  async function loadWhere(matches: (db: DB) => boolean): Promise<DB> {
+    for (const id of DEMO_COMPANY_IDS) {
+      const db = await load(id);
+      if (matches(db)) return db;
+    }
+    return load(DEMO_COMPANY_ID);
+  }
+  const hasEmail = (em: string) => (db: DB) => db.users.some((u) => u.email.toLowerCase() === em);
+  /** One email is one account in one company. */
+  const emailTaken = async (em: string) => hasEmail(em)(await loadWhere(hasEmail(em)));
+
   function commit(db: DB) {
     db.rev += 1;
-    store.set(DB_KEY, JSON.stringify(db));
+    store.set(storeKey(db.companies[0]!.id), JSON.stringify(db));
     channel?.postMessage(db.rev);
     listeners.forEach((l) => l());
   }
@@ -217,6 +266,10 @@ export function createLocalApi(
   function me(db: DB): UserRec {
     const u = current(db);
     if (!u) throw new HearError("Your session ended. Sign in again to continue.");
+    need(
+      !db.maintenance?.enabled || u.role === "admin",
+      "Hear is under maintenance. Please try again later.",
+    );
     return u;
   }
   const need = (cond: unknown, msg: string) => {
@@ -230,6 +283,7 @@ export function createLocalApi(
     db.ref.departments.find((d) => d.id === id)?.name ?? null;
   const toProfile = (u: UserRec): Profile => ({
     id: u.id,
+    companyId: u.companyId,
     userCode: u.userCode,
     name: u.name,
     email: u.email,
@@ -242,6 +296,7 @@ export function createLocalApi(
     createdAt: u.createdAt,
     hasSignature: !!u.signature,
     notificationPrefs: u.notificationPrefs,
+    reportLayout: u.reportLayout ?? "onepage",
     termsAcceptance:
       u.termsAcceptedVersion != null && u.termsAcceptedAt
         ? { version: u.termsAcceptedVersion, acceptedAt: u.termsAcceptedAt }
@@ -758,6 +813,43 @@ export function createLocalApi(
 
   // ---------- API ----------
   const api: HearApi = {
+    async getMaintenance(): Promise<MaintenanceStatus> {
+      const db = await load();
+      return { ...db.maintenance! };
+    },
+
+    async setMaintenance(input) {
+      const db = await load();
+      const u = current(db);
+      need(u, "Your session ended. Sign in again to continue.");
+      need(u!.role === "admin", "Only the System Admin can manage maintenance mode.");
+      need(
+        !input.message || input.message.trim().length <= 500,
+        "Keep the maintenance message to 500 characters or fewer.",
+      );
+      if (input.enabled && input.expectedEndAt)
+        need(
+          Date.parse(input.expectedEndAt) > now(),
+          "Choose a future date and time for the expected end.",
+        );
+      const status: MaintenanceStatus = {
+        enabled: input.enabled,
+        message: input.enabled ? input.message?.trim() || null : null,
+        expectedEndAt: input.enabled ? (input.expectedEndAt ?? null) : null,
+        changedAt: iso(),
+        changedByLabel: u!.name,
+      };
+      db.maintenance = status;
+      if (myCompany() !== DEMO_COMPANY_ID) {
+        const site = await load(DEMO_COMPANY_ID);
+        site.maintenance = status;
+        commit(site);
+      }
+      audit(db, u!.id, `${input.enabled ? "Turned on" : "Turned off"} maintenance mode`);
+      commit(db);
+      return { ...status };
+    },
+
     async getSession() {
       const db = await load();
       const u = current(db);
@@ -765,29 +857,30 @@ export function createLocalApi(
     },
 
     async signIn(email, password) {
-      const db = await load();
-      const u = db.users.find((x) => x.email.toLowerCase() === email.trim().toLowerCase());
+      const em = email.trim().toLowerCase();
+      const db = await loadWhere(hasEmail(em));
+      const u = db.users.find((x) => x.email.toLowerCase() === em);
       const ok = u && u.passwordHash === (await hashPassword(u.email, password));
       need(ok, "That email and password do not match an account.");
       need(u!.active, "This account is deactivated. Contact your HR or System Admin.");
+      sess.set(COMPANY_KEY, u!.companyId);
       sess.set(SESSION_KEY, u!.id);
       return { user: toProfile(u!), signature: u!.signature } satisfies Session;
     },
 
     async signUp({ name, email, password, inviteToken, acceptTerms }) {
-      const db = await load();
+      const db = await loadWhere((d) => d.invitations.some((i) => i.token === inviteToken));
+      need(!db.maintenance?.enabled, "Hear is under maintenance. Sign-up is temporarily closed.");
       const em = email.trim().toLowerCase();
       need(
         acceptTerms === true,
         "Read and agree to the Terms and Conditions before creating an account.",
       );
+      need(inviteToken, "Ask your HR team for an invitation."); // invite-only (H-028.1)
       need(name.trim().length >= 2, "Enter your full name.");
       need(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em), "Enter a valid work email.");
       need(password.length >= 8, "Use at least 8 characters for your password.");
-      need(
-        !db.users.some((u) => u.email.toLowerCase() === em),
-        "An account with this email already exists. Sign in instead.",
-      );
+      need(!(await emailTaken(em)), "An account with this email already exists. Sign in instead.");
       const inv = inviteToken
         ? db.invitations.find((i) => i.token === inviteToken && !i.acceptedAt)
         : null;
@@ -800,6 +893,7 @@ export function createLocalApi(
       const u = await newUser(
         db,
         {
+          companyId: inv!.companyId,
           name: name.trim(),
           email: em,
           role,
@@ -819,22 +913,25 @@ export function createLocalApi(
         `${u.name} (${u.userCode}) created an account${inv ? " from an invitation" : ""} and accepted Terms and Conditions version ${terms.version}`,
       );
       commit(db);
+      sess.set(COMPANY_KEY, u.companyId);
       sess.set(SESSION_KEY, u.id);
       return { user: toProfile(u), signature: null };
     },
 
     async signOut() {
       sess.remove(SESSION_KEY);
+      sess.remove(COMPANY_KEY);
     },
 
     async getInvitation(token) {
-      const db = await load();
+      const db = await loadWhere((d) => d.invitations.some((i) => i.token === token));
+      need(!db.maintenance?.enabled, "Hear is under maintenance. Sign-up is temporarily closed.");
       const i = db.invitations.find((x) => x.token === token && !x.acceptedAt);
       return i ? toInvitation(db, i) : null;
     },
 
     async requestPasswordReset(email) {
-      const db = await load();
+      const db = await loadWhere(hasEmail(email.trim().toLowerCase()));
       const u = db.users.find((x) => x.email.toLowerCase() === email.trim().toLowerCase());
       if (!u) return { resetToken: null }; // same response either way in production; demo shows the link
       u.resetToken = rand(16);
@@ -843,7 +940,7 @@ export function createLocalApi(
     },
 
     async resetPassword(token, password) {
-      const db = await load();
+      const db = await loadWhere((d) => d.users.some((x) => x.resetToken === token));
       const u = db.users.find((x) => x.resetToken === token);
       need(u, "This reset link has expired. Request a new one.");
       need(password.length >= 8, "Use at least 8 characters for your password.");
@@ -898,16 +995,20 @@ export function createLocalApi(
       if (patch.departmentId !== undefined) u.departmentId = patch.departmentId;
       if (patch.notificationPrefs)
         u.notificationPrefs = { ...u.notificationPrefs, ...patch.notificationPrefs };
+      if (patch.reportLayout) u.reportLayout = patch.reportLayout;
+      const layoutOnly = Object.keys(patch).length === 1 && !!patch.reportLayout;
       const prefsOnly =
         patch.notificationPrefs &&
         patch.name === undefined &&
         patch.position === undefined &&
         patch.departmentId === undefined;
-      recordActivity(
-        db,
-        u.id,
-        prefsOnly ? "Updated notification preferences" : "Updated profile details",
-      );
+      // Switching the report form layout is a view choice, not activity worth listing (H-027).
+      if (!layoutOnly)
+        recordActivity(
+          db,
+          u.id,
+          prefsOnly ? "Updated notification preferences" : "Updated profile details",
+        );
       commit(db);
       return toProfile(u);
     },
@@ -1013,16 +1114,14 @@ export function createLocalApi(
       const em = email.trim().toLowerCase();
       need(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em), "Enter a valid email address.");
       need(name.trim().length >= 2, "Enter the person's full name.");
-      need(
-        !db.users.some((x) => x.email.toLowerCase() === em),
-        "Someone already has an account with this email.",
-      );
+      need(!(await emailTaken(em)), "Someone already has an account with this email.");
       const pending = db.invitations.find((x) => x.email === em && !x.acceptedAt);
       const tempPassword = `Hear-${rand(6)}`;
       const position = role === "hr" ? "HR Officer" : "Associate";
       const person = await newUser(
         db,
         {
+          companyId: u.companyId,
           name: name.trim(),
           email: em,
           role,
@@ -1041,6 +1140,7 @@ export function createLocalApi(
       } else {
         db.invitations.unshift({
           id: uid("inv"),
+          companyId: u.companyId,
           email: em,
           name: person.name,
           role,
@@ -1059,6 +1159,32 @@ export function createLocalApi(
       );
       commit(db);
       return { profile: toProfile(person), tempPassword };
+    },
+
+    async sendEmail(input) {
+      // Same checks as email_to_send() on Supabase. The demo has no mail server, so nothing
+      // leaves the browser.
+      const db = await load();
+      const u = me(db);
+      if (input.kind === "account") {
+        need(u.role === "admin" || u.role === "hr", "You cannot send invitations.");
+        const em = input.email.trim().toLowerCase();
+        const t = db.users.find((x) => x.email.toLowerCase() === em && x.companyId === u.companyId);
+        need(t?.mustChangePassword, "This account no longer has a temporary password to send.");
+      } else if (input.kind === "case") {
+        const inv = db.caseInvites?.find(
+          (x) => x.token === input.token && !x.acceptedAt && !x.removedAt,
+        );
+        need(inv, "This invitation was accepted or removed.");
+        const { c, rel } = getCaseFor(db, inv!.caseId, u);
+        need(permsFor(db, c, u, rel).manageParticipants, "Only HR can invite people to a case.");
+      } else {
+        const code = input.code.trim().toUpperCase();
+        need(
+          db.cases.some((x) => x.code === code && x.reporterId === u.id),
+          "Only the person who filed this report can send this notice.",
+        );
+      }
     },
 
     async listInvitations() {
@@ -2645,7 +2771,7 @@ export function createLocalApi(
       listeners.add(cb);
       let lastRev = -1;
       const poll = setInterval(() => {
-        const raw = store.get(DB_KEY);
+        const raw = store.get(storeKey(myCompany()));
         const m = raw?.match(/"rev":(\d+)/);
         const rev = m ? Number(m[1]) : -1;
         if (lastRev !== -1 && rev !== lastRev) cb();
@@ -2660,7 +2786,14 @@ export function createLocalApi(
 
   async function newUser(
     db: DB,
-    p: { name: string; email: string; role: Role; departmentId: string | null; position: string },
+    p: {
+      companyId: string;
+      name: string;
+      email: string;
+      role: Role;
+      departmentId: string | null;
+      position: string;
+    },
     password: string,
     approver = false,
   ) {
@@ -2756,8 +2889,9 @@ const kindLabel = (k: RefKind) =>
   })[k];
 
 export function resetLocalData() {
-  localStorage.removeItem(DB_KEY);
+  for (const id of DEMO_COMPANY_IDS) localStorage.removeItem(storeKey(id));
   sessionStorage.removeItem(SESSION_KEY);
+  sessionStorage.removeItem(COMPANY_KEY);
 }
 
 const MAX_SIGNATURE_BYTES = 2 * 1024 * 1024;

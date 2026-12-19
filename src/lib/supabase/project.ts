@@ -7,3 +7,9 @@
  */
 export const SHARED_SUPABASE_URL = "https://qeaxlceivvlsttcdhtjl.supabase.co";
 export const SHARED_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_vUqLbUWbNCSEYFpDA9bbZA_i0mdHKht";
+
+/**
+ * The live site on the shared project. Emails link here: recipients cannot open a
+ * developer's localhost or a protected preview, and the data is the same.
+ */
+export const SHARED_APP_URL = "https://hear.fsudolab.com";

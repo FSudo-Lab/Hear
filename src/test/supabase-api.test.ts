@@ -10,6 +10,7 @@ function fakeSupabase(opts: {
   signUp?: { session?: boolean; identities?: number; error?: { message: string } };
   invitation?: object | null;
   terms?: object;
+  maintenance?: object;
   signUpCalls?: unknown[];
   rpcError?: { message: string };
 }) {
@@ -26,7 +27,9 @@ function fakeSupabase(opts: {
         ? Object.fromEntries(
             Object.entries(opts.signatures ?? {}).map(([k, v]) => [k, { data_url: v }]),
           )
-        : {};
+        : table === "site_maintenance"
+          ? { true: opts.maintenance ?? { enabled: false } }
+          : {};
   const sb = {
     auth: {
       getSession: async () => ({ data: { session } }),
@@ -71,6 +74,10 @@ function fakeSupabase(opts: {
           data: (rows(table) as Record<string, object>)[id] ?? null,
           error: null,
         }),
+        single: async () => ({
+          data: (rows(table) as Record<string, object>)[id] ?? null,
+          error: null,
+        }),
       };
       return q;
     },
@@ -87,8 +94,20 @@ function fakeSupabase(opts: {
   return { sb: sb as unknown as SupabaseClient, calls };
 }
 
+const leoInvite = {
+  id: "i2",
+  email: "leo@acme.test",
+  name: "Leo Garcia",
+  role: "employee",
+  token: "t",
+  invited_by_label: "Hannah",
+  created_at: "",
+  accepted_at: null,
+};
+
 const profile = (over: object = {}) => ({
   id: "u1",
+  company_id: "co1",
   user_code: "EMP-0001",
   name: "Mia Santos",
   email: "mia@acme.test",
@@ -109,6 +128,36 @@ const profile = (over: object = {}) => ({
 });
 
 describe("Supabase backend (H-019)", () => {
+  it("reads maintenance status without requiring a signed-in user", async () => {
+    const { sb } = fakeSupabase({
+      maintenance: {
+        enabled: true,
+        message: "Deploying",
+        expected_end_at: "2026-12-18T10:00:00.000Z",
+        changed_at: "2026-12-18T09:00:00.000Z",
+        changed_by_label: "Alex Admin",
+      },
+    });
+    await expect(createSupabaseApi(sb).getMaintenance()).resolves.toMatchObject({
+      enabled: true,
+      message: "Deploying",
+      expectedEndAt: "2026-12-18T10:00:00.000Z",
+      changedByLabel: "Alex Admin",
+    });
+  });
+
+  it("keeps a non-admin auth session while maintenance blocks the profile", async () => {
+    const { sb, calls } = fakeSupabase({
+      signIn: { userId: "u1" },
+      maintenance: { enabled: true },
+    });
+    const api = createSupabaseApi(sb);
+
+    await expect(api.signIn("mia@acme.test", "secret123")).rejects.toThrow(/under maintenance/i);
+    await expect(api.getSession()).resolves.toBeNull();
+    expect(calls.signOut).toBe(0);
+  });
+
   it("signs in and returns the profile and saved signature", async () => {
     const { sb } = fakeSupabase({
       profiles: { u1: profile() },
@@ -135,6 +184,27 @@ describe("Supabase backend (H-019)", () => {
     expect(calls.signOut).toBe(1);
   });
 
+  it("refuses sign-up without an invitation before calling Supabase (H-028.1)", async () => {
+    const signUpCalls: unknown[] = [];
+    const { sb } = fakeSupabase({ signUpCalls });
+    await expect(
+      createSupabaseApi(sb).signUp({
+        name: "A B",
+        email: "a@b.co",
+        password: "longpassword",
+        acceptTerms: true,
+      }),
+    ).rejects.toThrow("Ask your HR team for an invitation.");
+    expect(signUpCalls).toEqual([]);
+  });
+
+  it("reads the company on the profile (H-028.1)", async () => {
+    const { sb } = fakeSupabase({ profiles: { u1: profile({ company_id: "co1" }) } });
+    expect((await createSupabaseApi(sb).signIn("mia@acme.test", "secret123")).user.companyId).toBe(
+      "co1",
+    );
+  });
+
   it("checks the invitation email before creating an account", async () => {
     const { sb } = fakeSupabase({
       invitation: {
@@ -159,16 +229,34 @@ describe("Supabase backend (H-019)", () => {
     ).rejects.toThrow("Use the email address the invitation was sent to.");
   });
 
+  it.each([
+    ["Database error saving new user", "Hear could not save your account"],
+    ["Error sending confirmation email", "Hear could not send the confirmation email"],
+    ["Unexpected failure", "Reopen your HR invitation"],
+  ])("explains signup failure with a valid invitation: %s", async (message, expected) => {
+    const { sb } = fakeSupabase({ signUp: { error: { message } }, invitation: leoInvite });
+    await expect(
+      createSupabaseApi(sb).signUp({
+        name: leoInvite.name,
+        email: leoInvite.email,
+        password: "longenough",
+        acceptTerms: true,
+        inviteToken: leoInvite.token,
+      }),
+    ).rejects.toThrow(expected);
+  });
+
   it("tells the user to confirm their email when sign-up needs it", async () => {
-    const { sb } = fakeSupabase({ signUp: { session: false } });
+    const { sb } = fakeSupabase({ signUp: { session: false }, invitation: leoInvite });
     await expect(
       createSupabaseApi(sb).signUp({
         name: "Leo Garcia",
         email: "leo@acme.test",
         password: "longenough",
         acceptTerms: true,
+        inviteToken: "t",
       }),
-    ).rejects.toThrow(/confirmation link to leo@acme.test/);
+    ).rejects.toThrow(/confirmation link to leo@acme.test.*Spam or Junk/);
   });
 
   it("does not reveal whether an email has an account when sending a reset", async () => {
@@ -209,9 +297,14 @@ describe("Supabase backend (H-019)", () => {
 
   it("requires agreeing to the terms at sign-up and records it with the account", async () => {
     const signUpCalls: unknown[] = [];
-    const { sb } = fakeSupabase({ signUp: { session: true }, signUpCalls });
+    const { sb } = fakeSupabase({ signUp: { session: true }, signUpCalls, invitation: leoInvite });
     const api = createSupabaseApi(sb);
-    const base = { name: "Leo Garcia", email: "leo@acme.test", password: "longenough" };
+    const base = {
+      name: "Leo Garcia",
+      email: "leo@acme.test",
+      password: "longenough",
+      inviteToken: "t",
+    };
     await expect(api.signUp({ ...base, acceptTerms: false })).rejects.toThrow(
       "Read and agree to the Terms and Conditions before creating an account.",
     );
@@ -291,6 +384,7 @@ function recordingSupabase(result: { data?: unknown; count?: number; error?: unk
         single = true;
         return { data: meRow, error: null };
       };
+      q["single"] = async () => ({ error: null, ...result });
       q["then"] = (resolve: (v: unknown) => void) =>
         resolve(single ? { data: meRow, error: null } : { error: null, ...result });
       return q;
@@ -567,5 +661,55 @@ describe("Supabase backend (H-019.2 notices)", () => {
       "decide_document",
       { p_doc: "d1", p_approve: true, p_remarks: "", p_sign: true },
     ]);
+  });
+});
+
+describe("Supabase backend (H-027 report form layout)", () => {
+  it("reads the saved layout, and One page when none is stored", async () => {
+    const saved = fakeSupabase({ profiles: { u1: profile({ report_layout: "scroll" }) } });
+    const s = await createSupabaseApi(saved.sb).signIn("mia@acme.test", "longpassword");
+    expect(s.user.reportLayout).toBe("scroll");
+    const none = fakeSupabase({ profiles: { u1: profile() } });
+    const n = await createSupabaseApi(none.sb).signIn("mia@acme.test", "longpassword");
+    expect(n.user.reportLayout).toBe("onepage");
+  });
+
+  it("saves only the layout on the signed-in person's profile, with no activity entry", async () => {
+    const { sb, log, rpcs } = recordingSupabase({
+      data: profile({ report_layout: "scroll" }),
+    });
+    const user = await createSupabaseApi(sb).updateProfile({ reportLayout: "scroll" });
+    expect(user.reportLayout).toBe("scroll");
+    const update = log.find((l) => l.calls.some(([m]) => m === "update"))!;
+    expect(update.table).toBe("profiles");
+    expect(update.calls).toContainEqual(["update", [{ report_layout: "scroll" }]]);
+    expect(update.calls).toContainEqual(["eq", ["id", "u1"]]);
+    expect(rpcs).toEqual([]);
+  });
+});
+
+describe("Supabase backend (H-028.2 file folders)", () => {
+  it("stores evidence under the signed-in person's company and case", async () => {
+    const { sb, calls } = fakeSupabase({ profiles: { u1: profile() } });
+    const stored: string[] = [];
+    Object.assign(sb, {
+      storage: {
+        from: (bucket: string) => ({
+          upload: async (path: string) => {
+            stored.push(`${bucket}/${path}`);
+            return { error: null };
+          },
+        }),
+      },
+    });
+    const api = createSupabaseApi(sb);
+    await api.signIn("mia@acme.test", "longpassword");
+    await api.uploadEvidence("case1", [new File(["x"], "photo.png", { type: "image/png" })]);
+    expect(stored).toEqual([expect.stringMatching(/^evidence\/co1\/case1\/[\w-]+-photo\.png$/)]);
+    const call = calls.rpc.find(([fn]) => fn === "add_evidence_files")!;
+    expect(call[1]).toMatchObject({
+      p_case: "case1",
+      p_files: [{ path: stored[0]!.replace("evidence/", "") }],
+    });
   });
 });

@@ -3,6 +3,14 @@
 @import "tw-animate-css";
 
 @custom-variant dark (&:is(.dark *));
+/* H-027: the one-page report form, on laptop screens (xl and up) when that layout is chosen. */
+@custom-variant onepage {
+  @media (width >= 80rem) {
+    &:is([data-report-layout="onepage"], [data-report-layout="onepage"] *) {
+      @slot;
+    }
+  }
+}
 
 @theme inline {
   --font-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;

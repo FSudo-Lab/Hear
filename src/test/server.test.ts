@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { describe, it, expect, beforeEach } from "vitest";
 import { createLocalApi, type KV } from "../lib/mock/server";
 import type { HearApi, ReportInput } from "../lib/types";
@@ -21,6 +22,26 @@ const as = async (email: string) => {
   return api;
 };
 const anon = () => createLocalApi({ store, sessionStore: kv(), now: () => clock });
+/** A pending invitation link, written into the stored demo data. Returns its token. */
+const pendingInvite = async (email: string, role: "hr" | "employee" = "employee") => {
+  await (await as("hr@demo.com")).getSession(); // make sure the demo data is stored
+  const db = JSON.parse(store.get("hear.db.v1")!);
+  const token = `tok_${email}`;
+  db.invitations.unshift({
+    id: `inv_${email}`,
+    email,
+    name: "Invited Person",
+    role,
+    departmentId: null,
+    token,
+    invitedById: "u_hr",
+    createdAt: new Date(clock).toISOString(),
+    acceptedAt: null,
+    companyId: "co_demo",
+  });
+  store.set("hear.db.v1", JSON.stringify(db));
+  return token;
+};
 
 const report = (over: Partial<ReportInput> = {}): ReportInput => ({
   accusedId: "u_leo",
@@ -48,16 +69,26 @@ describe("auth", () => {
     await expect(api.signIn("hr@demo.com", "nope")).rejects.toThrow(/do not match/);
     expect((await api.signIn("hr@demo.com", "hear1234")).user.role).toBe("hr");
   });
-  it("sign-up without invitation always creates an employee; an invitation creates the account", async () => {
-    const api = anon();
-    const s = await api.signUp({
+  it("refuses sign-up without an invitation; an invitation creates the account (H-028.1)", async () => {
+    await expect(
+      anon().signUp({
+        name: "New Person",
+        email: "new@demo.com",
+        password: "longpassword",
+        acceptTerms: true,
+      }),
+    ).rejects.toThrow("Ask your HR team for an invitation.");
+    const token = await pendingInvite("new@demo.com");
+    const s = await anon().signUp({
       name: "New Person",
       email: "new@demo.com",
       password: "longpassword",
       acceptTerms: true,
+      inviteToken: token,
     });
     expect(s.user.role).toBe("employee");
     expect(s.user.userCode).toMatch(/^EMP-\d{4}$/);
+    expect(s.user.companyId).toBe("co_demo");
     const admin = await as("admin@demo.com");
     const created = await admin.inviteUser({
       name: "Nina HR",
@@ -65,6 +96,7 @@ describe("auth", () => {
       role: "hr",
       departmentId: "dep4",
     });
+    if (!("profile" in created)) throw new Error("expected an account");
     expect(created.profile.role).toBe("hr");
     expect(created.profile.mustChangePassword).toBe(true);
     const nina = anon();
@@ -975,9 +1007,116 @@ describe("Independent locations and departments", () => {
   });
 });
 
+describe("companies (H-028.1)", () => {
+  it("puts every demo account and new invitation in the demo company", async () => {
+    const hr = await as("hr@demo.com");
+    expect((await hr.getSession())!.user.companyId).toBe("co_demo");
+    const made = await hr.inviteUser({
+      name: "Nia Ramos",
+      email: "nia@demo.com",
+      role: "employee",
+      departmentId: null,
+    });
+    if (!("profile" in made)) throw new Error("expected an account");
+    expect(made.profile.companyId).toBe("co_demo");
+    const inv = (await hr.listInvitations()).find((i) => i.email === "nia@demo.com");
+    expect(inv).toBeTruthy();
+    const db = JSON.parse(store.get("hear.db.v1")!);
+    expect(
+      db.invitations.find((i: { email: string }) => i.email === "nia@demo.com").companyId,
+    ).toBe("co_demo");
+  });
+
+  it("upgrades demo data saved before companies existed", async () => {
+    await (await as("hr@demo.com")).getSession();
+    const db = JSON.parse(store.get("hear.db.v1")!);
+    delete db.companies;
+    for (const u of db.users) delete u.companyId;
+    for (const i of db.invitations) delete i.companyId;
+    store.set("hear.db.v1", JSON.stringify(db));
+    const api = await as("ethan@demo.com");
+    expect((await api.getSession())!.user.companyId).toBe("co_demo");
+    expect(JSON.parse(store.get("hear.db.v1")!).companies).toEqual([
+      expect.objectContaining({ id: "co_demo", name: "Demo Corp", code: "DEMO", status: "active" }),
+    ]);
+  });
+});
+
+describe("two companies (H-028.2)", () => {
+  it("shows each company only its own people, cases, options and activity", async () => {
+    const look = async (email: string) => {
+      const hr = await as(email);
+      return JSON.stringify([
+        await hr.listCases({}),
+        await hr.listPeople(),
+        await hr.listApprovers(),
+        await hr.listInvitations(),
+        await hr.listActivityLog("all"),
+        await hr.getDashboard(),
+      ]);
+    };
+    const demo = await look("hr@demo.com");
+    const sample = await look("hr@sample.com");
+    expect(demo).toContain("Ethan Cruz");
+    expect(sample).toContain("Carlo Mendoza");
+    for (const theirs of ["Carlo Mendoza", "Tess Navarro", "@sample.com", "s_u_", "s_c1"])
+      expect(demo).not.toContain(theirs);
+    for (const theirs of ["Ethan Cruz", "Paula Lim", "@demo.com", '"u_', '"c1"'])
+      expect(sample).not.toContain(theirs);
+  });
+
+  it("signs in every demo account listed on the sign-in page, with the name shown there", async () => {
+    const page = fs.readFileSync("src/routes/signin.tsx", "utf8");
+    const listed = [...page.matchAll(/email: "([^"]+)", name: "([^"]+)"/g)];
+    expect(listed).toHaveLength(16);
+    for (const [, email, name] of listed)
+      expect((await (await as(email!)).getSession())!.user.name).toBe(name);
+  });
+
+  it("says not found for the other company's case, and refuses its people", async () => {
+    const hr = await as("hr@sample.com");
+    const missing = await hr.getCase("no-such-case").catch((e: Error) => e.message);
+    await expect(hr.getCase("c1")).rejects.toThrow(missing as string);
+    const employee = await as("ethan@sample.com");
+    await expect(employee.submitReport(report(), [])).rejects.toThrow(/Choose the person/);
+  });
+
+  it("keeps changes, settings and invitations in the company that made them", async () => {
+    const sample = await as("hr@sample.com");
+    await sample.updateCompanySettings({ reporterNameVisibility: "shown" });
+    await sample.saveRefItem("locations", { name: "Baguio branch" });
+    const demo = await as("hr@demo.com");
+    expect((await demo.getCompanySettings()).reporterNameVisibility).toBe("hidden");
+    expect(JSON.stringify(await demo.getReferenceData())).not.toContain("Baguio branch");
+    const made = await sample.inviteUser({
+      name: "Nia Ramos",
+      email: "nia@sample.com",
+      role: "employee",
+      departmentId: null,
+    });
+    if (!("profile" in made)) throw new Error("expected an account");
+    expect(made.profile.companyId).toBe("co_sample");
+    await expect(
+      demo.inviteUser({
+        name: "Nia Ramos",
+        email: "nia@sample.com",
+        role: "employee",
+        departmentId: null,
+      }),
+    ).rejects.toThrow("Someone already has an account with this email.");
+  });
+
+  it("turns maintenance on for the whole site", async () => {
+    await (await as("admin@sample.com")).setMaintenance({ enabled: true });
+    expect((await anon().getMaintenance()).enabled).toBe(true);
+    await expect((await as("hr@demo.com")).listPeople()).rejects.toThrow(/maintenance/);
+  });
+});
+
 describe("Terms and Conditions", () => {
   it("is public, required at sign-up, and recorded with the version", async () => {
     const anonApi = anon();
+    const inviteToken = await pendingInvite("withterms@demo.com");
     const terms = await anonApi.getTerms();
     expect(terms.version).toBe(1);
     expect(terms.sections.length).toBeGreaterThan(0);
@@ -987,6 +1126,7 @@ describe("Terms and Conditions", () => {
         email: "noterms@demo.com",
         password: "longpassword",
         acceptTerms: false,
+        inviteToken,
       }),
     ).rejects.toThrow(/Terms and Conditions/);
     const created = await anonApi.signUp({
@@ -994,6 +1134,7 @@ describe("Terms and Conditions", () => {
       email: "withterms@demo.com",
       password: "longpassword",
       acceptTerms: true,
+      inviteToken,
     });
     expect(created.user.termsAcceptance).toMatchObject({ version: 1 });
     expect(created.user.termsAcceptance?.acceptedAt).toBeTruthy();
@@ -1197,5 +1338,26 @@ describe("Auto-send reports to all approvers (H-021)", () => {
     const view = await dante.getCase("c2");
     expect(view.approver).toBeNull();
     expect(view.permissions.decideReport).toBe(true);
+  });
+});
+
+describe("report form layout (H-027)", () => {
+  it("starts on One page and remembers each person's own choice on their next sign-in", async () => {
+    const ethan = await as("ethan@demo.com");
+    expect((await ethan.getSession())!.user.reportLayout).toBe("onepage");
+    const saved = await ethan.updateProfile({ reportLayout: "scroll" });
+    expect(saved.reportLayout).toBe("scroll");
+    const again = (await (await as("ethan@demo.com")).getSession())!.user;
+    expect(again.reportLayout).toBe("scroll");
+    expect((await (await as("mia@demo.com")).getSession())!.user.reportLayout).toBe("onepage");
+  });
+
+  it("does not list a layout switch in recent activity", async () => {
+    const hr = await as("hr@demo.com");
+    const before = await hr.listActivityLog();
+    await hr.updateProfile({ reportLayout: "scroll" });
+    expect(await hr.listActivityLog()).toEqual(before);
+    await hr.updateProfile({ position: "Lead" });
+    expect((await hr.listActivityLog()).length).toBe(before.length + 1);
   });
 });

@@ -31,12 +31,35 @@ export function isSupabaseConfigured() {
   return !demoBackendRequested() && !!supabaseUrl() && !!supabaseKey();
 }
 
+/** True when the app runs on the team's shared project, the one behind the live site. */
+export function usesSharedProject() {
+  return !demoBackendRequested() && supabaseUrl() === SHARED_SUPABASE_URL;
+}
+
+/**
+ * A reset link signs the person in wherever it lands. If Supabase sends it to the Site URL
+ * instead of /reset-password (address not in its Redirect URLs), open the reset form anyway,
+ * so nobody ends up signed in without having set a new password.
+ */
+export function openResetPageOnRecovery(
+  auth: { onAuthStateChange: (cb: (event: string) => void) => unknown },
+  location: { href: string; replace: (url: string) => void },
+) {
+  const url = new URL(location.href);
+  // Other open tabs hear the same event; only the one that opened the link has the code.
+  if (!url.searchParams.has("code") || url.pathname === "/reset-password") return;
+  auth.onAuthStateChange((event) => {
+    if (event === "PASSWORD_RECOVERY") location.replace("/reset-password?token=email");
+  });
+}
+
 let client: SupabaseClient | null = null;
 
 /** The shared client, or null in demo mode. */
 export function getSupabase(): SupabaseClient | null {
   if (!isSupabaseConfigured()) return null;
-  client ??= createClient(supabaseUrl(), supabaseKey(), {
+  if (client) return client;
+  client = createClient(supabaseUrl(), supabaseKey(), {
     auth: {
       persistSession: typeof window !== "undefined",
       autoRefreshToken: typeof window !== "undefined",
@@ -44,5 +67,6 @@ export function getSupabase(): SupabaseClient | null {
       flowType: "pkce",
     },
   });
+  if (typeof window !== "undefined") openResetPageOnRecovery(client.auth, window.location);
   return client;
 }

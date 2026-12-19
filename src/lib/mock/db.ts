@@ -1,4 +1,5 @@
 import type {
+  Company,
   Category,
   CasePerson,
   Department,
@@ -6,6 +7,7 @@ import type {
   DocKind,
   DocStatus,
   NotificationPrefs,
+  ReportLayout,
   RefItem,
   ReporterNameVisibility,
   Role,
@@ -17,12 +19,15 @@ import type {
   CocSection,
   PolicyRef,
   TermsSection,
+  MaintenanceStatus,
 } from "../types";
 import { CODE_OF_CONDUCT } from "../documents";
 import { SUGGESTED_TERMS } from "../terms";
 
 export interface UserRec {
   id: string;
+  /** H-028. Older saved data may lack it; migrateCompanies fills it in. */
+  companyId: string;
   userCode: string;
   name: string;
   email: string;
@@ -37,6 +42,8 @@ export interface UserRec {
   passwordHash: string;
   signature: string | null;
   notificationPrefs: NotificationPrefs;
+  /** Absent until the person picks a report form layout (H-027). */
+  reportLayout?: ReportLayout;
   resetToken: string | null;
   /** Absent on accounts created before terms were added. */
   termsAcceptedVersion?: number | null;
@@ -170,6 +177,7 @@ export interface NotifRec {
 }
 export interface InviteRec {
   id: string;
+  companyId: string;
   email: string;
   name: string;
   role: Role;
@@ -226,6 +234,8 @@ export interface TermsStore {
 export interface DB {
   schema: 1;
   rev: number;
+  /** H-028. Older saved data may lack it; migrateCompanies fills it in. */
+  companies: CompanyRec[];
   users: UserRec[];
   cases: CaseRec[];
   docs: DocRec[];
@@ -240,6 +250,7 @@ export interface DB {
   settings?: CompanySettings;
   terms?: TermsStore;
   coc?: CocStore;
+  maintenance?: MaintenanceStatus;
   ref: {
     categories: Category[];
     departments: Department[];
@@ -355,6 +366,98 @@ export function migrateDepartments(db: DB): boolean {
  * number, cases and history), the H-012.2 tag becomes the privilege, and pending approver
  * invitations become Employee invitations that give the privilege. Returns true when anything changed.
  */
+export type CompanyRec = Company;
+
+/** The demo workspace's company (H-028.1). */
+export const DEMO_COMPANY_ID = "co_demo";
+export const demoCompany = (createdAt: string): CompanyRec => ({
+  id: DEMO_COMPANY_ID,
+  name: "Demo Corp",
+  code: "DEMO",
+  logoUrl: null,
+  status: "active",
+  createdAt,
+});
+
+/**
+ * The second demo company (H-028.2). Each company has its own saved database, so one
+ * company's screens can never read the other's records.
+ */
+export const SAMPLE_COMPANY_ID = "co_sample";
+export const DEMO_COMPANY_IDS = [DEMO_COMPANY_ID, SAMPLE_COMPANY_ID];
+
+const SAMPLE_NAMES: Record<string, string> = {
+  "Alex Admin": "Sam Admin",
+  "Hannah Reyes": "Grace Tan",
+  "Ramon Dela Cruz": "Noel Bautista",
+  "Ethan Cruz": "Carlo Mendoza",
+  "Mia Santos": "Bea Aquino",
+  "Leo Garcia": "Jun Ramos",
+  "Paula Lim": "Tess Navarro",
+  "Dante Villanueva": "Victor Salazar",
+};
+
+/** Sample Inc: the demo data again, with its own people (@sample.com), record ids and case codes. */
+export async function seedSampleDb(timestamp = Date.now()): Promise<DB> {
+  const base = await seedDb(timestamp);
+  const swaps = new Map<string, string>();
+  const records = [
+    base.users,
+    base.cases,
+    base.docs,
+    base.logs,
+    base.messages,
+    base.evidence,
+    base.notifications,
+    base.invitations,
+    base.audit,
+  ].flat();
+  for (const r of records) swaps.set(r.id, `s_${r.id}`);
+  const codes = base.cases.map(
+    (c) => [c.code, c.code.replace(/^HEAR-(\d+)-/, "HEAR-$1-S")] as const,
+  );
+  const text = (v: string) => {
+    let out = swaps.get(v) ?? v;
+    for (const [from, to] of [...Object.entries(SAMPLE_NAMES), ...codes])
+      out = out.replaceAll(from, to);
+    return out.replaceAll("@demo.com", "@sample.com");
+  };
+  const walk = (v: unknown): unknown =>
+    typeof v === "string"
+      ? text(v)
+      : Array.isArray(v)
+        ? v.map(walk)
+        : v && typeof v === "object"
+          ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]))
+          : v;
+  const db = walk(base) as DB;
+  db.companies = [
+    { ...db.companies[0]!, id: SAMPLE_COMPANY_ID, name: "Sample Inc", code: "SAMPLE" },
+  ];
+  for (const u of db.users) {
+    u.companyId = SAMPLE_COMPANY_ID;
+    u.passwordHash = await hashPassword(u.email, DEMO_PASSWORD);
+  }
+  for (const i of db.invitations) i.companyId = SAMPLE_COMPANY_ID;
+  return db;
+}
+
+/** Demo data saved before H-028.1 has no companies: put everything in the demo company. */
+export function migrateCompanies(db: DB): boolean {
+  let changed = false;
+  if (!Array.isArray(db.companies) || db.companies.length === 0) {
+    db.companies = [demoCompany(db.audit?.[0]?.at ?? new Date(0).toISOString())];
+    changed = true;
+  }
+  for (const row of [...db.users, ...db.invitations] as { companyId?: string }[]) {
+    if (!row.companyId) {
+      row.companyId = DEMO_COMPANY_ID;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 export function migrateApproverRole(db: DB): boolean {
   let changed = false;
   for (const u of db.users) {
@@ -433,6 +536,7 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
     approverNumber: number | null = null,
   ): Promise<UserRec> => ({
     id,
+    companyId: DEMO_COMPANY_ID,
     userCode,
     name,
     email,
@@ -574,6 +678,14 @@ export async function seedDb(timestamp = Date.now()): Promise<DB> {
   return {
     schema: 1,
     rev: 1,
+    companies: [demoCompany(daysAgo(60))],
+    maintenance: {
+      enabled: false,
+      message: null,
+      expectedEndAt: null,
+      changedAt: null,
+      changedByLabel: null,
+    },
     users,
     cases: [c1, c2],
     docs: [

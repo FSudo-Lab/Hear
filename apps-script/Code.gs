@@ -8,7 +8,8 @@
  * 2. Deploy → New deployment → Type: Web app.
  * 3. Execute as: Me
  * 4. Who has access: Anyone
- * 5. Copy the Web app URL (/macros/s/.../exec) into emailService.js.
+ * 5. Store the Web app URL (/macros/s/.../exec) as the APPS_SCRIPT_WEB_APP_URL secret of the
+ *    Supabase project (see "App emails" in supabase/README.md). Never commit it.
  * 6. Authorize the script the first time (Review permissions → allow sending email).
  *
  * The URL is a secret. "Anyone" means anyone who has it can send mail as you.

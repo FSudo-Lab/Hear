@@ -62,9 +62,11 @@ export function HearProvider({ children }: { children: ReactNode }) {
       // Shared data changed (this tab or another): refetch everything on screen.
       unsub = getApi().subscribe(() => {
         void qc.invalidateQueries();
-        void getApi().getSession().then((s) => {
-          if (live) setSession(s);
-        });
+        void getApi()
+          .getSession()
+          .then((s) => {
+            if (live) setSession(s);
+          });
       });
     })();
     return () => {

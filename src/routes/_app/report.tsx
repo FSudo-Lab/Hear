@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
+  Columns3,
   Check,
   CheckCircle2,
   Copy,
@@ -16,6 +17,7 @@ import {
   Link2,
   Plus,
   Paperclip,
+  Rows3,
   Send,
   ShieldCheck,
   Trash2,
@@ -28,12 +30,12 @@ import { CasePeopleFields, type CasePersonDraft } from "@/components/case-people
 import { DatePicker } from "@/components/date-picker";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { DraftStatus, UnsavedGuard, useDraft } from "@/components/unsaved";
 import { PrivacyNote } from "@/components/privacy-note";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { errorText, getApi, useHear, useSession } from "@/lib/hear";
-import { sendReportedNoticeEmail } from "@/lib/invite-email";
 import { normalizeEvidenceUrl } from "@/lib/evidence";
 import {
   DESCRIPTION_MAX,
@@ -46,6 +48,7 @@ import {
   type CasePerson,
   type ReportInput,
   type ReporterNameVisibility,
+  type ReportLayout,
 } from "@/lib/types";
 
 export const Route = createFileRoute("/_app/report")({
@@ -183,16 +186,16 @@ function Section({
     <section
       className={cn(
         className,
-        "space-y-5 border-t border-border pt-6 first:border-t-0 first:pt-0 xl:space-y-3 xl:border-t-0 xl:pt-0",
+        "space-y-5 border-t border-border pt-6 first:border-t-0 first:pt-0 onepage:space-y-3 onepage:border-t-0 onepage:pt-0",
       )}
     >
       <div className="flex items-start gap-3">
-        <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-info-soft text-xs font-bold text-primary xl:size-6">
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-info-soft text-xs font-bold text-primary onepage:size-6">
           {n}
         </span>
         <div>
-          <h2 className="font-semibold leading-7 xl:leading-6">{title}</h2>
-          {hint && <p className="text-sm text-muted-foreground xl:text-xs">{hint}</p>}
+          <h2 className="font-semibold leading-7 onepage:leading-6">{title}</h2>
+          {hint && <p className="text-sm text-muted-foreground onepage:text-xs">{hint}</p>}
         </div>
       </div>
       {children}
@@ -200,8 +203,62 @@ function Section({
   );
 }
 
+const LAYOUTS = [
+  { value: "scroll", label: "Scroll", Icon: Rows3 },
+  { value: "onepage", label: "One page", Icon: Columns3 },
+] as const;
+
+/** Scroll | One page (H-027). Switches at once; the choice is then saved to the account. */
+function useReportLayout() {
+  const { session, refresh } = useSession();
+  const [chosen, setChosen] = useState<ReportLayout | null>(null);
+  const layout = chosen ?? session!.user.reportLayout;
+  async function choose(next: ReportLayout) {
+    if (next === layout) return;
+    setChosen(next);
+    try {
+      await getApi().updateProfile({ reportLayout: next });
+      await refresh();
+    } catch {
+      toast.error("Your layout choice could not be saved, so it applies to this visit only.");
+    }
+  }
+  return { layout, choose };
+}
+
+function LayoutToggle({
+  value,
+  onChange,
+}: {
+  value: ReportLayout;
+  onChange: (layout: ReportLayout) => void;
+}) {
+  return (
+    <ToggleGroup
+      type="single"
+      value={value}
+      // Clicking the current option sends "": one layout is always on.
+      onValueChange={(v) => v && onChange(v as ReportLayout)}
+      aria-label="Form layout"
+      className="rounded-xl border border-border bg-card p-1"
+    >
+      {LAYOUTS.map(({ value: v, label, Icon }) => (
+        <ToggleGroupItem
+          key={v}
+          value={v}
+          className="px-3 data-[state=on]:bg-info-soft data-[state=on]:text-primary"
+        >
+          <Icon aria-hidden />
+          {label}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  );
+}
+
 function ReportPage() {
   const { session } = useSession();
+  const { layout, choose } = useReportLayout();
   const qc = useQueryClient();
   const me = session!.user;
   const people = useHear(["people"], (api) => api.listPeople());
@@ -422,9 +479,7 @@ function ReportPage() {
       const r = await getApi().submitReport(input, files);
       let noticeError: string | null = null;
       try {
-        await sendReportedNoticeEmail({
-          data: { to: r.reported.email, name: r.reported.name, code: r.code },
-        });
+        await getApi().sendEmail({ kind: "reported", code: r.code });
       } catch (err) {
         noticeError = errorText(err);
       }
@@ -462,6 +517,9 @@ function ReportPage() {
     <>
       <PageHeader
         title="File a report"
+        // Below xl both layouts stack the same way, so there is nothing to choose.
+        actionsClassName="max-xl:hidden"
+        actions={<LayoutToggle value={layout} onChange={(v) => void choose(v)} />}
         description={
           <span data-tour-feature="report" className="flex items-start gap-1.5">
             <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
@@ -483,19 +541,26 @@ function ReportPage() {
         />
       </AlertDialog>
       <UnsavedGuard when={dirty && !busy} />
-      <Panel className="xl:p-5">
-        {/* H-025: on laptop screens (xl and up) the form fits one screen in three columns;
-            long lists and the description scroll inside their own area. Phones and tablets stack. */}
-        <form ref={formRef} onSubmit={submit} noValidate className="space-y-5 xl:space-y-3">
+      {/* H-027: "onepage:" classes apply only in the One page layout on laptop screens (xl and up).
+          There the form fits one screen in three columns (H-025) and long lists and the
+          description scroll inside their own area. Otherwise the sections stack and grow. */}
+      <Panel {...(layout === "onepage" && { className: "xl:p-5" })}>
+        <form
+          data-report-layout={layout}
+          ref={formRef}
+          onSubmit={submit}
+          noValidate
+          className="space-y-5 onepage:space-y-3"
+        >
           <FormError>{serverError}</FormError>
           {/* Columns: Who is involved | What happened | When and where + Evidence. "What happened"
               sets the height; the other two columns take no height of their own (h-0 +
               min-h-full), so their lists scroll inside instead of growing the page. */}
-          <div className="space-y-5 xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)] xl:gap-6 xl:space-y-0 [&>*]:min-w-0">
+          <div className="space-y-5 onepage:grid onepage:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)] onepage:gap-6 onepage:space-y-0 [&>*]:min-w-0">
             <Section
               n={1}
               title="Who is involved"
-              className="xl:flex xl:h-0 xl:min-h-full xl:flex-col xl:overflow-y-auto xl:overscroll-contain"
+              className="onepage:flex onepage:h-0 onepage:min-h-full onepage:flex-col onepage:overflow-y-auto onepage:overscroll-contain"
             >
               <Field
                 label="Reported Person *"
@@ -521,7 +586,7 @@ function ReportPage() {
                 />
               </Field>
               <CasePeopleFields
-                className="xl:flex xl:min-h-0 xl:flex-1 xl:flex-col"
+                className="onepage:flex onepage:min-h-0 onepage:flex-1 onepage:flex-col"
                 value={f.people}
                 options={involvedOpts}
                 showErrors={!!errors.people}
@@ -538,7 +603,7 @@ function ReportPage() {
             </Section>
 
             <Section n={2} title="What happened">
-              <div className="grid min-w-0 gap-5 sm:grid-cols-2 xl:gap-3 [&>*]:min-w-0">
+              <div className="grid min-w-0 gap-5 sm:grid-cols-2 onepage:gap-3 [&>*]:min-w-0">
                 <Field label="Category *" htmlFor="category" error={errors.categoryId ?? null}>
                   <Combobox
                     id="category"
@@ -664,8 +729,8 @@ function ReportPage() {
                   )}
                   className={cn(
                     inputClass,
-                    "h-auto min-h-[180px] resize-y py-2.5 leading-6",
-                    "xl:h-28 xl:min-h-0 xl:resize-none xl:overflow-y-auto",
+                    "field-sizing-content h-auto min-h-[180px] resize-y py-2.5 leading-6",
+                    "onepage:h-28 onepage:min-h-0 onepage:resize-none onepage:overflow-y-auto",
                     errors.description && "border-destructive",
                   )}
                   placeholder="On [date], at [place], I saw…"
@@ -701,11 +766,11 @@ function ReportPage() {
               </div>
             </Section>
 
-            <div className="space-y-5 border-t border-border pt-6 xl:flex xl:h-0 xl:min-h-full xl:flex-col xl:gap-3 xl:space-y-0 xl:overflow-y-auto xl:overscroll-contain xl:border-t-0 xl:pt-0">
-              <Section n={3} title="When and where" className="xl:shrink-0">
+            <div className="space-y-5 border-t border-border pt-6 onepage:flex onepage:h-0 onepage:min-h-full onepage:flex-col onepage:gap-3 onepage:space-y-0 onepage:overflow-y-auto onepage:overscroll-contain onepage:border-t-0 onepage:pt-0">
+              <Section n={3} title="When and where" className="onepage:shrink-0">
                 {/* On laptops the "more than one day" box sits beside the date label to save a row. */}
-                <div className="relative space-y-5 xl:space-y-0">
-                  <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-1 xl:gap-3">
+                <div className="relative space-y-5 onepage:space-y-0">
+                  <div className="grid gap-5 sm:grid-cols-2 onepage:grid-cols-1 onepage:gap-3">
                     <Field
                       label={f.multiDay ? "First date *" : "Date it happened *"}
                       htmlFor="from"
@@ -732,7 +797,7 @@ function ReportPage() {
                       </Field>
                     )}
                   </div>
-                  <label className="flex items-center gap-2 text-sm xl:absolute xl:right-0 xl:top-0 xl:h-5 xl:text-xs">
+                  <label className="flex items-center gap-2 text-sm onepage:absolute onepage:right-0 onepage:top-0 onepage:h-5 onepage:text-xs">
                     <input
                       type="checkbox"
                       className="size-4 accent-[var(--primary)]"
@@ -741,11 +806,11 @@ function ReportPage() {
                         setF((s) => ({ ...s, multiDay: e.target.checked, incidentDateTo: "" }))
                       }
                     />
-                    <span className="xl:hidden">It happened over more than one day</span>
-                    <span className="hidden xl:inline">More than one day</span>
+                    <span className="onepage:hidden">It happened over more than one day</span>
+                    <span className="hidden onepage:inline">More than one day</span>
                   </label>
                 </div>
-                <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-1 xl:gap-3">
+                <div className="grid gap-5 sm:grid-cols-2 onepage:grid-cols-1 onepage:gap-3">
                   <Field label="Location *" htmlFor="loc" error={errors.locationId ?? null}>
                     {ref && ref.locations.length === 0 ? (
                       <p
@@ -770,7 +835,7 @@ function ReportPage() {
                         }))}
                       />
                     )}
-                    <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-normal xl:min-h-5">
+                    <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-normal onepage:min-h-5">
                       <input
                         type="checkbox"
                         className="size-4 accent-[var(--primary)]"
@@ -817,7 +882,7 @@ function ReportPage() {
 
               <Section
                 n={4}
-                className="xl:flex xl:min-h-0 xl:flex-1 xl:flex-col"
+                className="onepage:flex onepage:min-h-0 onepage:flex-1 onepage:flex-col"
                 title="Evidence"
                 hint={`Optional. Up to ${MAX_FILES} files and ${MAX_EVIDENCE_LINKS} links. Only HR and reviewers can open them.`}
               >
@@ -833,16 +898,13 @@ function ReportPage() {
                     addFiles(e.dataTransfer.files);
                   }}
                   className={cn(
-                    "flex flex-wrap items-center gap-2 rounded-xl border-2 border-dashed px-3 py-2.5 transition-colors xl:px-2 xl:py-1",
+                    "flex flex-wrap items-center gap-2 rounded-xl border-2 border-dashed px-3 py-2.5 transition-colors onepage:px-2 onepage:py-1",
                     drag ? "border-brand bg-secondary" : "border-input bg-muted/60",
                   )}
                   data-invalid={!!errors.files || undefined}
                 >
-                  <Upload
-                    className="size-5 shrink-0 text-primary max-xl:inline xl:hidden"
-                    aria-hidden
-                  />
-                  <span className="text-sm font-semibold xl:hidden">
+                  <Upload className="size-5 shrink-0 text-primary onepage:hidden" aria-hidden />
+                  <span className="text-sm font-semibold onepage:hidden">
                     Drag photos, video, audio or PDF ({MAX_EVIDENCE_MB} MB each) here, or
                   </span>
                   <Button
@@ -884,7 +946,7 @@ function ReportPage() {
                   <p className="text-xs font-medium text-destructive">{errors.files}</p>
                 )}
                 {(files.length > 0 || f.evidenceLinks.length > 0) && (
-                  <div className="space-y-2 xl:min-h-16 xl:flex-1 xl:overflow-y-auto xl:overscroll-contain xl:pr-1">
+                  <div className="space-y-2 onepage:min-h-16 onepage:flex-1 onepage:overflow-y-auto onepage:overscroll-contain onepage:pr-1">
                     {files.length > 0 && (
                       <ul className="space-y-2">
                         {files.map((file, i) => {
@@ -978,7 +1040,7 @@ function ReportPage() {
             </div>
           </div>
 
-          <div className="flex flex-col gap-3 border-t border-border pt-5 sm:flex-row sm:items-end sm:justify-between xl:pt-3">
+          <div className="flex flex-col gap-3 border-t border-border pt-5 sm:flex-row sm:items-end sm:justify-between onepage:pt-3">
             <div className="space-y-1">
               <label className="flex items-start gap-3 text-sm">
                 <Checkbox

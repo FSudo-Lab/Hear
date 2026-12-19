@@ -5,14 +5,14 @@ Hear uses the team's shared Supabase project by default: its URL and browser
 `VITE_HEAR_BACKEND=demo` in `.env` to run on the built-in demo backend instead.
 Unit tests always use the demo backend. Every feature runs on Supabase:
 
-| Area | On Supabase (H-019, H-020, H-019.2, H-016) |
-|---|---|
-| Accounts | Sign in and out, sessions, forgot / reset / change password, own profile, notification preferences, eSignature, accounts created with a temporary password, account list and edits, Approver privilege |
-| Reports | Filing (evidence files and links), case list, case view, deciding reports, dashboard, recent activity, people picker |
-| Notices | NTE and NOD drafting, sending and approval; the written explanation; proceeding after the deadline |
-| Case work | People in a case, case invitations, private and group chat, evidence files, Hear Assist |
-| HR and admin | Statistics, CSV export, activity log, audit log, company settings, report options, Terms and Conditions |
-| Code of Conduct | Reading, editing, importing from a file, publishing |
+| Area            | On Supabase (H-019, H-020, H-019.2, H-016)                                                                                                                                                             |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Accounts        | Sign in and out, sessions, forgot / reset / change password, own profile, notification preferences, eSignature, accounts created with a temporary password, account list and edits, Approver privilege |
+| Reports         | Filing (evidence files and links), case list, case view, deciding reports, dashboard, recent activity, people picker                                                                                   |
+| Notices         | NTE and NOD drafting, sending and approval; the written explanation; proceeding after the deadline                                                                                                     |
+| Case work       | People in a case, case invitations, private and group chat, evidence files, Hear Assist                                                                                                                |
+| HR and admin    | Statistics, CSV export, activity log, audit log, company settings, report options, Terms and Conditions, site-wide maintenance mode                                                                    |
+| Code of Conduct | Reading, editing, importing from a file, publishing                                                                                                                                                    |
 
 The database schema for every feature is already in the migrations, with
 row-level security on every table. Tables of features that are not moved yet
@@ -31,15 +31,24 @@ are read-only and are written through functions added in each feature's ticket.
    `20261217000000_h019_2_reports.sql`, then
    `20261218000000_h019_2_notices.sql`, then
    `20261219000000_h019_2_everything_else.sql`, then
-   `20261221000000_h021_1_no_approver_alert.sql`. With the Supabase CLI linked to the
+   `20261221000000_h021_1_no_approver_alert.sql`, then
+   `20261222000000_h027_report_layout.sql`, then
+   `20261223000000_h028_1_companies.sql`, then
+   `20261223000000_h033_1_maintenance_mode.sql`, then
+   `20261224000000_email_to_send.sql`, then
+   `20261224010000_h028_1_with_maintenance.sql`, then
+   `20261225000000_h028_2_separation.sql`. With the Supabase CLI linked to the
    project, `supabase db push` does the same.
 
    **Report options.** Run `seed/demo_reference.sql` for the same categories,
    departments, locations, sources and positions as demo mode, or add your own
    in Settings. The report form needs at least one of each.
+
 2. **Auth URLs.** In **Authentication → URL Configuration**, set **Site URL** to
    the app's address (for example `http://localhost:8080` in development) and
-   add `<site>/signin` and `<site>/reset-password` to **Redirect URLs**.
+   add `<site>/**` to **Redirect URLs**. The wildcard matters: the password
+   reset link carries `?token=email`, which an exact `<site>/reset-password`
+   entry may not match, and Supabase then sends people to the Site URL instead.
 3. **Email confirmation.** With **Confirm email** on (the default), a new user
    must open the confirmation email before signing in; the sign-up page says
    so. Turn it off for faster testing in a dev project only.
@@ -48,7 +57,17 @@ are read-only and are written through functions added in each feature's ticket.
    `VITE_SUPABASE_ANON_KEY` (the publishable key) from **Project Settings →
    API**, then restart `npm run dev`. `.env` is git-ignored. Never put the
    `service_role` (secret) key in `.env`, `project.ts` or anywhere in the app.
-5. **First System Admin.** Sign up once in the app, then run in the SQL Editor:
+5. **First System Admin.** Sign-up is invite-only (H-028.1), and an invitation
+   cannot be for System Admin. Create an HR invitation in the SQL Editor:
+
+   ```sql
+   insert into public.invitations (email, name, role)
+   values ('you@company.com', 'Your Name', 'hr')
+   returning token;
+   ```
+
+   Open `<site>/signup?invite=<token>` and create the account with that email.
+   Then make it the System Admin:
 
    ```sql
    update public.profiles set role = 'admin' where email = 'you@company.com';
@@ -69,11 +88,56 @@ are read-only and are written through functions added in each feature's ticket.
    production. Remove them with
    `delete from auth.users where email like '%@demo.com';`.
 
+## Branded emails
+
+The Hear-styled auth emails are in `templates/`. In the dashboard open
+**Authentication → Emails → Templates**, and for each one set the subject and
+paste the whole file into the message body:
+
+| Template             | Subject                     | File                              |
+| -------------------- | --------------------------- | --------------------------------- |
+| Confirm signup       | Confirm your Hear account   | `templates/confirm-signup.html`   |
+| Reset password       | Reset your Hear password    | `templates/reset-password.html`   |
+| Change email address | Confirm your new Hear email | `templates/change-email.html`     |
+| Reauthentication     | Your Hear confirmation code | `templates/reauthentication.html` |
+
+The files are not deployed with the app: after changing one, paste it again.
+
+## App emails
+
+Account invitations (temporary password), case invitations and the notice to a
+reported employee are sent by the `send-email` Edge Function
+(`supabase/functions/send-email`) through the Apps Script web app in
+`apps-script/Code.gs`. The Apps Script URL is a Supabase secret, so no clone,
+Lovable preview or host needs it in `.env`. The browser only names the email
+(which account, invitation or case); `email_to_send()` checks that the
+signed-in person may send it and returns the recipient from the database.
+
+After the migrations are applied, someone with access to the project runs once:
+
+```sh
+npx supabase login
+npx supabase secrets set --project-ref qeaxlceivvlsttcdhtjl APPS_SCRIPT_WEB_APP_URL=https://script.google.com/macros/s/<deployment>/exec
+npx supabase functions deploy send-email --project-ref qeaxlceivvlsttcdhtjl --no-verify-jwt
+```
+
+`--no-verify-jwt` is safe: `email_to_send()` refuses anyone not signed in.
+Optional secrets: `HEAR_APP_URL` (where email links point, default
+`https://hear.fsudolab.com`) and `HEAR_SENDER_NAME` (default `Hear`).
+Redeploy the function after changing `supabase/functions/`.
+
 ## Rules worth knowing
 
-- The role is set by the database from a valid, unused invitation whose email
-  matches. Without an invitation, a new account is an Employee. The client
-  cannot choose or change a role.
+- Sign-up is invite-only (H-028.1). The database sets the role and the company
+  from a valid, unused invitation whose email matches, and refuses an account
+  without one. The client cannot choose or change a role or a company.
+- Every company table has a required `company_id` (H-028.1). All existing data
+  belongs to one company, and the database refuses a second company until
+  H-028.4. Policies, functions and foreign keys are limited to the caller's
+  company (H-028.2); `src/test/db/separation.test.ts` checks every table and
+  every function the app may call.
+- Files are stored under `<company id>/` (H-028.2). Files stored before that
+  keep their old path and still open, for their own company only.
 - Full profiles (with email) are readable by their owner, HR and the System
   Admin only. eSignatures are readable only by their owner.
 - Reports, NTEs and NODs go to every approver (H-021): an active account with

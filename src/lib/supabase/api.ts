@@ -18,6 +18,7 @@
  * shapes requests and turns errors into sentences people can act on.
  */
 import type { AuthError, PostgrestError, SupabaseClient } from "@supabase/supabase-js";
+import { EmailConfirmationNeeded } from "@/lib/errors";
 import { normalizeEvidenceUrl } from "../evidence";
 import { cocPublishProblem } from "../coc";
 import { isValidEffectivity } from "../documents";
@@ -51,7 +52,9 @@ import type {
   HearApi,
   Invitation,
   LogEntry,
+  MaintenanceStatus,
   NotificationPrefs,
+  ReportLayout,
   PersonRef,
   Profile,
   ReferenceData,
@@ -86,6 +89,7 @@ export function isValidSignatureDataUrl(dataUrl: string) {
 
 interface ProfileRow {
   id: string;
+  company_id: string;
   user_code: string;
   name: string;
   email: string;
@@ -97,6 +101,8 @@ interface ProfileRow {
   active: boolean;
   created_at: string;
   notification_prefs: NotificationPrefs;
+  /** H-027. Missing until the migration has run. */
+  report_layout?: ReportLayout;
   terms_accepted_version: number | null;
   terms_accepted_at: string | null;
   /** H-016: set on accounts created with a temporary password until the person picks their own. */
@@ -109,6 +115,22 @@ interface TermsRow {
   published_at: string;
   published_by_label: string;
 }
+
+interface MaintenanceRow {
+  enabled: boolean;
+  message: string | null;
+  expected_end_at: string | null;
+  changed_at: string | null;
+  changed_by_label: string | null;
+}
+
+const toMaintenance = (m: MaintenanceRow): MaintenanceStatus => ({
+  enabled: m.enabled,
+  message: m.message,
+  expectedEndAt: m.expected_end_at,
+  changedAt: m.changed_at,
+  changedByLabel: m.changed_by_label,
+});
 
 const toTerms = (t: TermsRow): TermsVersion => ({
   version: t.version,
@@ -130,6 +152,7 @@ interface InvitationRow {
 
 export const toProfile = (p: ProfileRow, hasSignature: boolean): Profile => ({
   id: p.id,
+  companyId: p.company_id,
   userCode: p.user_code,
   name: p.name,
   email: p.email,
@@ -144,6 +167,7 @@ export const toProfile = (p: ProfileRow, hasSignature: boolean): Profile => ({
   hasSignature,
   mustChangePassword: !!p.must_change_password,
   notificationPrefs: p.notification_prefs,
+  reportLayout: p.report_layout ?? "onepage",
   termsAcceptance:
     p.terms_accepted_version != null && p.terms_accepted_at
       ? { version: p.terms_accepted_version, acceptedAt: p.terms_accepted_at }
@@ -278,6 +302,16 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
     return (data as ProfileRow | null) ?? null;
   }
 
+  async function readMaintenance(): Promise<MaintenanceStatus> {
+    const { data, error } = await sb
+      .from("site_maintenance")
+      .select("enabled, message, expected_end_at, changed_at, changed_by_label")
+      .eq("id", true)
+      .single();
+    if (error) friendly(error, "Maintenance status could not be loaded. Try again.");
+    return toMaintenance(data as MaintenanceRow);
+  }
+
   async function signatureOf(id: string): Promise<string | null> {
     const { data, error } = await sb
       .from("profile_signatures")
@@ -294,6 +328,7 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
     if (!id) return null;
     const p = await profileRow(id);
     if (!p || !p.active) {
+      if ((await readMaintenance()).enabled) return null;
       await sb.auth.signOut();
       return null;
     }
@@ -313,6 +348,12 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
   async function myName(): Promise<string> {
     const p = await profileRow(await userId());
     return p?.name ?? "—";
+  }
+
+  /** Stored files live under the company's own folder (H-028.2). */
+  async function companyFolder(): Promise<string> {
+    const p = await profileRow(await userId());
+    return p?.company_id ?? fail("Your session ended. Sign in again to continue.");
   }
 
   /** Uploads one file to a private bucket and returns its object name. */
@@ -338,8 +379,9 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
   /** Puts files in the case's evidence folder, then lists them on the case. */
   async function attachEvidence(caseId: string, files: File[], withReport: boolean) {
     const meta = [];
+    const folder = files.length ? `${await companyFolder()}/${caseId}` : caseId;
     for (const f of files) {
-      const path = await upload("evidence", caseId, f);
+      const path = await upload("evidence", folder, f);
       meta.push({ path, name: f.name, mime: f.type, size: f.size });
     }
     const { error } = await sb.rpc("add_evidence_files", {
@@ -351,6 +393,28 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
   }
 
   const api: HearApi = {
+    getMaintenance: readMaintenance,
+
+    async setMaintenance(input) {
+      need((await myRole()) === "admin", "Only the System Admin can manage maintenance mode.");
+      need(
+        !input.message || input.message.trim().length <= 500,
+        "Keep the maintenance message to 500 characters or fewer.",
+      );
+      if (input.enabled && input.expectedEndAt)
+        need(
+          Date.parse(input.expectedEndAt) > Date.now(),
+          "Choose a future date and time for the expected end.",
+        );
+      const { data, error } = await sb.rpc("set_site_maintenance", {
+        p_enabled: input.enabled,
+        p_message: input.message?.trim() || null,
+        p_expected_end_at: input.expectedEndAt ?? null,
+      });
+      if (error) friendly(error, "Maintenance mode could not be changed. Try again.");
+      return toMaintenance(data as MaintenanceRow);
+    },
+
     getSession: loadSession,
 
     async signIn(email, password) {
@@ -359,6 +423,8 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
       const { data, error } = await sb.auth.signInWithPassword({ email: em, password });
       if (error || !data.session) friendly(error, "Sign-in failed. Try again.");
       const p = await profileRow(data.session!.user.id);
+      if (!p && (await readMaintenance()).enabled)
+        fail("Hear is under maintenance. Your session will be available when maintenance ends.");
       if (!p || !p.active) {
         await sb.auth.signOut();
         fail(
@@ -380,11 +446,10 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
       need(name.trim().length >= 2, "Enter your full name.");
       need(EMAIL.test(em), "Enter a valid work email.");
       need(password.length >= 8, "Use at least 8 characters for your password.");
-      if (inviteToken) {
-        const inv = await api.getInvitation(inviteToken);
-        need(inv, "This invitation link is invalid or was already used.");
-        need(inv!.email === em, "Use the email address the invitation was sent to.");
-      }
+      need(inviteToken, "Ask your HR team for an invitation."); // invite-only (H-028.1)
+      const inv = await api.getInvitation(inviteToken!);
+      need(inv, "This invitation link is invalid or was already used.");
+      need(inv!.email === em, "Use the email address the invitation was sent to.");
       const { data, error } = await sb.auth.signUp({
         email: em,
         password,
@@ -392,23 +457,31 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
           data: {
             name: name.trim(),
             accept_terms: true,
-            ...(inviteToken ? { invite_token: inviteToken } : {}),
+            invite_token: inviteToken,
           },
           emailRedirectTo: `${origin}/signin`,
         },
       });
       if (error) {
-        if (/database error/i.test(error.message) && inviteToken)
-          fail("This invitation link is invalid or was already used.");
-        friendly(error, "Your account could not be created. Try again.");
+        if (/database error/i.test(error.message)) {
+          // A concurrent signup can consume the invitation after the first check.
+          if (!(await api.getInvitation(inviteToken!)))
+            fail("This invitation link is invalid or was already used.");
+          fail("Hear could not save your account. Contact your System Admin for help.");
+        }
+        if (/error sending confirmation email/i.test(error.message))
+          fail("Hear could not send the confirmation email. Contact your System Admin for help.");
+        if (error.code === "signup_disabled" || error.code === "email_provider_disabled")
+          fail("Email sign-up is disabled. Contact your System Admin for help.");
+        friendly(
+          error,
+          "Reopen your HR invitation and try again. If this continues, contact your System Admin.",
+        );
       }
       // With email confirmation on, Supabase hides existing emails behind a user with no identities.
       if (data.user && data.user.identities?.length === 0)
         fail("An account with this email already exists. Sign in instead.");
-      if (!data.session)
-        fail(
-          `Almost done: we sent a confirmation link to ${em}. Open it, then sign in with your new password.`,
-        );
+      if (!data.session) throw new EmailConfirmationNeeded(em);
       return (await loadSession()) ?? fail("Your account was created. Sign in to continue.");
     },
 
@@ -484,6 +557,7 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
         const cur = await profileRow(id);
         row["notification_prefs"] = { ...cur?.notification_prefs, ...patch.notificationPrefs };
       }
+      if (patch.reportLayout) row["report_layout"] = patch.reportLayout;
       const { data, error } = await sb
         .from("profiles")
         .update(row)
@@ -492,7 +566,10 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
         .single();
       if (error) friendly(error, "Your profile could not be saved. Try again.");
       const prefsOnly = !!patch.notificationPrefs && Object.keys(row).length === 1;
-      await activity(prefsOnly ? "Updated notification preferences" : "Updated profile details");
+      // Switching the report form layout is a view choice, not activity worth listing (H-027).
+      const layoutOnly = !!patch.reportLayout && Object.keys(row).length === 1;
+      if (!layoutOnly)
+        await activity(prefsOnly ? "Updated notification preferences" : "Updated profile details");
       return toProfile(data as ProfileRow, !!(await signatureOf(id)));
     },
 
@@ -521,6 +598,20 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
       if (error) friendly(error, "The account could not be created. Try again.");
       const made = data as { profile: ProfileRow; tempPassword: string };
       return { profile: toProfile(made.profile, false), tempPassword: made.tempPassword };
+    },
+
+    async sendEmail(input) {
+      // The send-email Edge Function holds the mail settings, so no clone needs them (H-028.1).
+      const { error } = await sb.functions.invoke("send-email", { body: input });
+      if (!error) return;
+      let msg = "";
+      try {
+        const context = (error as { context?: Response }).context;
+        msg = ((await context?.json()) as { error?: string } | undefined)?.error ?? "";
+      } catch {
+        msg = "";
+      }
+      fail(msg || "The email could not be sent. Check your connection and try again.");
     },
 
     async listInvitations() {
@@ -1083,7 +1174,7 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
         if (e instanceof CocReadError) fail(e.message);
         fail(`"${file.name}" could not be read. Try another copy of the file.`);
       }
-      const path = await upload("coc-sources", "drafts", file);
+      const path = await upload("coc-sources", await companyFolder(), file);
       const { data, error } = await sb.rpc("save_coc_import", {
         p_sections: cleanCocSections(read!.sections.map((s) => ({ ...s, id: "" }))),
         p_source: {
