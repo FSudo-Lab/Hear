@@ -73,8 +73,8 @@ describe("companies (H-028.1)", () => {
     ).toEqual([{ code: "FSUDO" }]);
   }, 60_000);
 
-  it("refuses a second company", async () => {
-    const db = await openDb();
+  it("refuses a second company before H-028.4", async () => {
+    const db = await openDb({ until: "20261225000000" });
     await expect(
       db.sql("insert into public.companies (name, code) values ('Other Inc', 'OTHER')"),
     ).rejects.toThrow("Only one company is allowed until H-028.4.");

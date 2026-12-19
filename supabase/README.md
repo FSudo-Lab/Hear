@@ -5,14 +5,14 @@ Hear uses the team's shared Supabase project by default: its URL and browser
 `VITE_HEAR_BACKEND=demo` in `.env` to run on the built-in demo backend instead.
 Unit tests always use the demo backend. Every feature runs on Supabase:
 
-| Area | On Supabase (H-019, H-020, H-019.2, H-016) |
-|---|---|
-| Accounts | Sign in and out, sessions, forgot / reset / change password, own profile, notification preferences, eSignature, accounts created with a temporary password, account list and edits, Approver privilege |
-| Reports | Filing (evidence files and links), case list, case view, deciding reports, dashboard, recent activity, people picker |
-| Notices | NTE and NOD drafting, sending and approval; the written explanation; proceeding after the deadline |
-| Case work | People in a case, case invitations, private and group chat, evidence files, Hear Assist |
-| HR and admin | Statistics, CSV export, activity log, audit log, company settings, report options, Terms and Conditions, site-wide maintenance mode |
-| Code of Conduct | Reading, editing, importing from a file, publishing |
+| Area            | On Supabase (H-019, H-020, H-019.2, H-016)                                                                                                                                                             |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Accounts        | Sign in and out, sessions, forgot / reset / change password, own profile, notification preferences, eSignature, accounts created with a temporary password, account list and edits, Approver privilege |
+| Reports         | Filing (evidence files and links), case list, case view, deciding reports, dashboard, recent activity, people picker                                                                                   |
+| Notices         | NTE and NOD drafting, sending and approval; the written explanation; proceeding after the deadline                                                                                                     |
+| Case work       | People in a case, case invitations, private and group chat, evidence files, Hear Assist                                                                                                                |
+| HR and admin    | Statistics, CSV export, activity log, audit log, company settings, report options, Terms and Conditions, site-wide maintenance mode                                                                    |
+| Code of Conduct | Reading, editing, importing from a file, publishing                                                                                                                                                    |
 
 The database schema for every feature is already in the migrations, with
 row-level security on every table. Tables of features that are not moved yet
@@ -36,12 +36,15 @@ are read-only and are written through functions added in each feature's ticket.
    `20261223000000_h028_1_companies.sql`, then
    `20261223000000_h033_1_maintenance_mode.sql`, then
    `20261224000000_email_to_send.sql`, then
-   `20261224010000_h028_1_with_maintenance.sql`. With the Supabase CLI linked to the
+   `20261224010000_h028_1_with_maintenance.sql`, then
+   `20261225000000_h028_2_separation.sql`, then
+   `20261226000000_h028_4_company_setup.sql`. With the Supabase CLI linked to the
    project, `supabase db push` does the same.
 
    **Report options.** Run `seed/demo_reference.sql` for the same categories,
    departments, locations, sources and positions as demo mode, or add your own
    in Settings. The report form needs at least one of each.
+
 2. **Auth URLs.** In **Authentication → URL Configuration**, set **Site URL** to
    the app's address (for example `http://localhost:8080` in development) and
    add `<site>/**` to **Redirect URLs**. The wildcard matters: the password
@@ -92,12 +95,12 @@ The Hear-styled auth emails are in `templates/`. In the dashboard open
 **Authentication → Emails → Templates**, and for each one set the subject and
 paste the whole file into the message body:
 
-| Template | Subject | File |
-|---|---|---|
-| Confirm signup | Confirm your Hear account | `templates/confirm-signup.html` |
-| Reset password | Reset your Hear password | `templates/reset-password.html` |
-| Change email address | Confirm your new Hear email | `templates/change-email.html` |
-| Reauthentication | Your Hear confirmation code | `templates/reauthentication.html` |
+| Template             | Subject                     | File                              |
+| -------------------- | --------------------------- | --------------------------------- |
+| Confirm signup       | Confirm your Hear account   | `templates/confirm-signup.html`   |
+| Reset password       | Reset your Hear password    | `templates/reset-password.html`   |
+| Change email address | Confirm your new Hear email | `templates/change-email.html`     |
+| Reauthentication     | Your Hear confirmation code | `templates/reauthentication.html` |
 
 The files are not deployed with the app: after changing one, paste it again.
 
@@ -124,14 +127,48 @@ Optional secrets: `HEAR_APP_URL` (where email links point, default
 `https://hear.fsudolab.com`) and `HEAR_SENDER_NAME` (default `Hear`).
 Redeploy the function after changing `supabase/functions/`.
 
+## Adding a company
+
+Companies are added in the SQL Editor only (H-028.4). Each one starts with the
+first company's current Terms and its active categories, sources and positions;
+its own HR adds locations, departments and the Code of Conduct.
+
+```sql
+-- Adds 3 companies, each with its own System Admin. Edit the 3 lines below first.
+-- Code: 2 to 8 letters or digits. Rows still using example.com are skipped.
+with input (company, code, admin_name, admin_email) as (values
+  ('Company One',   'ONE',   'Admin One',   'admin1@example.com'),
+  ('Company Two',   'TWO',   'Admin Two',   'admin2@example.com'),
+  ('Company Three', 'THREE', 'Admin Three', 'admin3@example.com')
+), made as materialized (
+  select input.*, public.setup_company(company, code) as company_id
+  from input where admin_email not like '%@example.com'
+)
+select company, admin_name, admin_email,
+       public.setup_company_account(code, admin_name, admin_email) as temporary_password
+from made where company_id is not null;
+```
+
+It is all or nothing. Hand each temporary password to its admin privately: they
+choose their own at the first sign-in. For one more HR account in a company:
+`select public.setup_company_account('CODE', 'Full Name', 'email', 'hr');`
+
+With more than one company, SQL Editor inserts must name the `company_id`, and
+maintenance mode belongs to the first company's System Admin. **Never re-run an
+older migration file:** some would put back functions without the company check.
+
 ## Rules worth knowing
 
 - Sign-up is invite-only (H-028.1). The database sets the role and the company
   from a valid, unused invitation whose email matches, and refuses an account
   without one. The client cannot choose or change a role or a company.
 - Every company table has a required `company_id` (H-028.1). All existing data
-  belongs to one company, and the database refuses a second company until
-  H-028.4. Limiting every rule and function to the caller's company is H-028.2.
+  belongs to one company, and since H-028.4
+  more companies can be added (see "Adding a company"). Policies, functions and foreign keys are limited to the caller's
+  company (H-028.2); `src/test/db/separation.test.ts` checks every table and
+  every function the app may call.
+- Files are stored under `<company id>/` (H-028.2). Files stored before that
+  keep their old path and still open, for their own company only.
 - Full profiles (with email) are readable by their owner, HR and the System
   Admin only. eSignatures are readable only by their owner.
 - Reports, NTEs and NODs go to every approver (H-021): an active account with

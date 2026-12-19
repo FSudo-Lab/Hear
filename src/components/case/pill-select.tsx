@@ -30,11 +30,11 @@ export function PillSelect<T extends string>({
   value: T | "";
   options: readonly PillSelectOption<T>[];
   onChange: (value: T) => void;
-  selectedLabel?: string;
+  selectedLabel?: string | undefined;
   showFullOptionLabels?: boolean;
   placeholder?: string;
   ariaLabel: string;
-  invalid?: boolean;
+  invalid?: boolean | undefined;
   disabled?: boolean;
   className?: string;
   collisionBoundary?: Element | null;

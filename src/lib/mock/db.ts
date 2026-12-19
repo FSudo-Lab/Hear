@@ -379,6 +379,69 @@ export const demoCompany = (createdAt: string): CompanyRec => ({
   createdAt,
 });
 
+/**
+ * The second demo company (H-028.2). Each company has its own saved database, so one
+ * company's screens can never read the other's records.
+ */
+export const SAMPLE_COMPANY_ID = "co_sample";
+export const DEMO_COMPANY_IDS = [DEMO_COMPANY_ID, SAMPLE_COMPANY_ID];
+
+const SAMPLE_NAMES: Record<string, string> = {
+  "Alex Admin": "Sam Admin",
+  "Hannah Reyes": "Grace Tan",
+  "Ramon Dela Cruz": "Noel Bautista",
+  "Ethan Cruz": "Carlo Mendoza",
+  "Mia Santos": "Bea Aquino",
+  "Leo Garcia": "Jun Ramos",
+  "Paula Lim": "Tess Navarro",
+  "Dante Villanueva": "Victor Salazar",
+};
+
+/** Sample Inc: the demo data again, with its own people (@sample.com), record ids and case codes. */
+export async function seedSampleDb(timestamp = Date.now()): Promise<DB> {
+  const base = await seedDb(timestamp);
+  const swaps = new Map<string, string>();
+  const records = [
+    base.users,
+    base.cases,
+    base.docs,
+    base.logs,
+    base.messages,
+    base.evidence,
+    base.notifications,
+    base.invitations,
+    base.audit,
+  ].flat();
+  for (const r of records) swaps.set(r.id, `s_${r.id}`);
+  const codes = base.cases.map(
+    (c) => [c.code, c.code.replace(/^HEAR-(\d+)-/, "HEAR-$1-S")] as const,
+  );
+  const text = (v: string) => {
+    let out = swaps.get(v) ?? v;
+    for (const [from, to] of [...Object.entries(SAMPLE_NAMES), ...codes])
+      out = out.replaceAll(from, to);
+    return out.replaceAll("@demo.com", "@sample.com");
+  };
+  const walk = (v: unknown): unknown =>
+    typeof v === "string"
+      ? text(v)
+      : Array.isArray(v)
+        ? v.map(walk)
+        : v && typeof v === "object"
+          ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]))
+          : v;
+  const db = walk(base) as DB;
+  db.companies = [
+    { ...db.companies[0]!, id: SAMPLE_COMPANY_ID, name: "Sample Inc", code: "SAMPLE" },
+  ];
+  for (const u of db.users) {
+    u.companyId = SAMPLE_COMPANY_ID;
+    u.passwordHash = await hashPassword(u.email, DEMO_PASSWORD);
+  }
+  for (const i of db.invitations) i.companyId = SAMPLE_COMPANY_ID;
+  return db;
+}
+
 /** Demo data saved before H-028.1 has no companies: put everything in the demo company. */
 export function migrateCompanies(db: DB): boolean {
   let changed = false;

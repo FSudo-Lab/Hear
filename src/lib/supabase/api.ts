@@ -47,6 +47,7 @@ import type {
   CaseSummary,
   CaseView,
   CocVersion,
+  Company,
   CompanySettings,
   DashboardCounts,
   HearApi,
@@ -350,6 +351,12 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
     return p?.name ?? "—";
   }
 
+  /** Stored files live under the company's own folder (H-028.2). */
+  async function companyFolder(): Promise<string> {
+    const p = await profileRow(await userId());
+    return p?.company_id ?? fail("Your session ended. Sign in again to continue.");
+  }
+
   /** Uploads one file to a private bucket and returns its object name. */
   async function upload(bucket: string, folder: string, file: File): Promise<string> {
     const path = objectName(folder, file);
@@ -373,8 +380,9 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
   /** Puts files in the case's evidence folder, then lists them on the case. */
   async function attachEvidence(caseId: string, files: File[], withReport: boolean) {
     const meta = [];
+    const folder = files.length ? `${await companyFolder()}/${caseId}` : caseId;
     for (const f of files) {
-      const path = await upload("evidence", caseId, f);
+      const path = await upload("evidence", folder, f);
       meta.push({ path, name: f.name, mime: f.type, size: f.size });
     }
     const { error } = await sb.rpc("add_evidence_files", {
@@ -1099,6 +1107,32 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
         : fail("The Terms and Conditions could not be published. Try again.");
     },
 
+    async getMyCompany(): Promise<Company> {
+      // Row-level security returns only the signed-in person's own company.
+      const { data, error } = await sb
+        .from("companies")
+        .select("id, name, code, logo_url, status, created_at")
+        .maybeSingle();
+      if (error) friendly(error, "Your company could not be loaded. Try again.");
+      const c =
+        (data as {
+          id: string;
+          name: string;
+          code: string;
+          logo_url: string | null;
+          status: Company["status"];
+          created_at: string;
+        } | null) ?? fail("Your company could not be loaded. Try again.");
+      return {
+        id: c.id,
+        name: c.name,
+        code: c.code,
+        logoUrl: c.logo_url,
+        status: c.status,
+        createdAt: c.created_at,
+      };
+    },
+
     async getCompanySettings(): Promise<CompanySettings> {
       const { data, error } = await sb
         .from("company_settings")
@@ -1167,7 +1201,7 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
         if (e instanceof CocReadError) fail(e.message);
         fail(`"${file.name}" could not be read. Try another copy of the file.`);
       }
-      const path = await upload("coc-sources", "drafts", file);
+      const path = await upload("coc-sources", await companyFolder(), file);
       const { data, error } = await sb.rpc("save_coc_import", {
         p_sections: cleanCocSections(read!.sections.map((s) => ({ ...s, id: "" }))),
         p_source: {

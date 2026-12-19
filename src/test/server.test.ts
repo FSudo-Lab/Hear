@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { describe, it, expect, beforeEach } from "vitest";
 import { createLocalApi, type KV } from "../lib/mock/server";
 import type { HearApi, ReportInput } from "../lib/types";
@@ -95,6 +96,7 @@ describe("auth", () => {
       role: "hr",
       departmentId: "dep4",
     });
+    if (!("profile" in created)) throw new Error("expected an account");
     expect(created.profile.role).toBe("hr");
     expect(created.profile.mustChangePassword).toBe(true);
     const nina = anon();
@@ -1037,6 +1039,88 @@ describe("companies (H-028.1)", () => {
     expect(JSON.parse(store.get("hear.db.v1")!).companies).toEqual([
       expect.objectContaining({ id: "co_demo", name: "Demo Corp", code: "DEMO", status: "active" }),
     ]);
+  });
+});
+
+describe("two companies (H-028.2)", () => {
+  it("shows each company only its own people, cases, options and activity", async () => {
+    const look = async (email: string) => {
+      const hr = await as(email);
+      return JSON.stringify([
+        await hr.listCases({}),
+        await hr.listPeople(),
+        await hr.listApprovers(),
+        await hr.listInvitations(),
+        await hr.listActivityLog("all"),
+        await hr.getDashboard(),
+      ]);
+    };
+    const demo = await look("hr@demo.com");
+    const sample = await look("hr@sample.com");
+    expect(demo).toContain("Ethan Cruz");
+    expect(sample).toContain("Carlo Mendoza");
+    for (const theirs of ["Carlo Mendoza", "Tess Navarro", "@sample.com", "s_u_", "s_c1"])
+      expect(demo).not.toContain(theirs);
+    for (const theirs of ["Ethan Cruz", "Paula Lim", "@demo.com", '"u_', '"c1"'])
+      expect(sample).not.toContain(theirs);
+  });
+
+  it("signs in every demo account listed on the sign-in page, with the name shown there", async () => {
+    const page = fs.readFileSync("src/routes/signin.tsx", "utf8");
+    const listed = [...page.matchAll(/email: "([^"]+)", name: "([^"]+)"/g)];
+    expect(listed).toHaveLength(16);
+    for (const [, email, name] of listed)
+      expect((await (await as(email!)).getSession())!.user.name).toBe(name);
+  });
+
+  it("says not found for the other company's case, and refuses its people", async () => {
+    const hr = await as("hr@sample.com");
+    const missing = await hr.getCase("no-such-case").catch((e: Error) => e.message);
+    await expect(hr.getCase("c1")).rejects.toThrow(missing as string);
+    const employee = await as("ethan@sample.com");
+    await expect(employee.submitReport(report(), [])).rejects.toThrow(/Choose the person/);
+  });
+
+  it("keeps changes, settings and invitations in the company that made them", async () => {
+    const sample = await as("hr@sample.com");
+    await sample.updateCompanySettings({ reporterNameVisibility: "shown" });
+    await sample.saveRefItem("locations", { name: "Baguio branch" });
+    const demo = await as("hr@demo.com");
+    expect((await demo.getCompanySettings()).reporterNameVisibility).toBe("hidden");
+    expect(JSON.stringify(await demo.getReferenceData())).not.toContain("Baguio branch");
+    const made = await sample.inviteUser({
+      name: "Nia Ramos",
+      email: "nia@sample.com",
+      role: "employee",
+      departmentId: null,
+    });
+    if (!("profile" in made)) throw new Error("expected an account");
+    expect(made.profile.companyId).toBe("co_sample");
+    await expect(
+      demo.inviteUser({
+        name: "Nia Ramos",
+        email: "nia@sample.com",
+        role: "employee",
+        departmentId: null,
+      }),
+    ).rejects.toThrow("Someone already has an account with this email.");
+  });
+
+  it("tells each person which company they are in (H-028.3)", async () => {
+    expect(await (await as("ethan@demo.com")).getMyCompany()).toMatchObject({
+      name: "Demo Corp",
+      code: "DEMO",
+    });
+    expect(await (await as("admin@sample.com")).getMyCompany()).toMatchObject({
+      name: "Sample Inc",
+      code: "SAMPLE",
+    });
+  });
+
+  it("turns maintenance on for the whole site", async () => {
+    await (await as("admin@sample.com")).setMaintenance({ enabled: true });
+    expect((await anon().getMaintenance()).enabled).toBe(true);
+    await expect((await as("hr@demo.com")).listPeople()).rejects.toThrow(/maintenance/);
   });
 });
 
