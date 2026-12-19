@@ -58,6 +58,9 @@ export function useDraft<T>(
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const restored = useRef(false);
   const storageKey = `hear:draft:${key}`;
+  /** The save still waiting for typing to stop, so leaving the page does not lose it. */
+  const pending = useRef<(() => void) | null>(null);
+  const opened = useRef(false);
 
   useEffect(() => {
     if (restored.current) return;
@@ -78,7 +81,13 @@ export function useDraft<T>(
 
   useEffect(() => {
     if (!restored.current) return;
-    const t = window.setTimeout(() => {
+    // The blank form shown first is not a change: saving it could wipe the stored draft.
+    if (!opened.current) {
+      opened.current = true;
+      return;
+    }
+    const save = () => {
+      pending.current = null;
       try {
         if (isEmpty(value)) {
           localStorage.removeItem(storageKey);
@@ -91,12 +100,17 @@ export function useDraft<T>(
       } catch {
         /* storage full or blocked: drafts are a convenience only */
       }
-    }, 800);
+    };
+    pending.current = save;
+    const t = window.setTimeout(() => pending.current?.(), 800);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storageKey, value]);
 
+  useEffect(() => () => pending.current?.(), []);
+
   const clear = () => {
+    pending.current = null;
     try {
       localStorage.removeItem(storageKey);
     } catch {

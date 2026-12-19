@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Newer Node versions define an empty global localStorage that hides jsdom's.
@@ -9,6 +9,8 @@ vi.hoisted(() => {
     unobserve() {}
     disconnect() {}
   };
+  // jsdom cannot scroll; the dropdown list scrolls its selected option into view.
+  Element.prototype.scrollIntoView ??= () => {};
   if (globalThis.localStorage) return;
   const m = new Map<string, string>();
   Object.defineProperty(globalThis, "localStorage", {
@@ -34,6 +36,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
 });
 
 import { CardViewProvider } from "@/components/card-view";
+import { useDraft } from "@/components/unsaved";
 import { getApi, HearProvider, useSession } from "@/lib/hear";
 import { resetLocalData } from "@/lib/mock/server";
 import { Route as ReportRoute } from "@/routes/_app/report";
@@ -127,5 +130,77 @@ describe("report form layout toggle (H-027)", () => {
     fireEvent.click(await option("Scroll"));
     await waitFor(() => expect(getApi().updateProfile).toHaveBeenCalled());
     expect(formLayout()).toBe("scroll");
+  });
+});
+
+describe("report draft (H-027 revision)", () => {
+  beforeEach(async () => {
+    resetLocalData();
+    await getApi().signIn("ethan@demo.com", "hear1234");
+  });
+  afterEach(cleanup);
+
+  const pick = async (field: string, label: RegExp) => {
+    fireEvent.click(await waitFor(() => document.getElementById(field)!));
+    fireEvent.click(await screen.findByRole("option", { name: label }));
+  };
+  const draft = () => JSON.parse(localStorage.getItem("hear:draft:report:u_ethan") ?? "{}").value;
+
+  it('keeps "Other" and its description after leaving the form and coming back', async () => {
+    const first = openForm();
+    await option("One page");
+    await pick("category", /^Other/);
+    fireEvent.change(await screen.findByLabelText("Describe the category *"), {
+      target: { value: "Misuse of company vehicle" },
+    });
+    await waitFor(() => expect(draft()?.categoryOther).toBe("Misuse of company vehicle"), {
+      timeout: 3000,
+    });
+    first.unmount();
+
+    openForm();
+    expect(await screen.findByLabelText("Describe the category *")).toHaveValue(
+      "Misuse of company vehicle",
+    );
+    expect(document.getElementById("category")).toHaveTextContent("Other");
+  });
+
+  it("saves what was typed just before leaving", async () => {
+    const first = openForm();
+    fireEvent.change(await screen.findByLabelText("Describe what happened *"), {
+      target: { value: "Typed a moment before leaving." },
+    });
+    first.unmount();
+    expect(draft()?.description).toBe("Typed a moment before leaving.");
+  });
+
+  it("keeps the draft when the form is closed right after opening", async () => {
+    const saved = { at: new Date().toISOString(), value: { description: "Earlier words." } };
+    localStorage.setItem("hear:draft:report:u_ethan", JSON.stringify(saved));
+    const first = openForm();
+    await screen.findByLabelText("Describe what happened *");
+    first.unmount();
+    expect(draft()?.description).toBe("Earlier words.");
+  });
+
+  it("leaves no draft behind once the report is sent", () => {
+    const options = { isEmpty: (v: string) => !v, onRestore: () => {} };
+    const form = renderHook(({ v }) => useDraft("sent", v, options), { initialProps: { v: "" } });
+    form.rerender({ v: "Sent report" });
+    form.result.current.clear();
+    form.unmount();
+    expect(localStorage.getItem("hear:draft:sent")).toBeNull();
+  });
+
+  it("still asks for a fresh choice when a listed category was picked", async () => {
+    const first = openForm();
+    await option("One page");
+    await pick("category", /^Fraud/);
+    await waitFor(() => expect(draft()?.categoryId).toBeTruthy(), { timeout: 3000 });
+    first.unmount();
+
+    openForm();
+    await option("One page");
+    expect(document.getElementById("category")).toHaveTextContent("Choose a Category");
   });
 });
