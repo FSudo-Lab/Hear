@@ -339,7 +339,7 @@ const ATTACKS: Record<string, (x: TwoCompanies) => unknown[][]> = {
     ["locations", b.ids.location, false],
     ["categories", b.ids.category, false],
   ],
-  // Maintenance covers the whole site, so no id of company B goes in. H-028.4 must move it to Super Admins.
+  // Maintenance covers the whole site, so no id of company B goes in. Only the first company may (H-028.4).
   set_site_maintenance: () => [[false, null, null]],
   submit_report: ({ a, b }) => {
     const base = {

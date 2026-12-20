@@ -1,9 +1,21 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowRight, FileText, Search, Scale, ShieldCheck } from "lucide-react";
+import { useEffect } from "react";
+import {
+  ArrowRight,
+  Check,
+  ClipboardCheck,
+  FileText,
+  MessageSquareText,
+  Search,
+  Scale,
+  ShieldCheck,
+  UserCheck,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { PublicHeader } from "@/components/public-header";
+import { LandingHeader } from "@/components/landing-header";
 import { HearLogo } from "@/components/brand/logo";
 import workplace from "@/assets/workplace.jpg";
+import heroBanner from "@/assets/hear-hero-banner-v5.png";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -43,10 +55,41 @@ const steps = [
   },
 ];
 
+const processSteps = [
+  { title: "Report", description: "Case is filed", icon: ClipboardCheck },
+  { title: "Approver review", description: "Approver checks the report", icon: UserCheck },
+  { title: "Investigation", description: "Facts are gathered", icon: Search },
+  { title: "NTE", description: "Notice to Explain is sent", icon: FileText },
+  { title: "Explanation", description: "Employee submits a reply", icon: MessageSquareText },
+  { title: "NOD", description: "Notice of Decision is issued", icon: FileText },
+  { title: "Closed", description: "Case is resolved", icon: Check },
+];
+
 function Landing() {
+  useEffect(() => {
+    const roadmap = document.getElementById("due-process");
+    if (!roadmap || !("IntersectionObserver" in window)) {
+      roadmap?.classList.add("is-visible");
+      return;
+    }
+
+    roadmap.classList.add("motion-ready");
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return;
+        roadmap.classList.add("is-visible");
+        observer.disconnect();
+      },
+      { threshold: 0.2 },
+    );
+
+    observer.observe(roadmap);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <div className="min-h-screen bg-background">
-      <PublicHeader />
+      <LandingHeader />
       <main>
         <section className="workplace-hero relative isolate overflow-hidden">
           <img
@@ -79,15 +122,23 @@ function Landing() {
                     <ArrowRight />
                   </Link>
                 </Button>
+                <Button
+                  asChild
+                  size="lg"
+                  variant="outline"
+                  className="h-12 bg-card/90 px-6 text-base sm:hidden"
+                >
+                  <Link to="/signup">Create account</Link>
+                </Button>
               </div>
             </div>
           </div>
         </section>
 
-        <section className="border-y border-border bg-card">
+        <section id="how-it-works" tabIndex={-1} className="border-y border-border bg-card">
           <div className="grid w-full gap-8 px-4 py-12 sm:px-6 md:grid-cols-3 lg:px-8 xl:gap-16">
             {steps.map(({ icon: Icon, title, copy }, i) => (
-              <div key={title} className="step-card flex gap-4">
+              <div key={title} className="step-card flex gap-4 rounded-2xl p-4">
                 <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary">
                   <Icon className="size-5" />
                 </span>
@@ -101,23 +152,53 @@ function Landing() {
           </div>
         </section>
 
-        <section className="w-full px-4 py-12 sm:px-6 lg:px-8">
+        <div className="bg-card">
+          <figure className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-10 lg:py-8 xl:px-16">
+            <img
+              src={heroBanner}
+              width={3840}
+              height={1280}
+              alt="Hear banner for confidential workplace reporting, evidence sharing, and case tracking."
+              loading="lazy"
+              decoding="async"
+              className="block h-auto w-full rounded-2xl"
+            />
+          </figure>
+        </div>
+
+        <div className="process-section-divider" aria-hidden="true">
+          <span />
+        </div>
+
+        <section
+          id="due-process"
+          tabIndex={-1}
+          aria-label="The due process every case follows"
+          className="process-roadmap w-full px-4 py-12 sm:px-6 lg:px-8"
+        >
           <h2 className="text-2xl font-extrabold">The due process every case follows</h2>
-          <ol className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
-            {[
-              "Report",
-              "Approver review",
-              "Investigation",
-              "NTE",
-              "Explanation",
-              "NOD",
-              "Closed",
-            ].map((s, i) => (
-              <li key={s} className="process-step rounded-xl border border-border bg-card p-3">
-                <span className="flex size-7 items-center justify-center rounded-full bg-secondary text-xs font-bold text-primary">
-                  {i + 1}
+          <ol className="process-roadmap-list mt-8">
+            {processSteps.map(({ title, description, icon: Icon }, i) => (
+              <li
+                key={title}
+                className={`process-roadmap-item${i === processSteps.length - 1 ? " process-roadmap-item-final" : ""}`}
+              >
+                <article
+                  className="process-roadmap-card"
+                  tabIndex={0}
+                  aria-label={`${title}: ${description}`}
+                >
+                  <div className="process-roadmap-card-heading">
+                    <span className="process-roadmap-icon" aria-hidden="true">
+                      <Icon className="size-4" />
+                    </span>
+                    <h3>{title}</h3>
+                  </div>
+                  <p>{description}</p>
+                </article>
+                <span className="process-roadmap-node" aria-hidden="true">
+                  {i === processSteps.length - 1 ? <Check className="size-4" /> : i + 1}
                 </span>
-                <p className="mt-2 text-sm font-semibold">{s}</p>
               </li>
             ))}
           </ol>

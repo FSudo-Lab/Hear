@@ -154,6 +154,16 @@ not be merged until every H-028.2 test passes.
 - **For H-028.4:** `set_site_maintenance()` covers the whole site, but any company's System Admin can
   call it. It must move to Super Admins before a second company exists.
 
+## Notes from building the first part of H-028.4
+
+- Built before the Super Admin screens, so client companies can start: the one-company block is
+  replaced by `setup_company()` and `setup_company_account()`, for the SQL Editor only.
+- Maintenance mode now belongs to the first company's System Admin.
+- Someone not signed in sees the first company's Terms. Showing the inviting company's Terms on the
+  sign-up page is still H-028.3.
+- Still to do: `/platform/companies`, `platform_admins`, suspending from the app, and the company
+  name and logo in the header (H-028.3).
+
 ## To confirm with the client
 
 None of these block H-028.1.

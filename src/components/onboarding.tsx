@@ -3,6 +3,7 @@ import { useNavigate, useRouterState } from "@tanstack/react-router";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Compass, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useHear } from "@/lib/hear";
 import { tourShouldWait } from "@/lib/safe-redirect";
 import type { Profile } from "@/lib/types";
 
@@ -131,7 +132,14 @@ export function Onboarding({
   const spot = useSpotlight(open ? step?.to : undefined);
   const storageKey = `hear:tour:${user.id}`;
   const firstPage = pages[0]!.to;
+  // The password and Terms screens come first: the tour would cover them and block typing.
+  const terms = useHear(["terms"], (api) => api.getTerms());
+  const mustWait =
+    !!user.mustChangePassword ||
+    terms.isPending ||
+    (!!terms.data && user.termsAcceptance?.version !== terms.data.version);
   const start = useCallback(() => {
+    if (mustWait) return;
     if (
       typeof window !== "undefined" &&
       tourShouldWait(window.location.pathname + window.location.search)
@@ -140,7 +148,7 @@ export function Onboarding({
     }
     setOpen(true);
     void navigate({ to: firstPage, replace: true });
-  }, [firstPage, navigate]);
+  }, [firstPage, mustWait, navigate]);
 
   useEffect(() => {
     window.addEventListener("hear:start-tour", start);
@@ -160,7 +168,7 @@ export function Onboarding({
       // Closing the current tour does not depend on storage.
     }
   };
-  if (!open || !step) return null;
+  if (!open || !step || mustWait) return null;
   const Icon = step.icon;
   const next = pages[index + 1];
   const previous = pages[index - 1];

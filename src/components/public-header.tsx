@@ -1,26 +1,67 @@
 import { Link } from "@tanstack/react-router";
-import { Button } from "@/components/ui/button";
 import { HearLogo } from "@/components/brand/logo";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+
+export function PublicHeaderRow({
+  children,
+  className,
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        "mx-auto flex h-16 w-full max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6 md:h-20 lg:px-10 xl:px-16",
+        className,
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
+export function PublicHeaderLogo() {
+  return (
+    <Link
+      to="/"
+      aria-label="Hear home"
+      className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <HearLogo className="h-8 lg:h-10" />
+    </Link>
+  );
+}
+
+export function PublicAccountLinks() {
+  return (
+    <>
+      <Button
+        asChild
+        variant="ghost"
+        className="hidden h-10 rounded-full px-4 font-semibold sm:inline-flex xl:px-6"
+      >
+        <Link to="/signup">Create account</Link>
+      </Button>
+      <Button asChild className="h-10 rounded-full px-5 font-semibold sm:px-6">
+        <Link to="/signin">Sign in</Link>
+      </Button>
+    </>
+  );
+}
 
 export function PublicHeader({ signedIn = false }: { signedIn?: boolean }) {
   return (
     <header className="border-b border-border bg-card/90 backdrop-blur">
-      <div className="flex h-16 w-full items-center justify-between gap-3 px-4 sm:px-6 md:h-20 lg:px-8">
-        <Link
-          to="/"
-          aria-label="Hear home"
-          className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <HearLogo className="h-7 md:h-8" />
-        </Link>
+      <PublicHeaderRow>
+        <PublicHeaderLogo />
         {!signedIn && (
-          <nav className="flex items-center gap-1 sm:gap-2">
-            <Button asChild variant="ghost" className="px-2.5 sm:px-4">
-              <Link to="/signin">Sign in</Link>
-            </Button>
+          <nav aria-label="Account" className="flex items-center gap-2 sm:gap-3">
+            <PublicAccountLinks />
           </nav>
         )}
-      </div>
+      </PublicHeaderRow>
     </header>
   );
 }
@@ -36,7 +77,7 @@ export function PublicShell({
   signedIn?: boolean;
 }) {
   return (
-    <div className="min-h-screen bg-background">
+    <div data-public-shell="" className="min-h-screen bg-background">
       <PublicHeader signedIn={signedIn} />
       <main
         className={`mx-auto w-full px-4 pb-16 pt-8 sm:px-6 md:pt-14 ${wide ? "max-w-2xl" : "max-w-[460px]"}`}

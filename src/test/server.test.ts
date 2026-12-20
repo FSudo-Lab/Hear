@@ -1106,6 +1106,17 @@ describe("two companies (H-028.2)", () => {
     ).rejects.toThrow("Someone already has an account with this email.");
   });
 
+  it("tells each person which company they are in (H-028.3)", async () => {
+    expect(await (await as("ethan@demo.com")).getMyCompany()).toMatchObject({
+      name: "Demo Corp",
+      code: "DEMO",
+    });
+    expect(await (await as("admin@sample.com")).getMyCompany()).toMatchObject({
+      name: "Sample Inc",
+      code: "SAMPLE",
+    });
+  });
+
   it("turns maintenance on for the whole site", async () => {
     await (await as("admin@sample.com")).setMaintenance({ enabled: true });
     expect((await anon().getMaintenance()).enabled).toBe(true);
