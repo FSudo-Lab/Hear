@@ -79,8 +79,18 @@ function CaseWorkspace() {
     !!invite,
   );
   const loadCase = !invite || preview.data?.state === "accepted";
-  const q = useHear(["case", caseId], (api) => api.getCase(caseId), loadCase);
+  // While a decision is open to several approvers, check every 15 seconds so a decision made
+  // by someone else shows up without a manual refresh (revision #2).
+  const [deciding, setDeciding] = useState(false);
+  const q = useHear(
+    ["case", caseId],
+    (api) => api.getCase(caseId),
+    loadCase,
+    deciding ? 15_000 : undefined,
+  );
   const c = q.data;
+  const openDecision = !!c && (c.permissions.decideReport || c.permissions.decideDocument);
+  useEffect(() => setDeciding(openDecision), [openDecision]);
   const [tab, setTab] = useState<Tab>("details");
   const [assist, setAssist] = useState(false);
 

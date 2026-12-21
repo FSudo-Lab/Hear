@@ -363,6 +363,14 @@ function EditDialog({
         <DialogDescription>
           {p.userCode} · {roleLabel(p)} · {p.email}
         </DialogDescription>
+        {(p.role === "admin" || me.role === "admin") && (
+          // Say why there is no Approver switch instead of showing nothing (revision #17).
+          <p className="rounded-xl border border-border p-3 text-sm text-muted-foreground">
+            {p.role === "admin"
+              ? "System Admin accounts can't be approvers. Only HR and Employee accounts can have the Approver privilege."
+              : "Only HR can give the Approver privilege. Ask an HR officer of this company to turn it on."}
+          </p>
+        )}
         {me.role === "hr" && p.role !== "admin" && p.active && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3">
             <div className="min-w-0">
@@ -656,7 +664,15 @@ function InviteDialog({
                 </select>
               </Field>
             )}
-            <Field label="Department" htmlFor="inv-dep">
+            <Field
+              label="Department"
+              htmlFor="inv-dep"
+              hint={
+                ref.data && ref.data.departments.length === 0
+                  ? "No departments yet. HR adds them in Settings → Locations & Departments. You can leave this as None for now."
+                  : null
+              }
+            >
               <DepartmentSelect id="inv-dep" value={dep} onChange={setDep} />
             </Field>
             {me.role === "hr" && (

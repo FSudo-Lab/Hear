@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import {
   ArrowRight,
@@ -16,6 +16,7 @@ import { LandingHeader } from "@/components/landing-header";
 import { HearLogo } from "@/components/brand/logo";
 import workplace from "@/assets/workplace.jpg";
 import heroBanner from "@/assets/hear-hero-banner-v5.png";
+import { useSession } from "@/lib/hear";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -66,6 +67,12 @@ const processSteps = [
 ];
 
 function Landing() {
+  // Signed-in people go straight to their dashboard (revision #9).
+  const { session, ready } = useSession();
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (ready && session) void navigate({ to: "/dashboard", replace: true });
+  }, [ready, session, navigate]);
   useEffect(() => {
     const roadmap = document.getElementById("due-process");
     if (!roadmap || !("IntersectionObserver" in window)) {
@@ -76,7 +83,7 @@ function Landing() {
     roadmap.classList.add("motion-ready");
     const observer = new IntersectionObserver(
       ([entry]) => {
-        if (!entry.isIntersecting) return;
+        if (!entry?.isIntersecting) return;
         roadmap.classList.add("is-visible");
         observer.disconnect();
       },

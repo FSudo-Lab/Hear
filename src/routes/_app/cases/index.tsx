@@ -86,7 +86,12 @@ function CasesPage() {
     sort: search.sort ?? "updated",
   };
   const list = useHear(["cases", filters], (api) => api.listCases(filters));
-  const rows = (list.data ?? []).filter((c) => !search.action || c.needsMyAction);
+  // Cases that need my action come first, in the chosen order (revision #3).
+  const rows = (list.data ?? [])
+    .filter((c) => !search.action || c.needsMyAction)
+    .map((c, i) => ({ c, i }))
+    .sort((a, b) => Number(b.c.needsMyAction) - Number(a.c.needsMyAction) || a.i - b.i)
+    .map((x) => x.c);
 
   const active = [
     search.status,
