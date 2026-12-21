@@ -199,8 +199,13 @@ function SystemPage() {
                     id="maintenance-end-time"
                     ariaLabel="Expected end time"
                     value={expectedEndTime}
+                    min={expectedEndDate === earliestDate ? earliestTime : undefined}
                     onChange={(value) => {
-                      if (expectedEndDate === earliestDate && value && value < earliestTime) {
+                      if (
+                        expectedEndDate === earliestDate &&
+                        value &&
+                        value < earliestTime
+                      ) {
                         setError("Choose a future date and time for the expected end.");
                         return;
                       }

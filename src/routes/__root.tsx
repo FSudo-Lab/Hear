@@ -149,7 +149,8 @@ function RootComponent() {
 }
 
 function MaintenanceGuard({ children }: { children: ReactNode }) {
-  const { session, ready, refresh } = useSession();
+  const { session, ready, refresh, signOut } = useSession();
+  const router = useRouter();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const maintenance = useMaintenanceStatus();
   const wasEnabled = useRef(false);
@@ -188,6 +189,18 @@ function MaintenanceGuard({ children }: { children: ReactNode }) {
   const isAdmin = session?.user.role === "admin";
   const status = maintenance.data;
   if (status?.enabled && (!isAdmin || path === "/signup"))
-    return <MaintenanceNotice status={status} />;
+    return (
+      <MaintenanceNotice
+        status={status}
+        onSignOut={
+          session
+            ? async () => {
+                await signOut();
+                await router.navigate({ to: "/signin" });
+              }
+            : undefined
+        }
+      />
+    );
   return children;
 }
