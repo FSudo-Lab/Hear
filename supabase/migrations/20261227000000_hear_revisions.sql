@@ -656,6 +656,18 @@ language sql stable security definer set search_path = '' as $$
   select public.my_role() = 'admin' and public.my_company_id() = public.first_company_id()
 $$;
 
+-- Companies are added in the SQL Editor, or by FSudo's System Admin through create_company().
+create or replace function public.guard_single_company() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if auth.uid() is not null and coalesce(current_setting('hear.adding_company', true), '') <> 'on' then
+    raise exception 'Companies are added by the FSudo team.';
+  end if;
+  return new;
+end
+$$;
+revoke execute on function public.guard_single_company() from public, anon, authenticated;
+
 -- A record may be stamped with a company other than the signer's only inside create_company().
 create or replace function public.guard_company_id() returns trigger
 language plpgsql security definer set search_path = '' as $fn$
@@ -733,7 +745,9 @@ begin
     v_code := left(base, 8 - length(n::text)) || n;
   end loop;
 
+  perform set_config('hear.adding_company', 'on', true);
   insert into public.companies (name, code) values (nm, v_code) returning id into co;
+  perform set_config('hear.adding_company', '', true);
   perform set_config('hear.new_company', co::text, true);
   insert into public.company_settings (company_id) values (co);
   perform public.seed_company_lists(co);
@@ -771,6 +785,144 @@ begin
   return jsonb_build_object('companyId', co, 'email', em, 'tempPassword', temp);
 end
 $$;
+
+-- ---------------------------------------------------------------------------
+-- Invitations without a name (revisions #15), and the new company's HR password email.
+-- ---------------------------------------------------------------------------
+create or replace function public.create_account(p_name text, p_email text, p_role public.hear_role, p_department_id uuid, p_give_approver boolean default false)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  actor public.hear_role := public.my_role();
+  em text := lower(trim(coalesce(p_email, '')));
+  nm text := trim(coalesce(p_name, ''));
+  give boolean := coalesce(p_give_approver, false);
+  inv public.invitations;
+  temp text := 'Hear-' || public.rand_code(6);
+  uid uuid := gen_random_uuid();
+  p public.profiles;
+begin
+  if actor is null or actor not in ('admin', 'hr') or not public.is_active_user()
+     or p_role is null or p_role not in ('hr', 'employee') then
+    raise exception 'You cannot send invitations.';
+  end if;
+  if give and actor <> 'hr' then raise exception 'Only HR can give the Approver privilege.'; end if;
+  if em !~ '^[^\s@]+@[^\s@]+\.[^\s@]+$' then raise exception 'Enter a valid email address.'; end if;
+  -- The name is optional: the person enters their own at first sign-in (Hear revisions #15).
+  if length(nm) > 120 then raise exception 'Keep the name under 120 characters.'; end if;
+  if exists (select 1 from public.profiles where email = em)
+     or exists (select 1 from auth.users where lower(email) = em) then
+    raise exception 'Someone already has an account with this email.';
+  end if;
+
+  -- Reuse a pending invitation link for this email, so only one stays open.
+  select * into inv from public.invitations where email = em and company_id = public.my_company_id()
+    and accepted_at is null for update;
+  if inv.id is not null then
+    update public.invitations
+    set name = nm, role = p_role, give_approver = give,
+        department_id = coalesce(p_department_id, department_id)
+    where id = inv.id returning * into inv;
+  else
+    insert into public.invitations (email, name, role, department_id, invited_by, give_approver)
+    values (em, nm, p_role, p_department_id, auth.uid(), give)
+    returning * into inv;
+  end if;
+
+  -- The auth user, confirmed (the invitation email proves the address). handle_new_user()
+  -- turns the invitation into the profile and marks it accepted.
+  insert into auth.users (
+    instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+    raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+    confirmation_token, recovery_token, email_change, email_change_token_new
+  ) values (
+    '00000000-0000-0000-0000-000000000000', uid, 'authenticated', 'authenticated',
+    em, extensions.crypt(temp, extensions.gen_salt('bf')), now(),
+    '{"provider":"email","providers":["email"]}'::jsonb,
+    jsonb_build_object('name', nm, 'invite_token', inv.token), now(), now(),
+    '', '', '', ''
+  );
+  insert into auth.identities (
+    id, user_id, provider_id, provider, identity_data, last_sign_in_at, created_at, updated_at
+  ) values (
+    gen_random_uuid(), uid, uid::text, 'email',
+    jsonb_build_object('sub', uid::text, 'email', em, 'email_verified', true),
+    null, now(), now()
+  );
+
+  perform set_config('hear.pw_write', 'on', true);
+  update public.profiles set must_change_password = true where id = uid returning * into p;
+  perform set_config('hear.pw_write', '', true);
+  if p.id is null then raise exception 'The account could not be created. Try again.'; end if;
+
+  perform public.write_audit('Invited ' || em || ' as '
+    || case p_role when 'hr' then 'HR' else 'Employee' end
+    || case when give then ' with the Approver privilege' else '' end);
+  return jsonb_build_object('profile', to_jsonb(p), 'tempPassword', temp);
+end
+$function$;
+
+create or replace function public.email_to_send(p_kind text, p_ref text)
+returns jsonb
+language plpgsql
+stable security definer
+set search_path = ''
+as $function$
+declare
+  me public.profiles;
+  t public.profiles;
+  c public.cases;
+  inv public.case_invites;
+  ref text := trim(coalesce(p_ref, ''));
+begin
+  select * into me from public.profiles where id = auth.uid();
+  if me.id is null or not public.is_active_user() then
+    raise exception 'Sign in again to send this email.';
+  end if;
+
+  if p_kind = 'account' then
+    if me.role not in ('admin', 'hr') then
+      raise exception 'You cannot send invitations.';
+    end if;
+    -- FSudo's System Admin also sends a new company's HR officer their password (revisions #23).
+    select * into t from public.profiles
+    where email = lower(ref)
+      and (company_id = me.company_id or (public.is_platform_admin() and role = 'hr'));
+    if t.id is null or not t.must_change_password then
+      raise exception 'This account no longer has a temporary password to send.';
+    end if;
+    return jsonb_build_object('to', t.email, 'name', t.name, 'role', t.role,
+                              'invitedBy', me.name);
+
+  elsif p_kind = 'case' then
+    select * into inv from public.case_invites
+    where token = ref and company_id = me.company_id and accepted_at is null and removed_at is null;
+    if inv.id is null then
+      raise exception 'This invitation was accepted or removed.';
+    end if;
+    select * into c from public.cases where id = inv.case_id;
+    if not (public.case_perms(c, me.id, public.case_rel_or_fail(c.id)) ->> 'manageParticipants')::boolean then
+      raise exception 'Only HR can invite people to a case.';
+    end if;
+    return jsonb_build_object('to', inv.email, 'name', inv.name, 'role', inv.role,
+                              'invitedBy', me.name, 'code', c.code, 'caseId', c.id,
+                              'token', inv.token);
+
+  elsif p_kind = 'reported' then
+    select * into c from public.cases where code = upper(ref) and reporter_id = me.id;
+    if c.id is null then
+      raise exception 'Only the person who filed this report can send this notice.';
+    end if;
+    select * into t from public.profiles where id = c.accused_id;
+    return jsonb_build_object('to', t.email, 'name', t.name, 'code', c.code);
+  end if;
+
+  raise exception 'This email cannot be sent.';
+end
+$function$;
 
 -- Grants: the new helpers stay internal; signed-in people call only what the app uses.
 revoke execute on function public.seed_company_lists(uuid), public.is_platform_admin(),
