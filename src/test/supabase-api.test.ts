@@ -16,9 +16,15 @@ function fakeSupabase(opts: {
   profileBlockedDuringMaintenance?: boolean;
 }) {
   let session: { user: { id: string; email: string } } | null = null;
-  const calls: { rpc: [string, unknown][]; signOut: number; updateUser: unknown[] } = {
+  const calls: {
+    rpc: [string, unknown][];
+    signOut: number;
+    signOutOptions: unknown[];
+    updateUser: unknown[];
+  } = {
     rpc: [],
     signOut: 0,
+    signOutOptions: [],
     updateUser: [],
   };
   const rows = (table: string) => {
@@ -55,8 +61,9 @@ function fakeSupabase(opts: {
           error: null,
         };
       },
-      signOut: async () => {
+      signOut: async (options?: unknown) => {
         calls.signOut++;
+        calls.signOutOptions.push(options);
         session = null;
         return { error: null };
       },
@@ -215,6 +222,19 @@ describe("Supabase backend (H-019)", () => {
       /deactivated/,
     );
     expect(calls.signOut).toBe(1);
+  });
+
+  it("clears the local Supabase session when signing out", async () => {
+    const { sb, calls } = fakeSupabase({
+      signIn: { userId: "u1" },
+      profiles: { u1: profile() },
+    });
+    const api = createSupabaseApi(sb);
+    await api.signIn("mia@acme.test", "secret123");
+    await api.signOut();
+
+    expect(calls.signOutOptions).toEqual([{ scope: "local" }]);
+    await expect(api.getSession()).resolves.toBeNull();
   });
 
   it("refuses sign-up without an invitation before calling Supabase (H-028.1)", async () => {

@@ -385,7 +385,7 @@ function AppFrame({ children, signOut }: { children: ReactNode; signOut: () => P
   const me = session.user;
   const out = async () => {
     await signOut();
-    await navigate({ to: "/" });
+    await navigate({ to: me.role === "admin" ? "/signin" : "/" });
   };
   const search = useRouterState({ select: (s) => s.location.search });
   const onLauncher = path === "/dashboard" && !isOverview(search);

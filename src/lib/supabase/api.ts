@@ -497,7 +497,7 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
 
     async signOut() {
       lastKnownSession = null;
-      await sb.auth.signOut();
+      await sb.auth.signOut({ scope: "local" });
     },
 
     async getInvitation(token) {

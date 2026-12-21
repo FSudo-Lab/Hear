@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { Clock3 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Select,
@@ -10,10 +12,12 @@ import {
 import { inputClass } from "@/components/form-bits";
 import { cn } from "@/lib/utils";
 
+type Period = "AM" | "PM";
+
 type TimeParts = {
   hour: string;
   minute: string;
-  period: "AM" | "PM";
+  period: Period;
 };
 
 function parseTime(value: string): TimeParts {
@@ -27,9 +31,8 @@ function parseTime(value: string): TimeParts {
   };
 }
 
-function to24Hour(hour: string, minute: string, period: "AM" | "PM") {
-  const hour12 = Number(hour) % 12;
-  const hour24 = hour12 + (period === "PM" ? 12 : 0);
+function to24Hour(hour: string, minute: string, period: Period) {
+  const hour24 = (Number(hour) % 12) + (period === "PM" ? 12 : 0);
   return `${String(hour24).padStart(2, "0")}:${minute}`;
 }
 
@@ -38,33 +41,33 @@ function TimePartSelect({
   value,
   options,
   onChange,
-  triggerClassName,
+  disabledValues,
 }: {
   label: string;
   value: string;
   options: string[];
   onChange: (value: string) => void;
-  triggerClassName?: string;
+  disabledValues?: Set<string>;
 }) {
   return (
     <Select value={value} onValueChange={onChange}>
       <SelectTrigger
         aria-label={label}
-        className={cn(
-          "h-11 rounded-xl border-input bg-card px-2.5 text-sm text-foreground shadow-none focus-visible:border-brand focus-visible:ring-3 focus-visible:ring-brand/25 data-[state=open]:border-brand [&>svg]:text-muted-foreground [&>svg]:opacity-100",
-          triggerClassName,
-        )}
+        className="h-11 rounded-xl border-input bg-card px-2.5 text-sm text-foreground shadow-none focus-visible:border-brand focus-visible:ring-3 focus-visible:ring-brand/25 data-[state=open]:border-brand [&>svg]:text-muted-foreground [&>svg]:opacity-100"
       >
         <SelectValue />
       </SelectTrigger>
       <SelectContent
-        align="start"
-        className="w-[var(--radix-select-trigger-width)] min-w-[var(--radix-select-trigger-width)] max-h-56 rounded-2xl border-border bg-card p-1.5 shadow-lg [&>div:first-child>svg]:translate-x-[0.6875rem] [&>div:last-child>svg]:translate-x-[0.6875rem]"
+        position="popper"
+        sideOffset={4}
+        className="w-[var(--radix-select-trigger-width)] min-w-0 max-h-56 rounded-2xl border-border bg-card p-1.5 shadow-lg"
+        style={{ maxHeight: "12rem" }}
       >
         {options.map((option) => (
           <SelectItem
             key={option}
             value={option}
+            disabled={disabledValues?.has(option)}
             className="rounded-xl py-1.5 pl-8 pr-2 data-[state=checked]:bg-info-soft data-[state=checked]:font-semibold data-[state=checked]:text-primary [&>span:first-child]:left-2 [&>span:first-child]:right-auto"
           >
             {option}
@@ -79,24 +82,50 @@ export function TimePicker({
   id,
   value,
   onChange,
+  min,
   ariaLabel,
   className,
 }: {
   id: string;
   value: string;
   onChange: (value: string) => void;
+  min?: string;
   ariaLabel: string;
   className?: string;
 }) {
-  const parts = parseTime(value);
+  const [open, setOpen] = useState(false);
+  const parts = parseTime(value || min || "");
+  const minParts = parseTime(min || "");
+  const minHour24 = Number(minParts.hour) % 12 + (minParts.period === "PM" ? 12 : 0);
+  const disabledHours = new Set(
+    Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, "0")).filter(
+      (hour) =>
+        !!min &&
+        (Number(hour) % 12) + (parts.period === "PM" ? 12 : 0) < minHour24,
+    ),
+  );
+  const disabledMinutes = new Set(
+    Array.from({ length: 60 }, (_, minute) => String(minute).padStart(2, "0")).filter(
+      (minute) =>
+        !!min &&
+        (Number(parts.hour) % 12) + (parts.period === "PM" ? 12 : 0) === minHour24 &&
+        Number(minute) < Number(minParts.minute),
+    ),
+  );
+  const disabledPeriods = new Set<Period>(
+    min && minHour24 >= 12 ? ["AM"] : [],
+  );
   const update = (next: Partial<TimeParts>) => {
-    onChange(
-      to24Hour(next.hour ?? parts.hour, next.minute ?? parts.minute, next.period ?? parts.period),
-    );
+    const nextParts = {
+      hour: next.hour ?? parts.hour,
+      minute: next.minute ?? parts.minute,
+      period: next.period ?? parts.period,
+    };
+    onChange(to24Hour(nextParts.hour, nextParts.minute, nextParts.period));
   };
 
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
           id={id}
@@ -109,7 +138,9 @@ export function TimePicker({
           )}
         >
           <span className={value ? "font-medium" : "text-muted-foreground/80"}>
-            {value ? `${Number(parts.hour)}:${parts.minute} ${parts.period}` : "Select a time"}
+            {value
+              ? `${Number(parts.hour)}:${parts.minute} ${parts.period}`
+              : "Select a time"}
           </span>
           <Clock3 aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         </button>
@@ -121,7 +152,10 @@ export function TimePicker({
             <TimePartSelect
               label="Hour"
               value={parts.hour}
-              options={Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, "0"))}
+              options={Array.from({ length: 12 }, (_, index) =>
+                String(index + 1).padStart(2, "0"),
+              )}
+              disabledValues={disabledHours}
               onChange={(hour) => update({ hour })}
             />
           </label>
@@ -130,7 +164,10 @@ export function TimePicker({
             <TimePartSelect
               label="Minute"
               value={parts.minute}
-              options={Array.from({ length: 60 }, (_, minute) => String(minute).padStart(2, "0"))}
+              options={Array.from({ length: 60 }, (_, minute) =>
+                String(minute).padStart(2, "0"),
+              )}
+              disabledValues={disabledMinutes}
               onChange={(minute) => update({ minute })}
             />
           </label>
@@ -140,10 +177,29 @@ export function TimePicker({
               label="AM or PM"
               value={parts.period}
               options={["AM", "PM"]}
+              disabledValues={disabledPeriods}
               onChange={(period) => update({ period: period === "PM" ? "PM" : "AM" })}
-              triggerClassName="w-[5.5rem]"
             />
           </label>
+        </div>
+        <div className="mt-3 flex items-center justify-between border-t border-border pt-3">
+          <Button
+            type="button"
+            variant="ghost"
+            className="min-h-11 text-primary"
+            disabled={!value}
+            onClick={() => onChange("")}
+          >
+            Clear
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className="min-h-11 text-primary"
+            onClick={() => setOpen(false)}
+          >
+            Done
+          </Button>
         </div>
       </PopoverContent>
     </Popover>
