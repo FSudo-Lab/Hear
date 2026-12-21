@@ -1,14 +1,20 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
+  BookOpen,
   Check,
   ClipboardCheck,
+  ChevronLeft,
+  ChevronRight,
+  FilePenLine,
   FileText,
+  Lightbulb,
   MessageSquareText,
   Search,
   Scale,
   ShieldCheck,
+  Sparkles,
   UserCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -65,7 +71,39 @@ const processSteps = [
   { title: "Closed", description: "Case is resolved", icon: Check },
 ];
 
+const assistFeatures = [
+  {
+    title: "Read the report",
+    description: "Get a clear summary of the facts, status, people, and timeline you can access.",
+    icon: BookOpen,
+  },
+  {
+    title: "Draft an NTE",
+    description: "Turn visible case details into a starting Notice to Explain for review.",
+    icon: FilePenLine,
+  },
+  {
+    title: "Prepare an NOD",
+    description: "Organize findings, the explanation, and resolution details before approval.",
+    icon: FileText,
+  },
+  {
+    title: "Know the next step",
+    description: "Get guidance on deadlines, evidence, and the action waiting for you.",
+    icon: Lightbulb,
+  },
+];
+
 function Landing() {
+  const [activeAssistIndex, setActiveAssistIndex] = useState(0);
+  const [assistIsInteractive, setAssistIsInteractive] = useState(false);
+  const [leavingAssistIndex, setLeavingAssistIndex] = useState<number | null>(null);
+  const [leavingAssistDirection, setLeavingAssistDirection] = useState<"next" | "previous" | null>(
+    null,
+  );
+  const assistSwipeStart = useRef<{ x: number; y: number } | null>(null);
+  const assistAnimationTimer = useRef<number | null>(null);
+
   useEffect(() => {
     const roadmap = document.getElementById("due-process");
     if (!roadmap || !("IntersectionObserver" in window)) {
@@ -87,8 +125,84 @@ function Landing() {
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => {
+    setAssistIsInteractive(true);
+    return () => {
+      if (assistAnimationTimer.current !== null) {
+        window.clearTimeout(assistAnimationTimer.current);
+      }
+    };
+  }, []);
+
+  const moveAssistCard = (nextIndex: number, direction: "next" | "previous") => {
+    if (nextIndex === activeAssistIndex || leavingAssistIndex !== null) return;
+
+    if (assistAnimationTimer.current !== null) {
+      window.clearTimeout(assistAnimationTimer.current);
+    }
+
+    setLeavingAssistIndex(activeAssistIndex);
+    setLeavingAssistDirection(direction);
+    setActiveAssistIndex(nextIndex);
+    assistAnimationTimer.current = window.setTimeout(() => {
+      setLeavingAssistIndex(null);
+      setLeavingAssistDirection(null);
+      assistAnimationTimer.current = null;
+    }, 400);
+  };
+
+  const showNextAssistCard = () => {
+    moveAssistCard((activeAssistIndex + 1) % assistFeatures.length, "next");
+  };
+
+  const showPreviousAssistCard = () => {
+    moveAssistCard(
+      (activeAssistIndex - 1 + assistFeatures.length) % assistFeatures.length,
+      "previous",
+    );
+  };
+
+  const showAssistCard = (index: number) => {
+    if (index === activeAssistIndex) return;
+    moveAssistCard(index, index > activeAssistIndex ? "next" : "previous");
+  };
+
+  const handleAssistDeckKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === "ArrowRight") {
+      event.preventDefault();
+      showNextAssistCard();
+    } else if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      showPreviousAssistCard();
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      showAssistCard(0);
+    } else if (event.key === "End") {
+      event.preventDefault();
+      showAssistCard(assistFeatures.length - 1);
+    }
+  };
+
+  const handleAssistPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.isPrimary) {
+      assistSwipeStart.current = { x: event.clientX, y: event.clientY };
+    }
+  };
+
+  const handleAssistPointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    const start = assistSwipeStart.current;
+    assistSwipeStart.current = null;
+    if (!start || !event.isPrimary) return;
+
+    const deltaX = event.clientX - start.x;
+    const deltaY = event.clientY - start.y;
+    if (Math.abs(deltaX) < 40 || Math.abs(deltaX) <= Math.abs(deltaY)) return;
+    if (deltaX < 0) showNextAssistCard();
+    else showPreviousAssistCard();
+  };
+
   return (
-    <div className="min-h-screen bg-background">
+    <div className="landing-page min-h-screen bg-background">
       <LandingHeader />
       <main>
         <section className="workplace-hero relative isolate overflow-hidden">
@@ -152,20 +266,6 @@ function Landing() {
           </div>
         </section>
 
-        <div className="bg-card">
-          <figure className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-10 lg:py-8 xl:px-16">
-            <img
-              src={heroBanner}
-              width={3840}
-              height={1280}
-              alt="Hear banner for confidential workplace reporting, evidence sharing, and case tracking."
-              loading="lazy"
-              decoding="async"
-              className="block h-auto w-full rounded-2xl"
-            />
-          </figure>
-        </div>
-
         <div className="process-section-divider" aria-hidden="true">
           <span />
         </div>
@@ -202,6 +302,137 @@ function Landing() {
               </li>
             ))}
           </ol>
+        </section>
+
+        <div className="bg-card">
+          <figure className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-10 lg:py-8 xl:px-16">
+            <img
+              src={heroBanner}
+              width={3840}
+              height={1280}
+              alt="Hear banner for confidential workplace reporting, evidence sharing, and case tracking."
+              loading="lazy"
+              decoding="async"
+              className="block h-auto w-full rounded-2xl"
+            />
+          </figure>
+        </div>
+
+        <section
+          aria-labelledby="hear-assist-title"
+          className={`ai-assist-section${assistIsInteractive ? " ai-assist-section--js" : ""}`}
+        >
+          <div className="mx-auto max-w-[1440px] px-4 py-12 sm:px-6 lg:px-10 lg:py-16 xl:px-16">
+            <div className="ai-assist-layout">
+              <div className="ai-assist-copy">
+                <div className="flex max-w-2xl items-start gap-3">
+                  <span className="ai-assist-mark" aria-hidden="true">
+                    <Sparkles className="size-5" />
+                  </span>
+                  <div>
+                    <h2 id="hear-assist-title" className="text-2xl font-extrabold md:text-3xl">
+                      Meet Hear Assist
+                    </h2>
+                    <p className="mt-2 text-sm leading-6 text-muted-foreground md:text-base">
+                      AI support for clearer reports and better case decisions.
+                    </p>
+                  </div>
+                </div>
+                <p className="mt-5 max-w-2xl text-sm leading-6 text-muted-foreground">
+                  Available to HR, approvers, and employees replying to a notice. Hear Assist
+                  suggests and drafts from the case details each person is allowed to see.
+                </p>
+                <p className="ai-assist-note mt-6 text-xs font-medium text-muted-foreground">
+                  Review every suggestion before a document is sent or a decision is recorded.
+                </p>
+              </div>
+              <div className="ai-assist-deck-column">
+                <div
+                  className="ai-assist-deck-region"
+                  role="region"
+                  aria-roledescription="carousel"
+                  aria-label="Hear Assist features"
+                  tabIndex={0}
+                  onKeyDown={handleAssistDeckKeyDown}
+                  onPointerDown={handleAssistPointerDown}
+                  onPointerUp={handleAssistPointerUp}
+                  onPointerCancel={() => {
+                    assistSwipeStart.current = null;
+                  }}
+                >
+                  <div className="ai-assist-deck">
+                    {assistFeatures.map(({ title, description, icon: Icon }, index) => {
+                      const isFront = index === activeAssistIndex;
+                      const isHidden = assistIsInteractive && !isFront;
+                      const stackPosition =
+                        (index - activeAssistIndex + assistFeatures.length) % assistFeatures.length;
+                      const isLeaving = leavingAssistIndex === index;
+
+                      return (
+                        <article
+                          key={title}
+                          className={`ai-assist-deck-card${isFront ? " is-front" : ""}${isLeaving ? ` is-leaving is-leaving-${leavingAssistDirection}` : ""}`}
+                          data-stack-position={stackPosition}
+                          role="group"
+                          aria-roledescription="slide"
+                          aria-label={`${index + 1} of ${assistFeatures.length}: ${title}`}
+                          aria-hidden={isHidden ? true : undefined}
+                          inert={isHidden}
+                        >
+                          <div className="ai-assist-deck-card-content">
+                            <span className="ai-assist-icon" aria-hidden="true">
+                              <Icon className="size-5" />
+                            </span>
+                            <span className="ai-assist-step-label">
+                              {index + 1} / {assistFeatures.length}
+                            </span>
+                            <h3 className="ai-assist-card-title">{title}</h3>
+                            <p className="ai-assist-description">{description}</p>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                  <div className="ai-assist-deck-controls">
+                    <button
+                      type="button"
+                      className="ai-assist-deck-control"
+                      aria-label="Previous card"
+                      onClick={showPreviousAssistCard}
+                    >
+                      <ChevronLeft className="size-5" aria-hidden="true" />
+                    </button>
+                    <span className="ai-assist-deck-counter" aria-hidden="true">
+                      {activeAssistIndex + 1} / {assistFeatures.length}
+                    </span>
+                    <button
+                      type="button"
+                      className="ai-assist-deck-control"
+                      aria-label="Next card"
+                      onClick={showNextAssistCard}
+                    >
+                      <ChevronRight className="size-5" aria-hidden="true" />
+                    </button>
+                  </div>
+                  <div className="ai-assist-deck-dots">
+                    {assistFeatures.map(({ title }, index) => (
+                      <button
+                        key={title}
+                        type="button"
+                        className="ai-assist-deck-dot"
+                        aria-label={`Go to card ${index + 1}`}
+                        aria-current={index === activeAssistIndex ? "true" : undefined}
+                        onClick={() => showAssistCard(index)}
+                      />
+                    ))}
+                  </div>
+                  <p className="sr-only" aria-live="polite">
+                    {`Card ${activeAssistIndex + 1} of ${assistFeatures.length}: ${assistFeatures[activeAssistIndex].title}`}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
         </section>
       </main>
       <footer className="border-t border-border bg-card">

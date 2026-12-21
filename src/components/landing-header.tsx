@@ -4,12 +4,8 @@ import {
 } from "@radix-ui/react-navigation-menu";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Menu } from "lucide-react";
-import { useRef } from "react";
-import {
-  PublicAccountLinks,
-  PublicHeaderLogo,
-  PublicHeaderRow,
-} from "@/components/public-header";
+import { useEffect, useRef, useState } from "react";
+import { PublicAccountLinks, PublicHeaderLogo, PublicHeaderRow } from "@/components/public-header";
 import {
   Accordion,
   AccordionContent,
@@ -232,8 +228,37 @@ function MenuPanelContent({
 
 export function LandingHeader() {
   const mobileSection = useRef<SectionHash | null>(null);
+  const [isHiddenOnScroll, setIsHiddenOnScroll] = useState(false);
+
+  useEffect(() => {
+    let lastScrollY = window.scrollY;
+    let frame = 0;
+
+    const handleScroll = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        const currentScrollY = window.scrollY;
+        const delta = currentScrollY - lastScrollY;
+
+        if (currentScrollY <= 24 || delta < -4) setIsHiddenOnScroll(false);
+        else if (delta > 4) setIsHiddenOnScroll(true);
+
+        lastScrollY = currentScrollY;
+        frame = 0;
+      });
+    };
+
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", handleScroll);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, []);
+
   return (
-    <header className="relative z-20 border-b border-border bg-card">
+    <header
+      className={`landing-header relative z-20 border-b border-border bg-card${isHiddenOnScroll ? " landing-header--hidden" : ""}`}
+    >
       <PublicHeaderRow className="lg:grid lg:grid-cols-[1fr_auto_1fr]">
         <div className="flex items-center lg:gap-8 xl:gap-12">
           <PublicHeaderLogo />
