@@ -231,6 +231,7 @@ describe("Approver privilege (H-020)", () => {
     await hr.setApproverPrivilege("u_mia", false);
     const audit = await (await as("admin@demo.com")).listAudit();
     expect(audit[0]!.action).toBe("Turned off the Approver privilege for Mia Santos (EMP-0002)");
+    expect(audit[0]!.actorId).toBe("u_hr");
     expect(audit[0]!.actorLabel).toMatch(/Hannah Reyes/);
     expect(audit[1]!.action).toBe(
       "Turned on the Approver privilege for Mia Santos (EMP-0002) as Approver 3",

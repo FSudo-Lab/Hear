@@ -5,6 +5,7 @@ import { format } from "date-fns";
 import { PageHeader, Panel } from "@/components/app-shell";
 import { useMaintenanceStatus } from "@/lib/maintenance";
 import { DatePicker } from "@/components/date-picker";
+import { TimePicker } from "@/components/time-picker";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -17,7 +18,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { inputClass } from "@/components/form-bits";
 import { errorText, getApi, useSession } from "@/lib/hear";
 
 export const Route = createFileRoute("/_app/system")({
@@ -195,24 +195,19 @@ function SystemPage() {
                 </label>
                 <label className="grid min-w-0 gap-1.5 text-xs text-muted-foreground">
                   Time
-                  <input
-                    type="time"
-                    aria-label="Expected end time"
+                  <TimePicker
+                    id="maintenance-end-time"
+                    ariaLabel="Expected end time"
                     value={expectedEndTime}
-                    min={expectedEndDate === earliestDate ? earliestTime : undefined}
-                    onChange={(e) => {
-                      if (
-                        expectedEndDate === earliestDate &&
-                        e.target.value &&
-                        e.target.value < earliestTime
-                      ) {
+                    onChange={(value) => {
+                      if (expectedEndDate === earliestDate && value && value < earliestTime) {
                         setError("Choose a future date and time for the expected end.");
                         return;
                       }
-                      setExpectedEndTime(e.target.value);
+                      setExpectedEndTime(value);
                       setError(null);
                     }}
-                    className={inputClass}
+                    className="font-normal text-foreground"
                   />
                 </label>
               </div>

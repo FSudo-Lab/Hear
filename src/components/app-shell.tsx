@@ -73,7 +73,6 @@ const NAV: Record<Role, NavItem[]> = {
     { to: "/options", label: "Report options", icon: ListChecks, short: "Options" },
     { to: "/audit", label: "Audit log", icon: ScrollText, short: "Audit" },
     { to: "/stats", label: "Statistics", icon: BarChart3 },
-    { to: "/activity", label: "Recent activity", icon: History },
     { to: "/system", label: "System", icon: Wrench },
     { to: "/policies", label: "Code of Conduct", icon: BookOpen },
     { to: "/settings", label: "Settings", icon: Settings },

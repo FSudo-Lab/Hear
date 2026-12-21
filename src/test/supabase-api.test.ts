@@ -13,6 +13,7 @@ function fakeSupabase(opts: {
   maintenance?: object;
   signUpCalls?: unknown[];
   rpcError?: { message: string };
+  profileBlockedDuringMaintenance?: boolean;
 }) {
   let session: { user: { id: string; email: string } } | null = null;
   const calls: { rpc: [string, unknown][]; signOut: number; updateUser: unknown[] } = {
@@ -20,16 +21,20 @@ function fakeSupabase(opts: {
     signOut: 0,
     updateUser: [],
   };
-  const rows = (table: string) =>
-    table === "profiles"
-      ? (opts.profiles ?? {})
-      : table === "profile_signatures"
-        ? Object.fromEntries(
-            Object.entries(opts.signatures ?? {}).map(([k, v]) => [k, { data_url: v }]),
-          )
-        : table === "site_maintenance"
-          ? { true: opts.maintenance ?? { enabled: false } }
-          : {};
+  const rows = (table: string) => {
+    if (table === "profiles") {
+      const maintenanceEnabled = (opts.maintenance as { enabled?: boolean } | undefined)?.enabled;
+      return opts.profileBlockedDuringMaintenance && maintenanceEnabled
+        ? {}
+        : (opts.profiles ?? {});
+    }
+    if (table === "profile_signatures")
+      return Object.fromEntries(
+        Object.entries(opts.signatures ?? {}).map(([k, v]) => [k, { data_url: v }]),
+      );
+    if (table === "site_maintenance") return { true: opts.maintenance ?? { enabled: false } };
+    return {};
+  };
   const sb = {
     auth: {
       getSession: async () => ({ data: { session } }),
@@ -155,6 +160,34 @@ describe("Supabase backend (H-019)", () => {
 
     await expect(api.signIn("mia@acme.test", "secret123")).rejects.toThrow(/under maintenance/i);
     await expect(api.getSession()).resolves.toBeNull();
+    expect(calls.signOut).toBe(0);
+  });
+
+  it("keeps an existing app session when maintenance temporarily blocks profile reads", async () => {
+    const maintenance = { enabled: false };
+    const { sb, calls } = fakeSupabase({
+      signIn: { userId: "u1" },
+      profiles: { u1: profile() },
+      maintenance,
+      profileBlockedDuringMaintenance: true,
+    });
+    const api = createSupabaseApi(sb);
+    const session = await api.signIn("mia@acme.test", "secret123");
+
+    maintenance.enabled = true;
+    await expect(api.getSession()).resolves.toEqual(session);
+    expect(calls.signOut).toBe(0);
+
+    maintenance.enabled = false;
+    await expect(api.getSession()).resolves.toEqual(session);
+    expect(calls.signOut).toBe(0);
+
+    maintenance.enabled = true;
+    await expect(api.getSession()).resolves.toEqual(session);
+    expect(calls.signOut).toBe(0);
+
+    maintenance.enabled = false;
+    await expect(api.getSession()).resolves.toEqual(session);
     expect(calls.signOut).toBe(0);
   });
 
