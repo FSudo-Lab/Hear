@@ -785,8 +785,8 @@ function ReportPage() {
                 )}
                 <PrivacyNote>
                   {reporterVisibility === "shown"
-                    ? "Only HR and the approvers read this. The person you report gets a formal Notice to Explain, not your words."
-                    : "Only HR and the approvers read this. The person you report gets a formal Notice to Explain, not your words or your name."}
+                    ? "HR and the approvers read this. Once the person you report gets a Notice to Explain, they can read it too, with your name."
+                    : "HR and the approvers read this. Once the person you report gets a Notice to Explain, they can read it too, but not your name."}
                 </PrivacyNote>
               </div>
             </Section>

@@ -38,7 +38,8 @@ are read-only and are written through functions added in each feature's ticket.
    `20261224000000_email_to_send.sql`, then
    `20261224010000_h028_1_with_maintenance.sql`, then
    `20261225000000_h028_2_separation.sql`, then
-   `20261226000000_h028_4_company_setup.sql`. With the Supabase CLI linked to the
+   `20261226000000_h028_4_company_setup.sql`, then
+   `20261227000000_hear_revisions.sql`. With the Supabase CLI linked to the
    project, `supabase db push` does the same.
 
    **Report options.** Run `seed/demo_reference.sql` for the same categories,
@@ -129,9 +130,14 @@ Redeploy the function after changing `supabase/functions/`.
 
 ## Adding a company
 
-Companies are added in the SQL Editor only (H-028.4). Each one starts with the
-first company's current Terms and its active categories, sources and positions;
-its own HR adds locations, departments and the Code of Conduct.
+The first company's System Admin adds a company in the app: **System →
+Companies → Add company**, with the company name and its HR officer's email. The
+HR officer gets the usual temporary-password email; the company shows as
+"Inactive" until they sign in and choose a password, and they then invite the
+company's people. Companies can also be added in the SQL Editor (H-028.4), below.
+Each one starts with the first company's current Terms and its active
+categories, sources and positions (a starter list when there is nothing to
+copy); its own HR adds locations, departments and the Code of Conduct.
 
 ```sql
 -- Adds 3 companies, each with its own System Admin. Edit the 3 lines below first.
@@ -180,9 +186,17 @@ older migration file:** some would put back functions without the company check.
 - Nobody writes case rows directly: filing, deciding and every case view go
   through database functions that apply the same rules as the demo backend
   (H-019.2). The view is built per person in the database, so the reported
-  employee never receives the reporter's hidden name, the allegations or
+  employee never receives the reporter's hidden name, the evidence or
   staff-only timeline lines. There is no public case tracking: reporters follow
   their reports under My cases.
+- A report with no approver free of conflict is approved automatically and goes
+  straight to investigation; HR is told (Hear revisions). NTEs and NODs still
+  wait for an approver and alert HR (H-021.1).
+- The reported employee's view includes the description once they are notified;
+  the reporter's name still follows the visibility setting.
+- Bucket `chat-files` is private: files sent in a case chat live under
+  `<case id>/<group|private>/` and open only for people who may read that
+  conversation; only people who may post there can upload.
 - Storage buckets `evidence` and `coc-sources` are private. Evidence files live
   under `<case id>/`: the reporter and HR of an open case may upload there, and
   a file opens (through a 5-minute signed link) only for someone who may see that
