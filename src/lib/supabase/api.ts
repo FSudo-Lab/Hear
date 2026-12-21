@@ -313,6 +313,8 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
     return toMaintenance(data as MaintenanceRow);
   }
 
+  let lastKnownSession: Session | null = null;
+
   async function signatureOf(id: string): Promise<string | null> {
     const { data, error } = await sb
       .from("profile_signatures")
@@ -326,15 +328,21 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
   async function loadSession(): Promise<Session | null> {
     const { data } = await sb.auth.getSession();
     const id = data.session?.user.id;
-    if (!id) return null;
+    if (!id) {
+      lastKnownSession = null;
+      return null;
+    }
     const p = await profileRow(id);
     if (!p || !p.active) {
-      if ((await readMaintenance()).enabled) return null;
+      if ((await readMaintenance()).enabled)
+        return lastKnownSession?.user.id === id ? lastKnownSession : null;
+      lastKnownSession = null;
       await sb.auth.signOut();
       return null;
     }
     const signature = await signatureOf(id);
-    return { user: toProfile(p, !!signature), signature };
+    lastKnownSession = { user: toProfile(p, !!signature), signature };
+    return lastKnownSession;
   }
 
   async function activity(action: string) {
@@ -435,7 +443,8 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
         );
       }
       const signature = await signatureOf(p!.id);
-      return { user: toProfile(p!, !!signature), signature };
+      lastKnownSession = { user: toProfile(p!, !!signature), signature };
+      return lastKnownSession;
     },
 
     async signUp({ name, email, password, inviteToken, acceptTerms }) {
@@ -487,6 +496,7 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
     },
 
     async signOut() {
+      lastKnownSession = null;
       await sb.auth.signOut();
     },
 
@@ -1065,7 +1075,7 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
       need((await myRole()) === "admin", "Only the System Admin can view the audit log.");
       const { data, error } = await sb
         .from("audit_log")
-        .select("id, at, action, actor:profiles!audit_log_actor_id_fkey(name)")
+        .select("id, at, action, actor_id, actor:profiles!audit_log_actor_id_fkey(name)")
         .eq("personal", false)
         .order("at", { ascending: false })
         .limit(200);
@@ -1075,12 +1085,14 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
           id: string;
           at: string;
           action: string;
+          actor_id: string | null;
           actor: { name: string } | null;
         }[]
       ).map((a) => ({
         id: a.id,
         at: a.at,
         action: a.action,
+        actorId: a.actor_id,
         actorLabel: a.actor?.name ?? "System",
       }));
     },

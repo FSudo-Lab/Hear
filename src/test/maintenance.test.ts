@@ -40,12 +40,23 @@ describe("maintenance mode", () => {
     expect(started.changedAt).toBeTruthy();
 
     const employee = await as("ethan@demo.com");
+    const employeeSession = await employee.getSession();
+    expect(employeeSession?.user.email).toBe("ethan@demo.com");
     await expect(employee.getDashboard()).rejects.toThrow(/under maintenance/i);
     expect((await employee.getMaintenance()).enabled).toBe(true);
+    await expect(employee.getSession()).resolves.toEqual(employeeSession);
 
     const ended = await admin.setMaintenance({ enabled: false });
     expect(ended).toMatchObject({ enabled: false, message: null, expectedEndAt: null });
     expect(ended.changedByLabel).toBe("Alex Admin");
+    expect((await employee.getDashboard()).needsAction).toBeDefined();
+    await expect(employee.getSession()).resolves.toEqual(employeeSession);
+
+    await admin.setMaintenance({ enabled: true });
+    await expect(employee.getSession()).resolves.toEqual(employeeSession);
+    await expect(employee.getDashboard()).rejects.toThrow(/under maintenance/i);
+    await admin.setMaintenance({ enabled: false });
+    await expect(employee.getSession()).resolves.toEqual(employeeSession);
     expect((await employee.getDashboard()).needsAction).toBeDefined();
 
     const entries = await admin.listAudit();

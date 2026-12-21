@@ -1364,6 +1364,7 @@ export function createLocalApi(
         id: a.id,
         at: a.at,
         action: a.action,
+        actorId: a.actorId,
         actorLabel: userById(db, a.actorId)?.name ?? "System",
       }));
     },

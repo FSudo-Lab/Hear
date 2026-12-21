@@ -454,6 +454,7 @@ export interface Invitation {
 export interface AuditEntry {
   id: string;
   at: string;
+  actorId: string | null;
   actorLabel: string;
   action: string;
 }
