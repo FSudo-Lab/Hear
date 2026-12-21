@@ -28,6 +28,7 @@ import {
   EVIDENCE_TYPES,
   MAX_EVIDENCE_BYTES,
   MAX_EVIDENCE_MB,
+  MAX_CHAT_FILE_MB,
   STATUS_LABEL,
   type ActivityLogEntry,
   type CaseInvitePreview,
@@ -40,6 +41,8 @@ import {
   type Stats,
 } from "../types";
 import type {
+  ChatAttachment,
+  CompanyListing,
   CaseDocument,
   AppNotification,
   AuditEntry,
@@ -596,6 +599,8 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
         p_department_id: departmentId,
         p_give_approver: giveApprover,
       });
+      if (error && /department|invalid input syntax for type uuid/i.test(error.message ?? ""))
+        fail("That department is not one of your company's departments. Pick another one.");
       if (error) friendly(error, "The account could not be created. Try again.");
       const made = data as { profile: ProfileRow; tempPassword: string };
       return { profile: toProfile(made.profile, false), tempPassword: made.tempPassword };
@@ -906,13 +911,48 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
       return (data ?? []) as Message[];
     },
 
-    async sendMessage(caseId, ch, body) {
+    async sendMessage(caseId, ch, body, file) {
+      let attachment: ChatAttachment | null = null;
+      if (file) {
+        need(
+          /^(image\/|video\/|audio\/|application\/pdf)/.test(file.type),
+          "Send pictures, videos, audio or PDF files.",
+        );
+        need(
+          file.size <= MAX_CHAT_FILE_MB * 1024 * 1024,
+          `Files sent in the chat must be ${MAX_CHAT_FILE_MB} MB or smaller.`,
+        );
+        const path = await upload("chat-files", `${caseId}/${ch}`, file);
+        attachment = { path, name: file.name || "file", mime: file.type, size: file.size };
+      }
       const { error } = await sb.rpc("send_message", {
         p_case: caseId,
         p_channel: ch,
         p_body: body,
+        p_attachment: attachment,
       });
       if (error) friendly(error, "Your message could not be sent. Try again.");
+    },
+
+    async openChatFile(_caseId, attachment) {
+      return signedUrl("chat-files", attachment.path, "This file could not be opened. Try again.");
+    },
+
+    // ---------- companies (FSudo's System Admin) ----------
+    async listCompanies() {
+      const { data, error } = await sb.rpc("list_companies");
+      if (error) friendly(error, "Companies could not be loaded. Try again.");
+      return (data ?? []) as CompanyListing[];
+    },
+
+    async createCompany({ name, hrEmail, hrName = "" }) {
+      const { data, error } = await sb.rpc("create_company", {
+        p_company: name,
+        p_hr_email: hrEmail,
+        p_hr_name: hrName,
+      });
+      if (error) friendly(error, "The company could not be added. Try again.");
+      return data as { companyId: string; email: string; tempPassword: string };
     },
 
     // ---------- Hear Assist: the same assistant as demo mode, fed only what this user may see ----------

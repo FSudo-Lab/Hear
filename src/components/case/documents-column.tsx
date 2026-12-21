@@ -20,11 +20,7 @@ import { inputClass } from "@/components/form-bits";
 import { cn } from "@/lib/utils";
 import { getApi, useSession } from "@/lib/hear";
 import { fmtDateTime } from "@/lib/format";
-import {
-  DEFAULT_PAPER_SIZE,
-  PAPER_SIZES,
-  type PaperSize,
-} from "@/lib/documents";
+import { DEFAULT_PAPER_SIZE, PAPER_SIZES, type PaperSize } from "@/lib/documents";
 import {
   DOC_LABEL,
   type CaseDocument,
@@ -53,9 +49,7 @@ function PrintFrame({
       const width = frameEl.clientWidth;
       const scale = width > 0 ? Math.min(1, width / paperWidth) : 1;
       const height = pageEl.offsetHeight * scale;
-      setBox((prev) =>
-        prev.scale === scale && prev.height === height ? prev : { scale, height },
-      );
+      setBox((prev) => (prev.scale === scale && prev.height === height ? prev : { scale, height }));
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -201,6 +195,24 @@ export function DocumentsColumn({ c }: { c: CaseView }) {
                 ? "Write explanation"
                 : `Draft ${draftKind.toUpperCase()}`}
           </Button>
+        </div>
+      )}
+      {!draftKind && c.status === "nte_issued" && c.relation === "hr" && (
+        // HR sees why there is no Notice of Decision button yet (revision: audio 14:48).
+        <div className="mt-3 flex shrink-0 items-start gap-3 rounded-xl bg-accent/50 p-3 text-sm">
+          <PenLine className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+          <span className="min-w-0 flex-1">
+            <b className="font-semibold">
+              Waiting for {c.accused?.name ?? "the employee"}&apos;s explanation.
+            </b>{" "}
+            <span className="text-muted-foreground">
+              {p.proceedWithoutExplanation
+                ? "The deadline has passed. You can proceed without an explanation."
+                : `The Notice of Decision opens once they submit it${
+                    c.nteDueAt ? ` or after ${fmtDateTime(c.nteDueAt)}` : ""
+                  }.`}
+            </span>
+          </span>
         </div>
       )}
       {editing && draftKind && (

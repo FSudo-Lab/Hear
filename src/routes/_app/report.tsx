@@ -72,6 +72,8 @@ type Form = {
   incidentDateFrom: string;
   incidentDateTo: string;
   multiDay: boolean;
+  /** "I don't remember the date" (Hear revisions #21). */
+  dateUnknown: boolean;
   locationId: string;
   departmentId: string;
   departmentOther: string;
@@ -92,6 +94,7 @@ const EMPTY: Form = {
   incidentDateFrom: "",
   incidentDateTo: "",
   multiDay: false,
+  dateUnknown: false,
   locationId: "",
   departmentId: "",
   departmentOther: "",
@@ -129,17 +132,22 @@ function validate(f: Form, files: File[]): Errors {
     f.people.some((p) => !p.name.trim() || !p.role || (p.role === "other" && !p.roleOther.trim()))
   )
     e.people = "Complete each person's name and role, or remove the entry.";
-  if (!f.incidentDateFrom) e.incidentDateFrom = "Enter the date it happened.";
+  if (f.dateUnknown) {
+    // The filing date is kept, marked as not remembered.
+  } else if (!f.incidentDateFrom)
+    e.incidentDateFrom = 'Enter the date it happened, or tick "I don\'t remember the date".';
   else if (f.incidentDateFrom > today) e.incidentDateFrom = "The date cannot be in the future.";
-  if (f.multiDay) {
+  if (f.multiDay && !f.dateUnknown) {
     if (!f.incidentDateTo) e.incidentDateTo = "Enter the last date.";
     else if (f.incidentDateTo > today) e.incidentDateTo = "The date cannot be in the future.";
     else if (f.incidentDateFrom && f.incidentDateTo < f.incidentDateFrom)
       e.incidentDateTo = "The last date must be on or after the first date.";
   }
   if (!f.locationId) e.locationId = "Choose where it happened.";
-  if (!f.departmentId) e.departmentId = "Choose the department.";
-  else if (f.departmentId === "other" && f.departmentOther.trim().length < 2)
+  // Someone who can't remember where it happened may not know the department either (#3).
+  if (!f.departmentId) {
+    if (f.locationId !== "unknown") e.departmentId = "Choose the department.";
+  } else if (f.departmentId === "other" && f.departmentOther.trim().length < 2)
     e.departmentOther = "Enter the department name.";
   const len = f.description.trim().length;
   if (len < DESCRIPTION_MIN)
@@ -464,7 +472,8 @@ function ReportPage() {
       severity: "low", // Required by the mock API; reporters no longer choose severity.
       sourceId: f.sourceId,
       ...(f.sourceId === "other" ? { sourceOther: f.sourceOther.trim() } : {}),
-      incidentDateFrom: f.incidentDateFrom,
+      incidentDateFrom: f.dateUnknown ? "" : f.incidentDateFrom,
+      ...(f.dateUnknown ? { incidentDateUnknown: true } : {}),
       locationId: f.locationId,
       departmentId: f.departmentId,
       description: f.description.trim(),
@@ -472,7 +481,9 @@ function ReportPage() {
       termsAccepted: true,
       ...(f.categoryId === "other" ? { categoryOther: f.categoryOther.trim() } : {}),
       ...(f.subcategory === "Other" ? { subcategoryOther: f.subcategoryOther.trim() } : {}),
-      ...(f.multiDay && f.incidentDateTo ? { incidentDateTo: f.incidentDateTo } : {}),
+      ...(f.multiDay && !f.dateUnknown && f.incidentDateTo
+        ? { incidentDateTo: f.incidentDateTo }
+        : {}),
       ...(f.departmentId === "other" ? { departmentOther: f.departmentOther.trim() } : {}),
     };
     setBusy(true);
@@ -554,6 +565,18 @@ function ReportPage() {
           noValidate
           className="space-y-5 onepage:space-y-3"
         >
+          {!session?.signature && (
+            <p
+              role="status"
+              className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
+            >
+              Every report carries your eSignature.{" "}
+              <Link to="/settings" hash="signature" className="font-semibold underline">
+                Add your eSignature in Settings
+              </Link>{" "}
+              before you submit.
+            </p>
+          )}
           <FormError>{serverError}</FormError>
           {/* Columns: Who is involved | What happened | When and where + Evidence. "What happened"
               sets the height; the other two columns take no height of their own (h-0 +
@@ -762,8 +785,8 @@ function ReportPage() {
                 )}
                 <PrivacyNote>
                   {reporterVisibility === "shown"
-                    ? "Only HR and the approvers read this. The person you report gets a formal Notice to Explain, not your words."
-                    : "Only HR and the approvers read this. The person you report gets a formal Notice to Explain, not your words or your name."}
+                    ? "HR and the approvers read this. Once the person you report gets a Notice to Explain, they can read it too, with your name."
+                    : "HR and the approvers read this. Once the person you report gets a Notice to Explain, they can read it too, but not your name."}
                 </PrivacyNote>
               </div>
             </Section>
@@ -778,15 +801,41 @@ function ReportPage() {
                       htmlFor="from"
                       error={errors.incidentDateFrom ?? null}
                     >
-                      <DatePicker
-                        id="from"
-                        max={todayIso()}
-                        invalid={!!errors.incidentDateFrom}
-                        value={f.incidentDateFrom}
-                        onChange={(value) => set("incidentDateFrom", value)}
-                      />
+                      {f.dateUnknown ? (
+                        <p
+                          id="from"
+                          className="rounded-xl border border-dashed border-border bg-muted px-3 py-2.5 text-sm text-muted-foreground"
+                        >
+                          Not remembered. HR will see the date you file this report.
+                        </p>
+                      ) : (
+                        <DatePicker
+                          id="from"
+                          max={todayIso()}
+                          invalid={!!errors.incidentDateFrom}
+                          value={f.incidentDateFrom}
+                          onChange={(value) => set("incidentDateFrom", value)}
+                        />
+                      )}
+                      <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-normal onepage:min-h-5">
+                        <input
+                          type="checkbox"
+                          className="size-4 accent-[var(--primary)]"
+                          checked={f.dateUnknown}
+                          onChange={(e) =>
+                            setF((s) => ({
+                              ...s,
+                              dateUnknown: e.target.checked,
+                              incidentDateFrom: "",
+                              multiDay: false,
+                              incidentDateTo: "",
+                            }))
+                          }
+                        />
+                        I don&apos;t remember the date
+                      </label>
                     </Field>
-                    {f.multiDay && (
+                    {f.multiDay && !f.dateUnknown && (
                       <Field label="Last date *" htmlFor="to" error={errors.incidentDateTo ?? null}>
                         <DatePicker
                           id="to"
@@ -804,6 +853,7 @@ function ReportPage() {
                       type="checkbox"
                       className="size-4 accent-[var(--primary)]"
                       checked={f.multiDay}
+                      disabled={f.dateUnknown}
                       onChange={(e) =>
                         setF((s) => ({ ...s, multiDay: e.target.checked, incidentDateTo: "" }))
                       }
@@ -848,7 +898,11 @@ function ReportPage() {
                     </label>
                   </Field>
                   <Field
-                    label="Department where it happened *"
+                    label={
+                      f.locationId === "unknown"
+                        ? "Department where it happened (if you know)"
+                        : "Department where it happened *"
+                    }
                     htmlFor="dep"
                     error={errors.departmentId ?? null}
                     hint={ref?.departments.length === 0 ? "No departments set up yet." : null}

@@ -267,9 +267,11 @@ export function DocumentSheet({
           (violation) => violation.article.trim() || violation.description.trim(),
         );
     const incidentDates = caseView
-      ? caseView.incidentDateTo
-        ? `${formatDocDate(caseView.incidentDate)} – ${formatDocDate(caseView.incidentDateTo)}`
-        : formatDocDate(caseView.incidentDate)
+      ? caseView.incidentDateUnknown
+        ? "a date the reporter does not remember"
+        : caseView.incidentDateTo
+          ? `${formatDocDate(caseView.incidentDate)} – ${formatDocDate(caseView.incidentDateTo)}`
+          : formatDocDate(caseView.incidentDate)
       : "";
     const involvedNames = caseView
       ? [

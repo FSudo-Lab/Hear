@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Lock, Send, UserMinus, UserPlus, Users } from "lucide-react";
+import { FileText, Lock, Paperclip, Send, UserMinus, UserPlus, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Combobox } from "@/components/combobox";
@@ -13,12 +13,15 @@ import {
   type CaseInviteRole,
   type CaseView,
   type Channel,
+  type ChatAttachment,
+  MAX_CHAT_FILE_MB,
 } from "@/lib/types";
 
 /**
  * Two separate conversations: the private reporter–HR thread (only those two sides)
- * and the group chat (HR, approver and people HR adds). Keeping them apart means
- * adding the reported person to the group never exposes the reporter.
+ * and the case chat for everyone in the case (HR, approvers, the reporter, the reported
+ * employee once notified, and people HR adds). In the case chat the reported employee sees
+ * the reporter as "Confidential reporter" when the company hides reporters' names.
  */
 export function ChatColumn({ c }: { c: CaseView }) {
   const p = c.permissions;
@@ -45,7 +48,7 @@ export function ChatColumn({ c }: { c: CaseView }) {
 
   const reporterSide = c.relation === "reporter";
   const label = (x: Channel) =>
-    x === "private" ? (reporterSide ? "Private with HR" : "Private with reporter") : "Group chat";
+    x === "private" ? (reporterSide ? "Private with HR" : "Private with reporter") : "Case chat";
 
   return (
     <section aria-label="Chat" className="flex h-full min-h-0 flex-col">
@@ -112,6 +115,9 @@ function Thread({
 }) {
   const msgs = useHear(["messages", c.id, ch], (api) => api.listMessages(c.id, ch));
   const [text, setText] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const { run, busy } = useRun();
   const end = useRef<HTMLDivElement>(null);
   const list = msgs.data ?? [];
@@ -119,10 +125,23 @@ function Thread({
     end.current?.scrollIntoView({ block: "end" });
   }, [list.length]);
 
+  function choose(f: File | undefined) {
+    setFileError(null);
+    if (!f) return;
+    if (!/^(image\/|video\/|audio\/|application\/pdf)/.test(f.type))
+      return setFileError("Send pictures, videos, audio or PDF files.");
+    if (f.size > MAX_CHAT_FILE_MB * 1024 * 1024)
+      return setFileError(`Files sent in the chat must be ${MAX_CHAT_FILE_MB} MB or smaller.`);
+    setFile(f);
+  }
+
   async function send() {
     const body = text.trim();
-    if (!body) return;
-    if (await run(() => getApi().sendMessage(c.id, ch, body))) setText("");
+    if (!body && !file) return;
+    if (await run(() => getApi().sendMessage(c.id, ch, body, file))) {
+      setText("");
+      setFile(null);
+    }
   }
 
   return (
@@ -139,6 +158,16 @@ function Thread({
         ) : (
           list.map((m) => (
             <div key={m.id} className={cn("flex flex-col", m.mine ? "items-end" : "items-start")}>
+              {!m.mine && (
+                <p className="mb-1 flex flex-wrap items-center gap-1.5 px-1 text-xs">
+                  <span className="font-semibold text-foreground">{m.senderLabel}</span>
+                  {m.senderRole && (
+                    <span className="rounded-full bg-card px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      {m.senderRole}
+                    </span>
+                  )}
+                </p>
+              )}
               <div
                 className={cn(
                   "max-w-[85%] rounded-2xl px-3 py-2 text-sm leading-6",
@@ -147,10 +176,11 @@ function Thread({
                     : "rounded-bl-md bg-card",
                 )}
               >
-                <p className="whitespace-pre-wrap break-words">{m.body}</p>
+                {m.attachment && <Attachment caseId={c.id} file={m.attachment} mine={m.mine} />}
+                {m.body && <p className="whitespace-pre-wrap break-words">{m.body}</p>}
               </div>
               <span className="mt-1 px-1 text-[11px] text-muted-foreground">
-                {m.mine ? "You" : m.senderLabel} ·{" "}
+                {m.mine && "You · "}
                 <time dateTime={m.createdAt} title={fmtDateTime(m.createdAt)}>
                   {timeAgo(m.createdAt)}
                 </time>
@@ -160,6 +190,26 @@ function Thread({
         )}
         <div ref={end} />
       </div>
+      {canPost && (file || fileError) && (
+        <div className="mt-2 flex shrink-0 items-center gap-2 text-xs">
+          {file ? (
+            <span className="flex min-w-0 items-center gap-1.5 rounded-lg bg-muted px-2 py-1">
+              <Paperclip className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{file.name}</span>
+              <button
+                type="button"
+                aria-label="Remove file"
+                className="rounded p-0.5 hover:bg-card"
+                onClick={() => setFile(null)}
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </span>
+          ) : (
+            <span className="font-medium text-destructive">{fileError}</span>
+          )}
+        </div>
+      )}
       {canPost ? (
         <form
           className="mt-2 flex shrink-0 items-end gap-2"
@@ -168,6 +218,26 @@ function Thread({
             void send();
           }}
         >
+          <input
+            ref={picker}
+            type="file"
+            accept="image/*,video/*,audio/*,application/pdf"
+            className="hidden"
+            onChange={(e) => {
+              choose(e.target.files?.[0]);
+              e.target.value = "";
+            }}
+          />
+          <Button
+            type="button"
+            size="icon"
+            variant="outline"
+            className="h-11 w-11 shrink-0 rounded-xl"
+            aria-label="Attach a picture or file"
+            onClick={() => picker.current?.click()}
+          >
+            <Paperclip className="h-4 w-4" />
+          </Button>
           <label className="sr-only" htmlFor={`msg-${ch}`}>
             Message
           </label>
@@ -189,7 +259,7 @@ function Thread({
           <Button
             type="submit"
             size="icon"
-            disabled={busy || !text.trim()}
+            disabled={busy || (!text.trim() && !file)}
             className="h-11 w-11 shrink-0 rounded-xl"
             aria-label="Send message"
           >
@@ -204,6 +274,52 @@ function Thread({
         </p>
       )}
     </>
+  );
+}
+
+/** A picture shows in the bubble; other files open in a new tab. */
+function Attachment({
+  caseId,
+  file,
+  mine,
+}: {
+  caseId: string;
+  file: ChatAttachment;
+  mine: boolean;
+}) {
+  const image = file.mime.startsWith("image/");
+  const url = useHear(["chat-file", file.path], (api) => api.openChatFile(caseId, file), image);
+  async function open() {
+    try {
+      const link = await getApi().openChatFile(caseId, file);
+      window.open(link, "_blank", "noopener");
+    } catch {
+      // The link failed; the message stays readable.
+    }
+  }
+  if (image && url.data)
+    return (
+      <button type="button" onClick={() => void open()} className="mb-1 block">
+        <img
+          src={url.data}
+          alt={file.name}
+          className="max-h-56 max-w-full rounded-lg object-contain"
+          loading="lazy"
+        />
+      </button>
+    );
+  return (
+    <button
+      type="button"
+      onClick={() => void open()}
+      className={cn(
+        "mb-1 flex max-w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-semibold underline-offset-2 hover:underline",
+        mine ? "bg-primary-foreground/15" : "bg-muted",
+      )}
+    >
+      <FileText className="h-4 w-4 shrink-0" />
+      <span className="truncate">{file.name}</span>
+    </button>
   );
 }
 

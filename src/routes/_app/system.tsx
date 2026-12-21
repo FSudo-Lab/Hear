@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { PageHeader, Panel } from "@/components/app-shell";
+import { CompaniesPanel } from "@/components/companies-panel";
 import { useMaintenanceStatus } from "@/lib/maintenance";
 import { DatePicker } from "@/components/date-picker";
 import {
@@ -122,6 +123,7 @@ function SystemPage() {
         title="System"
         description="Manage Hear-wide system controls. Maintenance mode keeps the System Admin online."
       />
+      <CompaniesPanel />
       <Panel>
         <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">

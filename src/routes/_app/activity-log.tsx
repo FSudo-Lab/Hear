@@ -641,7 +641,10 @@ function ActivityDetailDialog({
                         {c.category} · {c.subcategory}
                       </MetaField>
                       <MetaField label="Incident date & location">
-                        {fmtDate(`${c.incidentDate}T12:00:00`)} · {c.location}
+                        {c.incidentDateUnknown
+                          ? "Date not remembered"
+                          : fmtDate(`${c.incidentDate}T12:00:00`)}{" "}
+                        · {c.location}
                       </MetaField>
                       <MetaField label="Case status">
                         <StatusBadge status={c.status} />

@@ -155,7 +155,8 @@ export function CasePeopleFields({
         onClick={() =>
           onChange([
             ...value,
-            { key: crypto.randomUUID(), employeeId: "", name: "", role: "", roleOther: "" },
+            // Most people added to a report are witnesses, so that is the starting role (#30).
+            { key: crypto.randomUUID(), employeeId: "", name: "", role: "witness", roleOther: "" },
           ])
         }
       >

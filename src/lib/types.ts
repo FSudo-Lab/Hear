@@ -236,10 +236,12 @@ export interface ReportInput {
   severity: Severity;
   sourceId: string;
   sourceOther?: string;
-  incidentDateFrom: string; // yyyy-mm-dd
+  incidentDateFrom: string; // yyyy-mm-dd; empty when incidentDateUnknown
   incidentDateTo?: string;
+  /** The reporter doesn't remember the date; the filing date is kept instead. */
+  incidentDateUnknown?: boolean;
   locationId: string; // 'unknown' when the reporter cannot remember
-  departmentId: string; // 'other' allowed
+  departmentId: string; // 'other' allowed; empty only when the location is 'unknown'
   departmentOther?: string;
   description: string;
   evidenceLinks?: string[];
@@ -287,6 +289,8 @@ export interface CaseSummary {
   accusedName: string | null; // hidden from the accused's own view? no — accused sees their own name
   relation: Relation;
   incidentDate: string;
+  /** The reporter didn't remember the date; incidentDate is the filing date. */
+  incidentDateUnknown?: boolean;
   createdAt: string;
   updatedAt: string;
   nteDueAt: string | null;
@@ -376,8 +380,33 @@ export interface Message {
   caseId: string;
   channel: Channel;
   senderLabel: string;
+  /** The sender's part in the case: Reporter, Reported employee, HR, Approver or Participant. */
+  senderRole?: string | null;
   mine: boolean;
   body: string;
+  createdAt: string;
+  attachment?: ChatAttachment | null;
+}
+
+export interface ChatAttachment {
+  path: string;
+  name: string;
+  mime: string;
+  size: number;
+}
+
+export const MAX_CHAT_FILE_MB = 50;
+
+/** A company in Hear, as FSudo's System Admin sees it (Hear revisions #24). */
+export interface CompanyListing {
+  id: string;
+  name: string;
+  code: string;
+  /** Inactive until the HR officer signs in and chooses a password. */
+  status: "active" | "inactive" | "suspended";
+  hrName: string | null;
+  hrEmail: string | null;
+  people: number;
   createdAt: string;
 }
 
@@ -681,7 +710,19 @@ export interface HearApi {
 
   // chat
   listMessages(caseId: string, channel: Channel): Promise<Message[]>;
-  sendMessage(caseId: string, channel: Channel, body: string): Promise<void>;
+  /** Sends a message, with a picture or file when given (Hear revisions #17). */
+  sendMessage(caseId: string, channel: Channel, body: string, file?: File | null): Promise<void>;
+  /** A link to open a file sent in the case chat. */
+  openChatFile(caseId: string, attachment: ChatAttachment): Promise<string>;
+
+  // companies (FSudo's System Admin only)
+  listCompanies(): Promise<CompanyListing[]>;
+  /** Adds a company and creates its HR officer's account with a temporary password. */
+  createCompany(input: {
+    name: string;
+    hrEmail: string;
+    hrName?: string;
+  }): Promise<{ companyId: string; email: string; tempPassword: string }>;
 
   // notifications & dashboards
   listNotifications(): Promise<AppNotification[]>;

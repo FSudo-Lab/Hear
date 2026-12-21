@@ -2,7 +2,17 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Check, ChevronLeft, ChevronRight, Copy, MailPlus, Pencil, Search } from "lucide-react";
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  FileUp,
+  MailPlus,
+  Pencil,
+  Search,
+} from "lucide-react";
+import { ImportPeopleDialog } from "@/components/import-people";
 import { ApproverBadge, ApproverPrivilegeButton } from "@/components/approver-privilege";
 import { DepartmentName, DepartmentSelect } from "@/components/department-select";
 import { ConfirmButton } from "@/components/confirm";
@@ -41,6 +51,7 @@ function AccountsPage() {
   const me = session!.user;
   const tab = search.tab ?? "accounts";
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
 
   if (me.role !== "admin" && me.role !== "hr")
     return (
@@ -68,6 +79,14 @@ function AccountsPage() {
         }
         actions={
           <>
+            <Button
+              variant="outline"
+              className="h-10 rounded-xl"
+              onClick={() => setImportOpen(true)}
+            >
+              <FileUp className="h-4 w-4" />
+              Import CSV
+            </Button>
             <Button
               data-tour-feature="accounts"
               className="h-10 rounded-xl"
@@ -105,6 +124,13 @@ function AccountsPage() {
         />
       ) : (
         <InvitationsList />
+      )}
+      {importOpen && (
+        <ImportPeopleDialog
+          roles={["employee", "hr"]}
+          onClose={() => setImportOpen(false)}
+          onDone={() => setTab("invitations")}
+        />
       )}
       {inviteOpen && (
         <InviteDialog
@@ -363,6 +389,14 @@ function EditDialog({
         <DialogDescription>
           {p.userCode} · {roleLabel(p)} · {p.email}
         </DialogDescription>
+        {(p.role === "admin" || me.role === "admin") && (
+          // Say why there is no Approver switch instead of showing nothing (revision #17).
+          <p className="rounded-xl border border-border p-3 text-sm text-muted-foreground">
+            {p.role === "admin"
+              ? "System Admin accounts can't be approvers. Only HR and Employee accounts can have the Approver privilege."
+              : "Only HR can give the Approver privilege. Ask an HR officer of this company to turn it on."}
+          </p>
+        )}
         {me.role === "hr" && p.role !== "admin" && p.active && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3">
             <div className="min-w-0">
@@ -536,10 +570,21 @@ function InviteDialog({
   // The System Admin and HR both invite Employees and HR (H-020.1).
   const roles: Role[] = me.role === "admin" ? ["hr", "employee"] : ["employee", "hr"];
   const [giveApprover, setGiveApprover] = useState(false);
-  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>(roles[0]!);
-  const [dep, setDep] = useState(me.role === "admin" ? "dep4" : "");
+  // The System Admin mostly invites HR, so their department starts on the company's own
+  // Human Resources department when it has one. It used to start on the demo id "dep4", which
+  // is not a department on Supabase, so every invite left on that default failed with
+  // "The account could not be created".
+  const ref = useHear(["ref", "all"], (api) => api.getReferenceData(true));
+  const hrDep =
+    me.role === "admin"
+      ? (ref.data?.departments.find(
+          (d) => d.active && /^(human resources|hr)$/i.test(d.name.trim()),
+        )?.id ?? "")
+      : "";
+  const [picked, setDep] = useState<string | null>(null);
+  const dep = picked ?? hrDep;
   const [sent, setSent] = useState<{
     email: string;
     name: string;
@@ -566,12 +611,12 @@ function InviteDialog({
             ? emailError
               ? `${emailError} Copy the temporary password below and give it to them.`
               : `We emailed ${sent.email} a temporary password. They sign in with it, then choose a new password.`
-            : "They get an email with their address and a temporary password. The first time they sign in, Hear asks them to choose a new password."}
+            : "They get an email with their address and a temporary password. The first time they sign in, they enter their name and choose a new password."}
         </DialogDescription>
         {sent ? (
           <div className="space-y-4">
             <p className="text-sm">
-              <b>{sent.name}</b> · {sent.email} · {ROLE_LABEL[sent.role]}
+              <b>{sent.email}</b> · {ROLE_LABEL[sent.role]}
               {sent.giveApprover && " · Approver privilege"}
             </p>
             <CopyField value={sent.tempPassword} label="Temporary password" />
@@ -593,8 +638,9 @@ function InviteDialog({
               setEmailError(null);
               const box: { created?: { profile: Profile; tempPassword: string } | Invitation } = {};
               const ok = await run(async () => {
+                // No name: the person enters their own at first sign-in (Hear revisions #15).
                 box.created = await getApi().inviteUser({
-                  name,
+                  name: "",
                   email,
                   role,
                   departmentId: dep || null,
@@ -621,7 +667,6 @@ function InviteDialog({
               });
             }}
           >
-            <TextInput label="Full name" value={name} onChange={(e) => setName(e.target.value)} />
             <TextInput
               label="Work email"
               type="email"
@@ -644,7 +689,15 @@ function InviteDialog({
                 </select>
               </Field>
             )}
-            <Field label="Department" htmlFor="inv-dep">
+            <Field
+              label="Department"
+              htmlFor="inv-dep"
+              hint={
+                ref.data && ref.data.departments.length === 0
+                  ? "No departments yet. HR adds them in Settings → Locations & Departments. You can leave this as None for now."
+                  : null
+              }
+            >
               <DepartmentSelect id="inv-dep" value={dep} onChange={setDep} />
             </Field>
             {me.role === "hr" && (
@@ -663,11 +716,7 @@ function InviteDialog({
                 </span>
               </label>
             )}
-            <Button
-              type="submit"
-              className="w-full rounded-xl"
-              disabled={busy || name.trim().length < 2 || !email.trim()}
-            >
+            <Button type="submit" className="w-full rounded-xl" disabled={busy || !email.trim()}>
               <MailPlus className="h-4 w-4" />
               Create account
             </Button>

@@ -68,6 +68,8 @@ export interface CaseRec {
   sourceOther?: string;
   incidentDateFrom: string;
   incidentDateTo: string | null;
+  /** The reporter didn't remember the date (Hear revisions #21). */
+  incidentDateUnknown?: boolean;
   locationId: string;
   departmentId: string;
   departmentOther: string;
@@ -155,6 +157,8 @@ export interface MsgRec {
   senderId: string;
   body: string;
   createdAt: string;
+  /** A picture or file; path is the blob id on this device. */
+  attachment?: { path: string; name: string; mime: string; size: number } | null;
 }
 export interface EvidenceRec {
   id: string;

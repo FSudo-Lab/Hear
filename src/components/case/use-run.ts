@@ -16,6 +16,8 @@ export function useRun() {
       return true;
     } catch (e) {
       toast.error(errorText(e));
+      // Someone else may have acted first (e.g. another approver decided): show the latest state.
+      void qc.invalidateQueries();
       return false;
     } finally {
       setBusy(false);

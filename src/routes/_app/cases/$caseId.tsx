@@ -79,8 +79,18 @@ function CaseWorkspace() {
     !!invite,
   );
   const loadCase = !invite || preview.data?.state === "accepted";
-  const q = useHear(["case", caseId], (api) => api.getCase(caseId), loadCase);
+  // While a decision is open to several approvers, check every 15 seconds so a decision made
+  // by someone else shows up without a manual refresh (revision #2).
+  const [deciding, setDeciding] = useState(false);
+  const q = useHear(
+    ["case", caseId],
+    (api) => api.getCase(caseId),
+    loadCase,
+    deciding ? 15_000 : undefined,
+  );
   const c = q.data;
+  const openDecision = !!c && (c.permissions.decideReport || c.permissions.decideDocument);
+  useEffect(() => setDeciding(openDecision), [openDecision]);
   const [tab, setTab] = useState<Tab>("details");
   const [assist, setAssist] = useState(false);
 
@@ -417,7 +427,8 @@ function InviteJoin({
       <div className="card-soft w-full max-w-md space-y-3 rounded-2xl p-6">
         <h1 className="text-lg font-semibold">You've been invited to a case</h1>
         <p className="text-sm text-muted-foreground">
-          {preview.invitedBy} invited you to {preview.code} as {CASE_INVITE_ROLE_LABEL[preview.role]}.
+          {preview.invitedBy} invited you to {preview.code} as{" "}
+          {CASE_INVITE_ROLE_LABEL[preview.role]}.
         </p>
         {error && <p className="text-sm text-destructive">{error}</p>}
         <Button className="rounded-xl" disabled={busy} onClick={() => void join()}>
