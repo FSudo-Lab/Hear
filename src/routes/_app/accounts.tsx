@@ -539,7 +539,19 @@ function InviteDialog({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>(roles[0]!);
-  const [dep, setDep] = useState(me.role === "admin" ? "dep4" : "");
+  // The System Admin mostly invites HR, so their department starts on the company's own
+  // Human Resources department when it has one. It used to start on the demo id "dep4", which
+  // is not a department on Supabase, so every invite left on that default failed with
+  // "The account could not be created".
+  const ref = useHear(["ref", "all"], (api) => api.getReferenceData(true));
+  const hrDep =
+    me.role === "admin"
+      ? (ref.data?.departments.find(
+          (d) => d.active && /^(human resources|hr)$/i.test(d.name.trim()),
+        )?.id ?? "")
+      : "";
+  const [picked, setDep] = useState<string | null>(null);
+  const dep = picked ?? hrDep;
   const [sent, setSent] = useState<{
     email: string;
     name: string;

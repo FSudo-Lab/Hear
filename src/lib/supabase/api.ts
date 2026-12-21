@@ -596,6 +596,8 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
         p_department_id: departmentId,
         p_give_approver: giveApprover,
       });
+      if (error && /department|invalid input syntax for type uuid/i.test(error.message ?? ""))
+        fail("That department is not one of your company's departments. Pick another one.");
       if (error) friendly(error, "The account could not be created. Try again.");
       const made = data as { profile: ProfileRow; tempPassword: string };
       return { profile: toProfile(made.profile, false), tempPassword: made.tempPassword };
