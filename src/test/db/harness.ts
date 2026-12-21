@@ -22,7 +22,7 @@ export interface TestDb {
   /** Runs as someone who is not signed in (role `anon`). */
   anon<T = Record<string, unknown>>(query: string, params?: unknown[]): Promise<T[]>;
   /** Runs the migrations from the file whose name starts with `fromName` onwards. */
-  migrate(fromName: string): Promise<void>;
+  migrate(fromName: string, untilName?: string): Promise<void>;
   /** Runs supabase/seed/demo_accounts.sql. */
   seedAccounts(): Promise<void>;
   userId(email: string): Promise<string>;
@@ -71,10 +71,12 @@ export async function openDb(opts: { until?: string } = {}): Promise<TestDb> {
         return (await tx.query(query, params ?? [])).rows as never;
       });
     },
-    async migrate(fromName) {
+    async migrate(fromName, untilName) {
       const from = all.findIndex((f) => f.startsWith(fromName));
       if (from < 0) throw new Error(`No migration starts with ${fromName}`);
-      await runFiles(db, all.slice(from));
+      const to = untilName ? all.findIndex((f) => f.startsWith(untilName)) : all.length - 1;
+      if (to < 0) throw new Error(`No migration starts with ${untilName}`);
+      await runFiles(db, all.slice(from, to + 1));
     },
     async seedAccounts() {
       await db.exec(read(path.join(ROOT, "supabase/seed/demo_accounts.sql")));

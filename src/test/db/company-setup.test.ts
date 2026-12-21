@@ -107,6 +107,9 @@ describe("setting up companies (H-028.4)", () => {
               (select subcategories[1] from public.categories order by name limit 1) as sub,
               (select id from public.sources limit 1) as s, (select id from public.locations) as l`,
     );
+    await db.as(rey, "insert into public.profile_signatures (user_id, data_url) values (auth.uid(), $1)", [
+      "data:image/png;base64,iVBORw0KGgo=",
+    ]);
     const [filed] = await db.as<{ r: { id: string } }>(
       rey,
       "select public.submit_report($1::jsonb) as r",

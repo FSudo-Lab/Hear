@@ -237,6 +237,12 @@ const ATTACKS: Record<string, (x: TwoCompanies) => unknown[][]> = {
     [a.caseId, b.users.other],
   ],
   can_open_evidence_object: ({ b }) => [[b.evidencePath], [`${b.caseId}/x.png`]],
+  can_use_chat_object: ({ b }) => [
+    [`${b.caseId}/group/x.png`, false],
+    [`${b.caseId}/private/x.png`, true],
+  ],
+  // Only FSudo's System Admin (company A's) may add a company; it is a new one, never company B.
+  create_company: () => [["Gamma Trading", "hr@gamma.test", ""]],
   can_upload_evidence_object: ({ b }) => [[`${b.id}/${b.caseId}/x.png`], [`${b.caseId}/x.png`]],
   can_view_case: ({ b }) => [[b.caseId]],
   coc_source_path: () => [[]],
@@ -330,6 +336,8 @@ const ATTACKS: Record<string, (x: TwoCompanies) => unknown[][]> = {
       "Taken over",
       null,
     ]),
+  // FSudo's System Admin sees every company by design (Hear revisions #24); see PLATFORM_WIDE.
+  list_companies: () => [[]],
   send_message: ({ b }) => [
     [b.caseId, "private", "hello"],
     [b.caseId, "group", "hello"],
@@ -369,6 +377,9 @@ const ATTACKS: Record<string, (x: TwoCompanies) => unknown[][]> = {
   get_invitation: () => [["not-a-token"]],
 };
 
+/** Company A holds FSudo's System Admin, who may list every company (Hear revisions #24). */
+const PLATFORM_WIDE = new Set(["list_companies"]);
+
 describe("functions (H-028.2)", () => {
   const callable = () =>
     t.db.sql<{ name: string }>(
@@ -392,6 +403,7 @@ describe("functions (H-028.2)", () => {
           const result = await t.db
             .as(t.a.users[role], call, args)
             .catch((e: Error) => ({ error: e.message }));
+          if (PLATFORM_WIDE.has(name) && role === "admin") continue; // FSudo's System Admin
           expect(leaks(result, args), `${name} as ${role}`).toEqual([]);
         }
     expect(await snapshotOfB()).toEqual(before);
@@ -561,13 +573,17 @@ describe("answers that must not give another company away (H-028.2)", () => {
     expect(
       await db.sql("select assigned_hr_id as hr from public.cases where id = $1", [one!.r.id]),
     ).toEqual([{ hr: a.users.hr }]);
-    // With no approver left in company A, its HR is alerted; company B's approver is no substitute.
+    // With no approver left in company A, the report is approved automatically and its HR is
+    // told (Hear revisions #27); company B's approver is no substitute.
     await db.as(a.users.hr, "select public.set_approver_privilege($1, false)", [a.users.approver]);
     const [two] = await file();
     await db.as(a.users.hr, "select public.set_approver_privilege($1, true)", [a.users.approver]);
     expect(
+      await db.sql("select status from public.cases where id = $1", [two!.r.id]),
+    ).toEqual([{ status: "investigation" }]);
+    expect(
       await db.sql(
-        "select user_id as u from public.notifications where case_id = $1 and title = 'No approver available'",
+        "select user_id as u from public.notifications where case_id = $1 and title = 'Report approved automatically'",
         [two!.r.id],
       ),
     ).toEqual([{ u: a.users.hr }]);
@@ -765,7 +781,8 @@ describe("existing data (H-028.2)", () => {
       return out;
     };
     const before = await look();
-    await db.migrate("20261225000000");
+    // Only the separation itself: later migrations may add what people see on purpose.
+    await db.migrate("20261225000000", "20261226000000");
     expect(await look()).toEqual(before);
   }, 60_000);
 });
