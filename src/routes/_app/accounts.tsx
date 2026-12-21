@@ -2,7 +2,17 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Check, ChevronLeft, ChevronRight, Copy, MailPlus, Pencil, Search } from "lucide-react";
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  FileUp,
+  MailPlus,
+  Pencil,
+  Search,
+} from "lucide-react";
+import { ImportPeopleDialog } from "@/components/import-people";
 import { ApproverBadge, ApproverPrivilegeButton } from "@/components/approver-privilege";
 import { DepartmentName, DepartmentSelect } from "@/components/department-select";
 import { ConfirmButton } from "@/components/confirm";
@@ -41,6 +51,7 @@ function AccountsPage() {
   const me = session!.user;
   const tab = search.tab ?? "accounts";
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
 
   if (me.role !== "admin" && me.role !== "hr")
     return (
@@ -68,6 +79,14 @@ function AccountsPage() {
         }
         actions={
           <>
+            <Button
+              variant="outline"
+              className="h-10 rounded-xl"
+              onClick={() => setImportOpen(true)}
+            >
+              <FileUp className="h-4 w-4" />
+              Import CSV
+            </Button>
             <Button
               data-tour-feature="accounts"
               className="h-10 rounded-xl"
@@ -105,6 +124,13 @@ function AccountsPage() {
         />
       ) : (
         <InvitationsList />
+      )}
+      {importOpen && (
+        <ImportPeopleDialog
+          roles={["employee", "hr"]}
+          onClose={() => setImportOpen(false)}
+          onDone={() => setTab("invitations")}
+        />
       )}
       {inviteOpen && (
         <InviteDialog
@@ -544,7 +570,6 @@ function InviteDialog({
   // The System Admin and HR both invite Employees and HR (H-020.1).
   const roles: Role[] = me.role === "admin" ? ["hr", "employee"] : ["employee", "hr"];
   const [giveApprover, setGiveApprover] = useState(false);
-  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>(roles[0]!);
   // The System Admin mostly invites HR, so their department starts on the company's own
@@ -586,12 +611,12 @@ function InviteDialog({
             ? emailError
               ? `${emailError} Copy the temporary password below and give it to them.`
               : `We emailed ${sent.email} a temporary password. They sign in with it, then choose a new password.`
-            : "They get an email with their address and a temporary password. The first time they sign in, Hear asks them to choose a new password."}
+            : "They get an email with their address and a temporary password. The first time they sign in, they enter their name and choose a new password."}
         </DialogDescription>
         {sent ? (
           <div className="space-y-4">
             <p className="text-sm">
-              <b>{sent.name}</b> · {sent.email} · {ROLE_LABEL[sent.role]}
+              <b>{sent.email}</b> · {ROLE_LABEL[sent.role]}
               {sent.giveApprover && " · Approver privilege"}
             </p>
             <CopyField value={sent.tempPassword} label="Temporary password" />
@@ -613,8 +638,9 @@ function InviteDialog({
               setEmailError(null);
               const box: { created?: { profile: Profile; tempPassword: string } | Invitation } = {};
               const ok = await run(async () => {
+                // No name: the person enters their own at first sign-in (Hear revisions #15).
                 box.created = await getApi().inviteUser({
-                  name,
+                  name: "",
                   email,
                   role,
                   departmentId: dep || null,
@@ -641,7 +667,6 @@ function InviteDialog({
               });
             }}
           >
-            <TextInput label="Full name" value={name} onChange={(e) => setName(e.target.value)} />
             <TextInput
               label="Work email"
               type="email"
@@ -691,11 +716,7 @@ function InviteDialog({
                 </span>
               </label>
             )}
-            <Button
-              type="submit"
-              className="w-full rounded-xl"
-              disabled={busy || name.trim().length < 2 || !email.trim()}
-            >
+            <Button type="submit" className="w-full rounded-xl" disabled={busy || !email.trim()}>
               <MailPlus className="h-4 w-4" />
               Create account
             </Button>

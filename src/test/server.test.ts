@@ -16,9 +16,13 @@ const kv = (): KV => {
 
 let store: KV;
 let clock = Date.parse("2026-11-27T06:00:00Z");
+const TEST_SIGNATURE = "data:image/png;base64,iVBORw0KGgo=";
 const as = async (email: string) => {
   const api = createLocalApi({ store, sessionStore: kv(), now: () => clock });
-  await api.signIn(email, "hear1234");
+  const session = await api.signIn(email, "hear1234");
+  // Filing a report needs an eSignature (Hear revisions #28); demo accounts start without one.
+  if (!session.signature && session.user.role !== "admin")
+    await api.saveSignature(TEST_SIGNATURE).catch(() => undefined); // e.g. during maintenance
   return api;
 };
 const anon = () => createLocalApi({ store, sessionStore: kv(), now: () => clock });
@@ -560,7 +564,8 @@ describe("confidentiality", () => {
     const c = await leo.getCase("c1");
     expect(c.reporter).toBeNull();
     expect(c.reporterNameVisibility).toBe("hidden");
-    expect(c.description).toBeNull();
+    // The reported employee reads what was reported (Hear revisions #31), not who reported it.
+    expect(c.description).toBeTruthy();
     expect(JSON.stringify(c)).not.toContain("Ethan");
     expect(await leo.listEvidence("c1")).toEqual([]);
     await expect(leo.listMessages("c1", "private")).rejects.toThrow();
@@ -865,6 +870,61 @@ describe("exports", () => {
   });
 });
 
+describe("Hear revisions: report form and case chat", () => {
+  const input = (over: Partial<ReportInput> = {}): ReportInput => ({
+    accusedId: "u_leo",
+    involvedIds: [],
+    categoryId: "cat1",
+    subcategory: "Expense claims",
+    severity: "low",
+    sourceId: "src1",
+    incidentDateFrom: "2026-11-20",
+    locationId: "loc1",
+    departmentId: "dep1",
+    description: "A long enough description of what happened, well past fifty characters.",
+    termsAccepted: true,
+    ...over,
+  });
+
+  it("needs an eSignature to file a report", async () => {
+    const raw = createLocalApi({ store, sessionStore: kv(), now: () => clock });
+    await raw.signIn("ethan@demo.com", "hear1234");
+    await expect(raw.submitReport(input(), [])).rejects.toThrow(/eSignature/);
+  });
+
+  it("takes an unremembered date, and no department when the location is unremembered", async () => {
+    const ethan = await as("ethan@demo.com");
+    await expect(ethan.submitReport(input({ incidentDateFrom: "" }), [])).rejects.toThrow(/date/);
+    await expect(ethan.submitReport(input({ departmentId: "" }), [])).rejects.toThrow(/department/);
+    const filed = await ethan.submitReport(
+      input({
+        incidentDateFrom: "",
+        incidentDateUnknown: true,
+        departmentId: "",
+        locationId: "unknown",
+      }),
+      [],
+    );
+    const view = await ethan.getCase(filed.id);
+    expect(view.incidentDateUnknown).toBe(true);
+    expect(view.location).toBe("I can't remember");
+  });
+
+  it("lets the reporter post in the case chat, with a file, and shows each sender's part", async () => {
+    const ethan = await as("ethan@demo.com");
+    const pic = new File([new Uint8Array([1, 2, 3])], "photo.png", { type: "image/png" });
+    await ethan.sendMessage("c1", "group", "", pic);
+    await (await as("hr@demo.com")).sendMessage("c1", "group", "Thanks, noted.");
+    const msgs = await (await as("leo@demo.com")).listMessages("c1", "group");
+    const last = msgs.slice(-2);
+    expect(last.map((m) => [m.senderLabel, m.senderRole])).toEqual([
+      ["Confidential reporter", "Reporter"],
+      [expect.any(String), "HR"],
+    ]);
+    expect(last[0]!.attachment?.name).toBe("photo.png");
+  });
+});
+
 describe("eSignature", () => {
   it("saves PNG and JPG signatures up to 2 MB and reuses them on documents", async () => {
     const emp = await as("ethan@demo.com");
@@ -905,7 +965,8 @@ describe("eSignature", () => {
   });
 
   it("rejects invalid file types or signatures over 2 MB", async () => {
-    const emp = await as("ethan@demo.com");
+    const emp = createLocalApi({ store, sessionStore: kv(), now: () => clock });
+    await emp.signIn("ethan@demo.com", "hear1234");
     await expect(emp.saveSignature("data:image/gif;base64,R0lGODlh")).rejects.toThrow(
       "Please upload a PNG or JPG image under 2 MB.",
     );
@@ -1273,7 +1334,7 @@ describe("Auto-send reports to all approvers (H-021)", () => {
     );
   });
 
-  it("alerts HR about a missing approver even with Approvals notifications off (H-021.1)", async () => {
+  it("tells HR of an automatic approval even with Approvals notifications off", async () => {
     const hr = await as("hr@demo.com");
     const prefs = (await hr.getSession())!.user.notificationPrefs;
     await hr.updateProfile({ notificationPrefs: { ...prefs, approvals: false } });
@@ -1284,29 +1345,30 @@ describe("Auto-send reports to all approvers (H-021)", () => {
     const hr2 = await as("hr@demo.com");
     expect(
       (await hr2.listNotifications()).some(
-        (n) => n.caseId === filed.id && n.title === "No approver available",
+        (n) => n.caseId === filed.id && n.title === "Report approved automatically",
       ),
     ).toBe(true);
     expect((await (await as("ethan@demo.com")).getDashboard()).noApprover).toBeUndefined();
   });
 
-  it("still files the report when no approver is eligible and alerts HR", async () => {
+  it("approves a report automatically when no approver is free of conflict (Hear revisions #27)", async () => {
     const hr = await as("hr@demo.com");
     await hr.setApproverPrivilege("u_paula", false);
     await hr.setApproverPrivilege("u_dante", false);
     const filed = await (await as("ethan@demo.com")).submitReport(report(), []);
     const view = await hr.getCase(filed.id);
-    expect(view.status).toBe("pending_approval");
-    expect(view.noApproverAvailable).toBe(true);
-    const alerts = (await hr.listNotifications()).filter((n) => n.caseId === filed.id);
-    expect(alerts.some((n) => /no available approver/.test(n.body))).toBe(true);
-    expect((await hr.getDashboard()).noApprover).toContainEqual({ id: filed.id, code: filed.code });
-    // Approvers added later can decide it.
-    await hr.setApproverPrivilege("u_dante", true);
-    expect((await hr.getCase(filed.id)).noApproverAvailable).toBe(false);
-    expect((await hr.getDashboard()).noApprover).toEqual([]);
-    await (await as("approver2@demo.com")).decideReport(filed.id, true, "");
-    expect((await hr.getCase(filed.id)).approver?.name).toBe("Dante Villanueva");
+    expect(view.status).toBe("investigation");
+    expect(view.noApproverAvailable).toBe(false);
+    expect((await hr.getDashboard()).noApprover).not.toContainEqual({
+      id: filed.id,
+      code: filed.code,
+    });
+    const ethan = await as("ethan@demo.com");
+    expect(
+      (await ethan.listNotifications()).some(
+        (n) => n.caseId === filed.id && n.title === "Your report was accepted",
+      ),
+    ).toBe(true);
   });
 
   it("routes NTE approvals the same way, leaves out case-chat participants and signs with the decider", async () => {

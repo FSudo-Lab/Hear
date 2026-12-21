@@ -14,9 +14,13 @@ const kv = (): KV => {
 };
 let store: KV;
 const clock = Date.parse("2026-12-10T06:00:00Z");
+const TEST_SIGNATURE = "data:image/png;base64,iVBORw0KGgo=";
 const as = async (email: string) => {
   const api = createLocalApi({ store, sessionStore: kv(), now: () => clock });
-  await api.signIn(email, "hear1234");
+  const session = await api.signIn(email, "hear1234");
+  // Filing a report needs an eSignature (Hear revisions #28); demo accounts start without one.
+  if (!session.signature && session.user.role !== "admin")
+    await api.saveSignature(TEST_SIGNATURE).catch(() => undefined); // e.g. during maintenance
   return api;
 };
 const report = (over: Partial<ReportInput> = {}): ReportInput => ({

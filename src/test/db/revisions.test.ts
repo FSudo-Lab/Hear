@@ -37,7 +37,7 @@ describe("report form", () => {
     expect(await error(file(t.a.users.approver))).toMatch(/eSignature/);
   });
 
-  it("takes \"I don't remember\" for the date", async () => {
+  it('takes "I don\'t remember" for the date', async () => {
     const id = await file(t.a.users.reporter, { incidentDateFrom: "", incidentDateUnknown: true });
     const [row] = await t.db.sql<{ u: boolean }>(
       "select incident_date_unknown as u from public.cases where id = $1",
@@ -61,9 +61,10 @@ describe("report form", () => {
 describe("case chat", () => {
   it("lets the reporter and the reported employee use the case chat", async () => {
     const { db, a } = t;
-    const [{ s }] = (await db.sql<{ s: string }>("select status::text as s from public.cases where id = $1", [
-      a.caseId,
-    ])) as [{ s: string }];
+    const [{ s }] = (await db.sql<{ s: string }>(
+      "select status::text as s from public.cases where id = $1",
+      [a.caseId],
+    )) as [{ s: string }];
     if (!["nte_issued", "explanation_received", "nod_review", "closed"].includes(s))
       await db.sql("update public.cases set status = 'nte_issued' where id = $1", [a.caseId]);
     await db.as(a.users.reporter, "select public.send_message($1, 'group', 'From the reporter')", [
@@ -72,11 +73,11 @@ describe("case chat", () => {
     await db.as(a.users.accused, "select public.send_message($1, 'group', 'From the employee')", [
       a.caseId,
     ]);
-    const [{ r }] = (await db.as<{ r: { body: string; senderLabel: string; senderRole: string }[] }>(
-      a.users.accused,
-      "select public.list_messages($1, 'group') as r",
-      [a.caseId],
-    )) as [{ r: { body: string; senderLabel: string; senderRole: string }[] }];
+    const [{ r }] = (await db.as<{
+      r: { body: string; senderLabel: string; senderRole: string }[];
+    }>(a.users.accused, "select public.list_messages($1, 'group') as r", [a.caseId])) as [
+      { r: { body: string; senderLabel: string; senderRole: string }[] },
+    ];
     const mine = r.filter((m) => m.body.startsWith("From the"));
     expect(mine.map((m) => m.senderRole)).toEqual(["Reporter", "Reported employee"]);
     // The reporter's name stays hidden from the reported employee.
@@ -95,7 +96,8 @@ describe("case chat", () => {
       "insert into storage.objects (bucket_id, name, owner) values ('chat-files', $1, auth.uid())",
       [path],
     );
-    const att = (p: string) => JSON.stringify({ path: p, name: "photo.png", mime: "image/png", size: 10 });
+    const att = (p: string) =>
+      JSON.stringify({ path: p, name: "photo.png", mime: "image/png", size: 10 });
     await db.as(a.users.reporter, "select public.send_message($1, 'group', '', $2::jsonb)", [
       a.caseId,
       att(path),
@@ -169,10 +171,14 @@ describe("companies", () => {
 
   it("invites a person without a name", async () => {
     const { db, a } = t;
-    await db.as(a.users.hr, "select public.create_account('', 'noname@alpha.test', 'employee', null)");
-    const [p] = await db.sql<{ name: string }>("select name from public.profiles where email = $1", [
-      "noname@alpha.test",
-    ]);
+    await db.as(
+      a.users.hr,
+      "select public.create_account('', 'noname@alpha.test', 'employee', null)",
+    );
+    const [p] = await db.sql<{ name: string }>(
+      "select name from public.profiles where email = $1",
+      ["noname@alpha.test"],
+    );
     expect(p!.name).toBe("noname");
   });
 });

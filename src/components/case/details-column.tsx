@@ -98,9 +98,11 @@ const person = (x: PersonRef | null) =>
   );
 
 function Details({ c }: { c: CaseView }) {
-  const dates = c.incidentDateTo
-    ? `${fmtDate(`${c.incidentDate}T12:00:00`)} – ${fmtDate(`${c.incidentDateTo}T12:00:00`)}`
-    : fmtDate(`${c.incidentDate}T12:00:00`);
+  const dates = c.incidentDateUnknown
+    ? `Not remembered (reported ${fmtDate(`${c.incidentDate}T12:00:00`)})`
+    : c.incidentDateTo
+      ? `${fmtDate(`${c.incidentDate}T12:00:00`)} – ${fmtDate(`${c.incidentDateTo}T12:00:00`)}`
+      : fmtDate(`${c.incidentDate}T12:00:00`);
   return (
     <div className="space-y-3">
       <NoApproverNotice c={c} />

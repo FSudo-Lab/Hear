@@ -15,9 +15,13 @@ const kv = (): KV => {
 };
 
 let store: KV;
+const TEST_SIGNATURE = "data:image/png;base64,iVBORw0KGgo=";
 const as = async (email: string) => {
   const api = createLocalApi({ store, sessionStore: kv() });
-  await api.signIn(email, "hear1234");
+  const session = await api.signIn(email, "hear1234");
+  // Filing a report needs an eSignature (Hear revisions #28); demo accounts start without one.
+  if (!session.signature && session.user.role !== "admin")
+    await api.saveSignature(TEST_SIGNATURE).catch(() => undefined); // e.g. during maintenance
   return api;
 };
 

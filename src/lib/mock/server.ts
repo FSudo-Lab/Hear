@@ -35,6 +35,7 @@ import type {
   CocSection,
   CocVersion,
   CompanySettings,
+  CompanyListing,
   PolicyRef,
   TermsSection,
   TermsVersion,
@@ -70,6 +71,7 @@ import {
   MAX_EVIDENCE_BYTES,
   MAX_EVIDENCE_MB,
   MAX_EVIDENCE_LINKS,
+  MAX_CHAT_FILE_MB,
   NTE_DEADLINE_DAYS,
   STATUS_LABEL,
   STATUS_STAGE,
@@ -95,6 +97,7 @@ import {
   type CocVersionRec,
   type DB,
   type DocRec,
+  type MsgRec,
   type UserRec,
 } from "./db";
 import { CocReadError, readCocFile } from "./coc-reader";
@@ -536,8 +539,19 @@ export function createLocalApi(
       viewEvidence: rel === "hr" || rel === "approver" || rel === "reporter",
       uploadEvidence: (rel === "reporter" || rel === "hr") && !closed,
       viewPrivateChat: rel === "reporter" || rel === "hr",
-      viewGroupChat: rel === "hr" || rel === "approver" || c.participantIds.includes(u.id),
-      postGroupChat: (rel === "hr" || c.participantIds.includes(u.id)) && !closed,
+      // One case chat for everyone in the case (Hear revisions #29).
+      viewGroupChat:
+        rel === "hr" ||
+        rel === "approver" ||
+        rel === "reporter" ||
+        rel === "accused" ||
+        c.participantIds.includes(u.id),
+      postGroupChat:
+        (rel === "hr" ||
+          rel === "reporter" ||
+          rel === "accused" ||
+          c.participantIds.includes(u.id)) &&
+        !closed,
       manageParticipants: rel === "hr" && !closed,
       decideReport: mineToApprove && c.status === "pending_approval",
       draftNte: rel === "hr" && c.status === "investigation",
@@ -562,6 +576,17 @@ export function createLocalApi(
   }
 
   /** How a person is named to the viewer. */
+  /** The sender's part in the case, shown beside their name in the chat (Hear revisions #13). */
+  function senderRole(db: DB, c: CaseRec, id: string | null) {
+    if (!id) return null;
+    if (id === c.reporterId) return "Reporter";
+    if (id === c.accusedId) return "Reported employee";
+    const who = userById(db, id);
+    if (who?.role === "hr") return "HR";
+    if (c.approverId === id || (who && isEligibleApprover(c, who))) return "Approver";
+    return "Participant";
+  }
+
   function labelFor(
     db: DB,
     c: CaseRec,
@@ -598,6 +623,7 @@ export function createLocalApi(
       accusedName: userById(db, c.accusedId)?.name ?? null,
       relation: rel,
       incidentDate: c.incidentDateFrom,
+      incidentDateUnknown: !!c.incidentDateUnknown,
       createdAt: c.createdAt,
       updatedAt: c.updatedAt,
       nteDueAt: c.nteDueAt,
@@ -671,7 +697,8 @@ export function createLocalApi(
         awaitingApprover(c) &&
         eligibleApprovers(db, c).length === 0,
       assignedHr: c.assignedHrId ? ref(c.assignedHrId) : null,
-      description: staffOrReporter ? c.description : null,
+      // The reported employee reads what was reported (Hear revisions #31).
+      description: staffOrReporter || rel === "accused" ? c.description : null,
       source:
         c.sourceId === "other"
           ? staffOrReporter && c.sourceOther
@@ -1113,7 +1140,8 @@ export function createLocalApi(
       need(!giveApprover || u.role === "hr", "Only HR can give the Approver privilege.");
       const em = email.trim().toLowerCase();
       need(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em), "Enter a valid email address.");
-      need(name.trim().length >= 2, "Enter the person's full name.");
+      // The name is optional: the person enters their own at first sign-in (#15).
+      need(name.trim().length <= 120, "Keep the name under 120 characters.");
       need(!(await emailTaken(em)), "Someone already has an account with this email.");
       const pending = db.invitations.find((x) => x.email === em && !x.acceptedAt);
       const tempPassword = `Hear-${rand(6)}`;
@@ -1122,7 +1150,7 @@ export function createLocalApi(
         db,
         {
           companyId: u.companyId,
-          name: name.trim(),
+          name: name.trim().length >= 2 ? name.trim() : em.split("@")[0]!,
           email: em,
           role,
           departmentId: departmentId ?? pending?.departmentId ?? null,
@@ -1213,6 +1241,48 @@ export function createLocalApi(
     },
 
     // ----- company settings -----
+    async listCompanies(): Promise<CompanyListing[]> {
+      const db = await load();
+      const u = me(db);
+      need(
+        u.role === "admin" && u.companyId === DEMO_COMPANY_ID,
+        "Only the Hear System Admin can see companies.",
+      );
+      const out: CompanyListing[] = [];
+      for (const id of DEMO_COMPANY_IDS) {
+        const x = await load(id);
+        const co = x.companies.find((c) => c.id === id)!;
+        const hr = x.users.find((p) => p.role === "hr" && p.companyId === id);
+        const active = x.users.some(
+          (p) => p.companyId === id && p.active && p.role !== "employee" && !p.mustChangePassword,
+        );
+        out.push({
+          id,
+          name: co.name,
+          code: co.code,
+          status: co.status === "suspended" ? "suspended" : active ? "active" : "inactive",
+          hrName: hr?.name ?? null,
+          hrEmail: hr?.email ?? null,
+          people: x.users.filter((p) => p.companyId === id && p.active && p.role !== "admin")
+            .length,
+          createdAt: co.createdAt,
+        });
+      }
+      return out;
+    },
+
+    async createCompany() {
+      const db = await load();
+      const u = me(db);
+      need(
+        u.role === "admin" && u.companyId === DEMO_COMPANY_ID,
+        "Only the Hear System Admin can add companies.",
+      );
+      throw new HearError(
+        "The demo has two fixed companies. Adding a company works on the live site.",
+      );
+    },
+
     async getMyCompany() {
       const db = await load();
       const u = me(db);
@@ -1376,6 +1446,7 @@ export function createLocalApi(
         u.role !== "admin",
         "System Admin accounts cannot file reports. Use a personal account.",
       );
+      need(u.signature, "Add your eSignature in your Profile before filing a report.");
       need(
         input.termsAccepted === true,
         "Confirm this report is true and agree to the Terms and Conditions before submitting.",
@@ -1468,16 +1539,23 @@ export function createLocalApi(
           db.ref.locations.some((s) => s.id === input.locationId && s.active),
         "Choose where it happened.",
       );
-      if (input.departmentId === "other")
+      if (!input.departmentId && input.locationId === "unknown") {
+        // Someone who can't remember where it happened may not know the department either.
+      } else if (input.departmentId === "other")
         need((input.departmentOther ?? "").trim().length >= 2, "Enter the department name.");
       else {
         const dep = db.ref.departments.find((s) => s.id === input.departmentId);
         need(dep?.active, "Choose a department.");
       }
       const today = new Date(now()).toISOString().slice(0, 10);
-      need(/^\d{4}-\d{2}-\d{2}$/.test(input.incidentDateFrom), "Enter the incident date.");
-      need(input.incidentDateFrom <= today, "The incident date cannot be in the future.");
-      if (input.incidentDateTo) {
+      const dateUnknown = !!input.incidentDateUnknown;
+      const dateFrom = dateUnknown ? today : input.incidentDateFrom;
+      need(
+        /^\d{4}-\d{2}-\d{2}$/.test(dateFrom),
+        'Enter the incident date, or tick "I don\'t remember".',
+      );
+      need(dateFrom <= today, "The incident date cannot be in the future.");
+      if (input.incidentDateTo && !dateUnknown) {
         need(input.incidentDateTo <= today, "The end date cannot be in the future.");
         need(
           input.incidentDateTo >= input.incidentDateFrom,
@@ -1539,8 +1617,9 @@ export function createLocalApi(
         severity: input.severity,
         sourceId: input.sourceId,
         ...(input.sourceId === "other" ? { sourceOther: input.sourceOther!.trim() } : {}),
-        incidentDateFrom: input.incidentDateFrom,
-        incidentDateTo: input.incidentDateTo || null,
+        incidentDateFrom: dateFrom,
+        incidentDateTo: dateUnknown ? null : input.incidentDateTo || null,
+        ...(dateUnknown ? { incidentDateUnknown: true } : {}),
         locationId: input.locationId,
         departmentId: input.departmentId,
         departmentOther: input.departmentOther?.trim() ?? "",
@@ -1599,12 +1678,48 @@ export function createLocalApi(
             ),
           );
       }
-      requestApproval(
-        db,
-        c,
-        "New report to review",
-        `${c.code} (${cat}) is waiting for an approver's decision.`,
-      );
+      if (eligibleApprovers(db, c).length)
+        requestApproval(
+          db,
+          c,
+          "New report to review",
+          `${c.code} (${cat}) is waiting for an approver's decision.`,
+        );
+      else {
+        // No approver without a conflict: straight to investigation, and HR is told (#27).
+        c.status = "investigation";
+        log(
+          db,
+          c,
+          "Approved automatically: no approver without a conflict was available",
+          null,
+          "staff",
+          "Reviewed and accepted",
+        );
+        notify(
+          db,
+          c.reporterId,
+          c.id,
+          "Your report was accepted",
+          `${c.code} is now under investigation.`,
+          "statusChanges",
+        );
+        db.users
+          .filter(
+            (x) =>
+              x.role === "hr" && x.active && x.companyId === u.companyId && !isInvolved(c, x.id),
+          )
+          .forEach(({ id }) =>
+            notify(
+              db,
+              id,
+              c.id,
+              "Report approved automatically",
+              `${c.code} had no approver without a conflict, so it went straight to investigation.`,
+              null,
+            ),
+          );
+      }
       commit(db);
       return {
         id: c.id,
@@ -2245,10 +2360,29 @@ export function createLocalApi(
           createdAt: m.createdAt,
           mine: m.senderId === u.id,
           senderLabel: labelFor(db, c, m.senderId, u, rel),
+          senderRole: senderRole(db, c, m.senderId),
+          attachment: m.attachment ?? null,
         }));
     },
 
-    async sendMessage(caseId, ch, body) {
+    async openChatFile(caseId, attachment) {
+      const db = await load();
+      const u = me(db);
+      const { c, rel } = getCaseFor(db, caseId, u);
+      const p = permsFor(db, c, u, rel);
+      const m = db.messages.find(
+        (x) => x.caseId === c.id && x.attachment?.path === attachment.path,
+      );
+      need(
+        m && (m.channel === "group" ? p.viewGroupChat : p.viewPrivateChat),
+        "You do not have access to this file.",
+      );
+      const blob = await getBlob(attachment.path);
+      need(blob, "This file is no longer available on this device.");
+      return URL.createObjectURL(blob!);
+    },
+
+    async sendMessage(caseId, ch, body, file) {
       const db = await load();
       const u = me(db);
       const { c, rel } = getCaseFor(db, caseId, u);
@@ -2263,9 +2397,23 @@ export function createLocalApi(
       );
       const text = body.trim();
       need(
-        text.length > 0 && text.length <= 2000,
+        (text.length > 0 || !!file) && text.length <= 2000,
         "Messages must be between 1 and 2,000 characters.",
       );
+      let attachment: MsgRec["attachment"] = null;
+      if (file) {
+        need(
+          /^(image\/|video\/|audio\/|application\/pdf)/.test(file.type),
+          "Send pictures, videos, audio or PDF files.",
+        );
+        need(
+          file.size <= MAX_CHAT_FILE_MB * 1024 * 1024,
+          `Files sent in the chat must be ${MAX_CHAT_FILE_MB} MB or smaller.`,
+        );
+        const path = uid("cf");
+        await putBlob(path, file);
+        attachment = { path, name: file.name || "file", mime: file.type, size: file.size };
+      }
       db.messages.push({
         id: uid("m"),
         caseId: c.id,
@@ -2273,13 +2421,19 @@ export function createLocalApi(
         senderId: u.id,
         body: text,
         createdAt: iso(),
+        attachment,
       });
       const recipients =
         ch === "private"
           ? rel === "reporter"
             ? [c.assignedHrId]
             : [c.reporterId]
-          : [c.assignedHrId, ...c.participantIds];
+          : [
+              c.assignedHrId,
+              c.reporterId,
+              noticeIssued(c) ? c.accusedId : null,
+              ...c.participantIds,
+            ];
       [...new Set(recipients)]
         .filter((r) => r && r !== u.id)
         .forEach((r) => {

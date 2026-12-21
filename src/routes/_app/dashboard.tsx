@@ -23,9 +23,10 @@ import { CaseRows } from "@/components/case-rows";
 import { RowSkeleton, StatSkeleton } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
 import { useHear, useSession } from "@/lib/hear";
+import { repeatReported } from "@/lib/repeat-reports";
 import { cn } from "@/lib/utils";
 import type { CaseSearch } from "@/lib/search";
-import type { DashboardCounts, Profile } from "@/lib/types";
+import type { CaseSummary, DashboardCounts, Profile } from "@/lib/types";
 
 /** Card view opens the real dashboard only from its card. The launcher stays at /dashboard. */
 export type DashboardSearch = { view?: "overview" };
@@ -336,6 +337,7 @@ function Dashboard() {
               />
             )}
           </Panel>
+          {u.role === "hr" && <RepeatReported cases={all} />}
           <Panel
             title={u.role === "employee" ? "My cases" : "Latest cases"}
             actions={
@@ -368,5 +370,32 @@ function Dashboard() {
         </>
       )}
     </>
+  );
+}
+
+/** HR: who keeps being reported, so patterns are not missed (Hear revisions #20). */
+function RepeatReported({ cases }: { cases: CaseSummary[] }) {
+  const rows = repeatReported(cases).slice(0, 8);
+  if (rows.length === 0) return null;
+  return (
+    <Panel title="Reported more than once">
+      <ul className="divide-y divide-border">
+        {rows.map((r) => (
+          <li key={r.name}>
+            <Link
+              to="/cases"
+              search={{ q: r.name }}
+              className="flex items-center gap-3 rounded-xl px-2 py-3 hover:bg-muted/50"
+            >
+              <span className="min-w-0 flex-1 truncate font-medium">{r.name}</span>
+              <span className="text-sm text-muted-foreground">
+                {r.reports} reports{r.open ? ` · ${r.open} open` : ""}
+              </span>
+              <ArrowRight className="h-4 w-4 text-primary" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Panel>
   );
 }

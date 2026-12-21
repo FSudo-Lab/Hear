@@ -578,9 +578,9 @@ describe("answers that must not give another company away (H-028.2)", () => {
     await db.as(a.users.hr, "select public.set_approver_privilege($1, false)", [a.users.approver]);
     const [two] = await file();
     await db.as(a.users.hr, "select public.set_approver_privilege($1, true)", [a.users.approver]);
-    expect(
-      await db.sql("select status from public.cases where id = $1", [two!.r.id]),
-    ).toEqual([{ status: "investigation" }]);
+    expect(await db.sql("select status from public.cases where id = $1", [two!.r.id])).toEqual([
+      { status: "investigation" },
+    ]);
     expect(
       await db.sql(
         "select user_id as u from public.notifications where case_id = $1 and title = 'Report approved automatically'",
