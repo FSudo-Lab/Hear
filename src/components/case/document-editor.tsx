@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { CheckCircle2, CircleAlert, Printer, Save, Send } from "lucide-react";
+import { CheckCircle2, CircleAlert, Printer, Save, Send, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -18,7 +18,7 @@ import { DocumentSheet } from "@/components/case/document-sheet";
 import { PillSelect } from "@/components/case/pill-select";
 import { useRun } from "@/components/case/use-run";
 import { cn } from "@/lib/utils";
-import { getApi, useHear, useSession } from "@/lib/hear";
+import { errorText, getApi, useHear, useSession } from "@/lib/hear";
 import {
   DEFAULT_PAPER_SIZE,
   PAPER_SIZES,
@@ -28,7 +28,14 @@ import {
   type PaperSize,
   defaultFields,
 } from "@/lib/documents";
-import { DOC_LABEL, type CaseView, type DocKind } from "@/lib/types";
+import { DOC_LABEL, type CaseView, type DocKind, type PolicySuggestion } from "@/lib/types";
+
+/** The NTE fields an AI draft may fill (H-030). To, From, positions, date, case number and the
+ *  instructions paragraph are never changed. */
+const AI_NTE_FIELDS = ["allegations", "timeOfIncident", "supportingEvidence", "policy"] as const;
+
+const policyLine = (picked: Pick<PolicySuggestion, "number" | "title">[]) =>
+  picked.map((s) => `Code of Conduct, Section ${s.number} — ${s.title}`).join("\n");
 
 /** Same required fields the server checks on submit. */
 const REQUIRED: Record<DocKind, string[]> = {
@@ -89,6 +96,17 @@ export function DocumentEditor({
     return fields;
   }, [c, kind, me, initialFields]);
   const [fields, setFields] = useState<Record<string, string>>(initial);
+  // H-030: Draft with AI, for HR while the NTE can be drafted and AI is available.
+  const canAiDraft = kind === "nte" && c.permissions.draftNte;
+  const aiStatus = useHear(["ai-status"], (api) => api.getAiStatus(), canAiDraft);
+  const [ai, setAi] = useState(aiAssisted);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiNote, setAiNote] = useState<
+    | { kind: "draft"; fromRules: boolean; suggestions: PolicySuggestion[]; picked: string[] }
+    | { kind: "error"; text: string }
+    | null
+  >(null);
+  const [askReplace, setAskReplace] = useState(false);
   // What was last saved, to tell whether closing would lose changes.
   const [baseline, setBaseline] = useState(() => JSON.stringify(initial));
   const dirty = JSON.stringify(fields) !== baseline;
@@ -154,6 +172,55 @@ export function DocumentEditor({
       ? { name: me.name, image: signatureImage, signedAt: new Date().toISOString() }
       : null;
 
+  function startAiDraft() {
+    if (aiBusy) return;
+    const written = ["allegations", "timeOfIncident", "supportingEvidence"].some(
+      (k) => (fields[k] ?? "").trim() !== "",
+    );
+    if (written) setAskReplace(true);
+    else void aiDraft();
+  }
+
+  async function aiDraft() {
+    setAskReplace(false);
+    setAiBusy(true);
+    try {
+      const r = await getApi().assist(c.id, "", "draft_nte");
+      const drafted = r.draft?.kind === "nte" ? r.draft.fields : null;
+      if (!drafted)
+        throw new Error("Hear Assist couldn't draft this. Try again or write it manually.");
+      const suggestions = r.policySuggestions ?? [];
+      setFields((f) => {
+        const next = { ...f };
+        for (const k of AI_NTE_FIELDS) if (drafted[k] !== undefined) next[k] = drafted[k];
+        // The page shows allegations as the specific facts until HR writes them separately.
+        if (!(f["specificFacts"] ?? "").trim() && drafted["allegations"])
+          next["specificFacts"] = drafted["allegations"];
+        return next;
+      });
+      setAi(true);
+      setAiNote({
+        kind: "draft",
+        fromRules: r.source !== "ai",
+        suggestions,
+        picked: suggestions.map((s) => s.sectionId),
+      });
+    } catch (e) {
+      setAiNote({ kind: "error", text: errorText(e) });
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
+  function togglePolicy(sectionId: string, on: boolean) {
+    if (aiNote?.kind !== "draft") return;
+    const picked = on
+      ? [...aiNote.picked, sectionId]
+      : aiNote.picked.filter((id) => id !== sectionId);
+    setAiNote({ ...aiNote, picked });
+    set("policy", policyLine(aiNote.suggestions.filter((s) => picked.includes(s.sectionId))));
+  }
+
   async function save(submit: boolean) {
     if (submit) {
       setTried(true);
@@ -166,7 +233,7 @@ export function DocumentEditor({
         getApi().saveDocument(c.id, kind, fields, {
           submit,
           signature: sign && me.hasSignature,
-          aiAssisted,
+          aiAssisted: ai,
         }),
       submit
         ? isExplanation
@@ -192,10 +259,62 @@ export function DocumentEditor({
             </DialogTitle>
             <DialogDescription className="text-xs">
               {c.code} · edits appear directly on the document
-              {aiAssisted ? " · drafted with Hear Assist — review every line" : ""}
+              {ai ? " · drafted with Hear Assist — review every line" : ""}
             </DialogDescription>
           </div>
+          {canAiDraft && aiStatus.data?.enabled && aiStatus.data.available && (
+            <Button
+              variant="secondary"
+              className="h-10 rounded-xl"
+              disabled={aiBusy || busy}
+              onClick={startAiDraft}
+            >
+              <Sparkles className={cn("h-4 w-4 text-primary", aiBusy && "animate-pulse")} />
+              {aiBusy ? "Drafting…" : "Draft with AI"}
+            </Button>
+          )}
         </div>
+        {aiNote && (
+          <div
+            className={cn(
+              "no-print shrink-0 border-b border-border px-4 py-2.5 text-xs",
+              aiNote.kind === "error" ? "bg-destructive/10 text-destructive" : "bg-info-soft",
+            )}
+            role={aiNote.kind === "error" ? "alert" : "status"}
+          >
+            {aiNote.kind === "error" ? (
+              aiNote.text
+            ) : (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                <p className="font-semibold">
+                  {aiNote.fromRules
+                    ? "Hear Assist couldn't reach the AI, so this draft comes from its built-in rules. Check every line before submitting."
+                    : "AI draft. Check every line before submitting."}
+                </p>
+                {aiNote.suggestions.length > 0 && (
+                  <fieldset className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <legend className="sr-only">Code of Conduct sections in the NTE</legend>
+                    {aiNote.suggestions.map((s) => (
+                      <label
+                        key={s.sectionId}
+                        className="flex min-h-8 items-center gap-1.5"
+                        title={s.reason}
+                      >
+                        <input
+                          type="checkbox"
+                          className="size-4 accent-[var(--primary)]"
+                          checked={aiNote.picked.includes(s.sectionId)}
+                          onChange={(e) => togglePolicy(s.sectionId, e.target.checked)}
+                        />
+                        {s.number} {s.title}
+                      </label>
+                    ))}
+                  </fieldset>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="h-0 min-h-0 flex-1">
           <div
@@ -361,6 +480,25 @@ export function DocumentEditor({
           </div>
         </div>
       </DialogContent>
+      <AlertDialog open={askReplace} onOpenChange={setAskReplace}>
+        <AlertDialogContent className="app-ui max-w-md overflow-x-hidden rounded-2xl">
+          <AlertDialogHeader className="min-w-0 text-left">
+            <AlertDialogTitle className="text-base">
+              Replace the current draft with an AI draft?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              The allegations, time of incident, policy and supporting evidence will be replaced.
+              The rest of the notice stays as it is.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="flex-col-reverse gap-2 sm:flex-col sm:gap-2 sm:space-x-0">
+            <AlertDialogCancel className="mt-0 w-full rounded-xl">Cancel</AlertDialogCancel>
+            <AlertDialogAction className="w-full rounded-xl" onClick={() => void aiDraft()}>
+              Replace
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog open={askClose} onOpenChange={setAskClose}>
         <AlertDialogContent className="app-ui max-w-md overflow-x-hidden rounded-2xl">
           <AlertDialogHeader className="min-w-0 text-left">
