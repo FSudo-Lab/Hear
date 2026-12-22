@@ -251,7 +251,8 @@ export interface DB {
   caseInvites?: CaseInviteRec[];
   audit: AuditRec[];
   activities?: ActivityRec[];
-  settings?: CompanySettings;
+  /** Older saved demo databases lack the H-029 AI settings. */
+  settings?: Partial<CompanySettings>;
   terms?: TermsStore;
   coc?: CocStore;
   maintenance?: MaintenanceStatus;

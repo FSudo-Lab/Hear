@@ -111,7 +111,7 @@ describe("H-018 UI", () => {
 
     fireEvent.click(visibility);
     await waitFor(() => expect(visibility).toBeChecked());
-    expect(await getApi().getCompanySettings()).toEqual({ reporterNameVisibility: "shown" });
+    expect(await getApi().getCompanySettings()).toMatchObject({ reporterNameVisibility: "shown" });
     first.unmount();
 
     await signInAs("admin@demo.com");

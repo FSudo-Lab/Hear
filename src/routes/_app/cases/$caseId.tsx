@@ -93,6 +93,13 @@ function CaseWorkspace() {
   useEffect(() => setDeciding(openDecision), [openDecision]);
   const [tab, setTab] = useState<Tab>("details");
   const [assist, setAssist] = useState(false);
+  // H-029: the company's AI switch hides Hear Assist; status also says whether AI answers.
+  const aiStatus = useHear(
+    ["ai-status"],
+    (api) => api.getAiStatus(),
+    !!c?.permissions.useAssistant,
+  );
+  const showAssist = !!c?.permissions.useAssistant && aiStatus.data?.enabled !== false;
 
   const [fullScreen, setFullScreen] = useState(false);
   const ownsFullscreen = useRef(false);
@@ -239,7 +246,7 @@ function CaseWorkspace() {
                 {c && <StatusBadge status={c.status} className="rounded-lg px-3 py-1" />}
               </div>
             </div>
-            {c?.permissions.useAssistant && (
+            {showAssist && (
               <Button
                 variant="secondary"
                 onClick={() => setAssist(true)}
@@ -273,8 +280,8 @@ function CaseWorkspace() {
           {c && <DueProcessTrack status={c.status} className="mt-3" />}
         </div>
 
-        {c && c.permissions.useAssistant && (
-          <AssistPanel c={c} open={assist} onOpenChange={setAssist} />
+        {c && showAssist && (
+          <AssistPanel c={c} open={assist} onOpenChange={setAssist} ai={aiStatus.data} />
         )}
         {q.isLoading ? (
           <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">

@@ -732,7 +732,7 @@ describe("chat privacy", () => {
 describe("reporter visibility setting (H-018)", () => {
   it("defaults new companies to Hidden", async () => {
     const emp = await as("ethan@demo.com");
-    expect(await emp.getCompanySettings()).toEqual({ reporterNameVisibility: "hidden" });
+    expect(await emp.getCompanySettings()).toMatchObject({ reporterNameVisibility: "hidden" });
   });
 
   it("allows only HR and System Admin (Owner) to change the setting and records activity history", async () => {
@@ -747,13 +747,13 @@ describe("reporter visibility setting (H-018)", () => {
     ).rejects.toThrow(/Only HR or the System Admin/);
 
     const hr = await as("hr@demo.com");
-    expect(await hr.updateCompanySettings({ reporterNameVisibility: "shown" })).toEqual({
+    expect(await hr.updateCompanySettings({ reporterNameVisibility: "shown" })).toMatchObject({
       reporterNameVisibility: "shown",
     });
 
     clock += 60_000;
     const admin = await as("admin@demo.com");
-    expect(await admin.updateCompanySettings({ reporterNameVisibility: "hidden" })).toEqual({
+    expect(await admin.updateCompanySettings({ reporterNameVisibility: "hidden" })).toMatchObject({
       reporterNameVisibility: "hidden",
     });
 
