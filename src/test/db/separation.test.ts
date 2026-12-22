@@ -224,6 +224,8 @@ describe("links between rows (H-028.2)", () => {
 const ATTACKS: Record<string, (x: TwoCompanies) => unknown[][]> = {
   accept_case_invite: ({ b }) => [[b.ids.caseInviteToken]],
   accept_terms: () => [[]],
+  // H-029: AI status and settings are always the caller's own company.
+  ai_status: () => [[]],
   add_evidence_files: ({ a, b }) => {
     const f = (path: string) =>
       JSON.stringify([{ path, name: "x.png", mime: "image/png", size: 1 }]);
@@ -372,6 +374,10 @@ const ATTACKS: Record<string, (x: TwoCompanies) => unknown[][]> = {
       { people: [{ employeeId: b.users.other, role: "witness" }] },
     ].map((x) => [JSON.stringify({ ...base, ...x })]);
   },
+  update_ai_settings: () => [
+    [false, 5],
+    [true, null],
+  ],
   update_company_settings: () => [["shown"]],
   // Public by design: the holder of an invitation link may open it. The token is the secret.
   get_invitation: () => [["not-a-token"]],
