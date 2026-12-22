@@ -584,6 +584,9 @@ export type EmailRequest =
   | { kind: "case"; token: string }
   | { kind: "reported"; code: string };
 
+/** What a realtime callback reports: see HearApi.subscribe. */
+export type ChangeKind = "data" | "session";
+
 /** The single API contract used by every screen. */
 export interface HearApi {
   // system
@@ -752,6 +755,10 @@ export interface HearApi {
   // assistant
   assist(caseId: string, prompt: string): Promise<AssistReply>;
 
-  /** Realtime: called whenever shared data changes (≤ 5 s). Returns unsubscribe. */
-  subscribe(cb: () => void): () => void;
+  /**
+   * Realtime: called whenever shared data changes. "data": others changed what screens show;
+   * "session": the signed-in account changed (sign-in, sign-out, own profile); no kind: anything
+   * (demo backend). Returns unsubscribe.
+   */
+  subscribe(cb: (kind?: ChangeKind) => void): () => void;
 }
