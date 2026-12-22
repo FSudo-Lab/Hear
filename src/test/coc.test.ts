@@ -3,6 +3,7 @@ import { createLocalApi, type KV } from "../lib/mock/server";
 import type { CocSection, ReportInput } from "../lib/types";
 import { cocIssues, cocPublishProblem, renumberCoc, sortCoc } from "../lib/coc";
 import { docxLines, pdfText, readCocFile, toSections, type Ocr } from "../lib/mock/coc-reader";
+import { sampleCocSections } from "../lib/documents";
 
 const kv = (): KV => {
   const m = new Map<string, string>();
@@ -49,6 +50,16 @@ beforeEach(() => {
 });
 
 describe("Code of Conduct editor and publishing (H-015.1)", () => {
+  it("offers a sample Code of Conduct that HR can publish as it is (call of Dec 21)", async () => {
+    const sample = sampleCocSections();
+    expect(sample.length).toBeGreaterThan(7);
+    expect(cocPublishProblem(sample)).toBeNull();
+    const hr = await as("hr@demo.com");
+    await hr.saveCocDraft(sample);
+    const live = await hr.publishCoc();
+    expect(live.sections.map((x) => x.number)).toEqual(sample.map((x) => x.number));
+  });
+
   it("only HR can open, save, import or publish a draft", async () => {
     for (const email of ["mia@demo.com", "admin@demo.com", "approver@demo.com"]) {
       const api = await as(email);

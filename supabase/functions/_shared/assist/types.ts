@@ -48,6 +48,8 @@ export interface AssistCase {
   permissions: {
     viewEvidence: boolean;
     viewPrivateChat: boolean;
+    /** The private chat between the reporter and the reported employee; absent before it existed. */
+    viewPartiesChat?: boolean;
     viewGroupChat: boolean;
     draftNte: boolean;
     useAssistant: boolean;

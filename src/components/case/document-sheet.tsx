@@ -1231,7 +1231,9 @@ function InlineEdit({
     if (!editor) return;
     const usesInnerText = typeof editor.innerText === "string";
     const currentText = usesInnerText ? editor.innerText : (editor.textContent ?? "");
-    if (currentText !== value) {
+    // The sheet shows each field trimmed, so a space or line break left at the end while typing
+    // is not a change. Writing the text back would move the cursor to the start of the field.
+    if (currentText.trim() !== value.trim()) {
       if (usesInnerText) editor.innerText = value;
       else editor.textContent = value;
     }

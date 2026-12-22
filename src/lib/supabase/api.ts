@@ -408,11 +408,12 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
       "Hear Assist is available to HR, approvers and employees replying to a notice.",
     );
     const priv = v.permissions.viewPrivateChat ? await api.listMessages(caseId, "private") : [];
+    const parties = v.permissions.viewPartiesChat ? await api.listMessages(caseId, "parties") : [];
     const group = v.permissions.viewGroupChat ? await api.listMessages(caseId, "group") : [];
     const me = await profileRow(await userId());
     return assistReply(
       v,
-      [...priv, ...group],
+      [...priv, ...parties, ...group],
       prompt,
       { name: me?.name ?? "", position: me?.position ?? "" },
       Date.now(),

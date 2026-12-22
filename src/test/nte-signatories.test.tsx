@@ -71,6 +71,7 @@ function makeCaseView(overrides: Partial<CaseView> = {}): CaseView {
       viewEvidence: true,
       uploadEvidence: true,
       viewPrivateChat: true,
+      viewPartiesChat: false,
       viewGroupChat: true,
       postGroupChat: true,
       manageParticipants: true,

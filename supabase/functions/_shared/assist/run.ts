@@ -35,7 +35,7 @@ import {
 export interface AssistDeps {
   /** All calls below run as the signed-in user (their JWT), so row-level rules apply. */
   getCase(caseId: string): Promise<AssistCase>;
-  listMessages(caseId: string, channel: "group" | "private"): Promise<MessageLike[]>;
+  listMessages(caseId: string, channel: "group" | "private" | "parties"): Promise<MessageLike[]>;
   listEvidence(caseId: string): Promise<EvidenceLike[]>;
   /** The published Code of Conduct, or null when none is published. */
   getCoc(): Promise<CocSectionLike[] | null>;
@@ -89,12 +89,16 @@ export async function runAssist(body: unknown, deps: AssistDeps): Promise<Assist
   if (status.limit != null && status.used >= status.limit)
     return { kind: "fallback", reason: "limit", notice: LIMIT_TEXT };
 
-  const [group, priv, evidence] = await Promise.all([
+  const [group, priv, parties, evidence] = await Promise.all([
     c.permissions.viewGroupChat ? deps.listMessages(c.id, "group") : [],
     c.permissions.viewPrivateChat ? deps.listMessages(c.id, "private") : [],
+    // The private chat between the reporter and the reported employee.
+    c.permissions.viewPartiesChat ? deps.listMessages(c.id, "parties") : [],
     c.permissions.viewEvidence ? deps.listEvidence(c.id) : [],
   ]);
-  const messages = [...priv, ...group].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const messages = [...priv, ...parties, ...group].sort((a, b) =>
+    a.createdAt.localeCompare(b.createdAt),
+  );
   const material = caseMaterial(c, messages, evidence);
   const today = (deps.now?.() ?? new Date()).toISOString().slice(0, 10);
 

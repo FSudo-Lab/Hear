@@ -279,7 +279,10 @@ export interface CasePermissions {
   viewReporter: boolean;
   viewEvidence: boolean;
   uploadEvidence: boolean;
+  /** The earlier reporter–HR chat: read only, shown when something was said there. */
   viewPrivateChat: boolean;
+  /** The private chat between the reporter and the reported employee, from the NTE on. */
+  viewPartiesChat: boolean;
   viewGroupChat: boolean;
   postGroupChat: boolean;
   manageParticipants: boolean;
@@ -388,7 +391,8 @@ export interface Evidence {
   uploadedAt: string;
 }
 
-export type Channel = "group" | "private";
+/** group: the case chat. parties: reporter and reported employee. private: the earlier reporter–HR chat, read only. */
+export type Channel = "group" | "parties" | "private";
 export interface Message {
   id: string;
   caseId: string;

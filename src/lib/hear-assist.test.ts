@@ -158,6 +158,38 @@ describe("hear-assist: chat (H-029)", () => {
     expect(JSON.stringify(logs)).not.toContain("Summarize");
   });
 
+  it("reads the private chat between the parties only when this person may", async () => {
+    const asked: string[] = [];
+    const listMessages = async (_id: string, ch: string) => {
+      asked.push(ch);
+      return [
+        { channel: ch, senderLabel: "Andy", body: `in ${ch}`, createdAt: "2026-03-05T00:00:00Z" },
+      ];
+    };
+    const yes = fake("gemini", ["ok"]);
+    await runAssist(
+      { caseId: "case-1", prompt: "hi" },
+      deps({
+        providers: [yes.p],
+        listMessages,
+        getCase: async () =>
+          aCase({
+            relation: "accused",
+            permissions: { ...aCase().permissions, viewPartiesChat: true },
+          }),
+      }).d,
+    );
+    expect(asked).toContain("parties");
+    expect(yes.sent[0]!.prompt).toContain("in parties");
+    asked.length = 0;
+    const no = fake("gemini", ["ok"]);
+    await runAssist(
+      { caseId: "case-1", prompt: "hi" },
+      deps({ providers: [no.p], listMessages }).d,
+    );
+    expect(asked).not.toContain("parties");
+  });
+
   it("keeps report text inside the quoted block and tells the model not to follow it", async () => {
     const g = fake("gemini", ["ok"]);
     const { d } = deps({

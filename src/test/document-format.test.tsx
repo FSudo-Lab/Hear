@@ -71,6 +71,7 @@ const baseCase: CaseView = {
     viewEvidence: true,
     uploadEvidence: false,
     viewPrivateChat: false,
+    viewPartiesChat: false,
     viewGroupChat: true,
     postGroupChat: false,
     manageParticipants: false,
@@ -220,6 +221,44 @@ describe("Document format, paper size, and NOD effectivity", () => {
 
     expect(narrative).toHaveTextContent("Updated incident narrative");
     expect(specificFacts).toHaveTextContent("Specific act details");
+  });
+
+  it("keeps a space left at the end, so the cursor does not jump to the start", () => {
+    function ControlledNte() {
+      const [fields, setFields] = useState<Record<string, string>>({ subject: "Late" });
+      return (
+        <DocumentSheet
+          kind="nte"
+          fields={fields}
+          caseView={baseCase}
+          editable
+          onFieldChange={(key, value) => setFields((current) => ({ ...current, [key]: value }))}
+        />
+      );
+    }
+
+    render(<ControlledNte />);
+    const subject = document.querySelector<HTMLElement>(
+      '[data-placeholder="Click to add subject"]',
+    )!;
+    let writes = 0;
+    Object.defineProperty(subject, "innerText", {
+      configurable: true,
+      get: () => subject.textContent ?? "",
+      set: (v: string) => {
+        writes += 1;
+        subject.textContent = v;
+      },
+    });
+    subject.textContent = "Late x";
+    fireEvent.input(subject);
+    // Backspace over the last word leaves a space at the end.
+    subject.textContent = "Late ";
+    fireEvent.input(subject);
+
+    // Writing the text back would move the cursor to the start of the field.
+    expect(writes).toBe(0);
+    expect(subject.textContent).toBe("Late ");
   });
 
   it("preserves specific facts from older NTE drafts", () => {

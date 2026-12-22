@@ -34,7 +34,19 @@ const error = (p: Promise<unknown>) =>
 
 describe("report form", () => {
   it("needs the reporter's eSignature", async () => {
-    expect(await error(file(t.a.users.approver))).toMatch(/eSignature/);
+    // The approver has one in the shared setup (an approved notice carries it), so take it away.
+    const [saved] = await t.db.sql<{ data_url: string }>(
+      "delete from public.profile_signatures where user_id = $1 returning data_url",
+      [t.a.users.approver],
+    );
+    try {
+      expect(await error(file(t.a.users.approver))).toMatch(/eSignature/);
+    } finally {
+      await t.db.sql(
+        "insert into public.profile_signatures (user_id, data_url, company_id) values ($1, $2, $3)",
+        [t.a.users.approver, saved!.data_url, t.a.id],
+      );
+    }
   });
 
   it('takes "I don\'t remember" for the date', async () => {
@@ -111,6 +123,7 @@ describe("case chat", () => {
       ),
     ).toMatch(/could not be sent/);
     // Someone outside the case cannot put a file in its folder.
+    await db.as(a.users.hr, "select public.remove_participant($1, $2)", [a.caseId, a.users.other]);
     expect(
       await error(
         db.as(
