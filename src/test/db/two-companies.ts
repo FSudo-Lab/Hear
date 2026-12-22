@@ -169,7 +169,7 @@ async function fill(db: TestDb, company: string, mark: string): Promise<CompanyF
     caseId,
     JSON.stringify([{ path: evidencePath, name: `photo${m}.png`, mime: "image/png", size: 10 }]),
   ]);
-  await db.as(users.hr, "select public.send_message($1, 'private', $2)", [
+  await db.as(users.hr, "select public.send_message($1, 'group', $2)", [
     caseId,
     `Thank you.${m}`,
   ]);

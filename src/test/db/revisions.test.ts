@@ -111,6 +111,7 @@ describe("case chat", () => {
       ),
     ).toMatch(/could not be sent/);
     // Someone outside the case cannot put a file in its folder.
+    await db.as(a.users.hr, "select public.remove_participant($1, $2)", [a.caseId, a.users.other]);
     expect(
       await error(
         db.as(
