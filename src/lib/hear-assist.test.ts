@@ -7,6 +7,7 @@ import {
   type GeminiClient,
   type GeminiResponse,
 } from "../../supabase/functions/_shared/assist/gemini.ts";
+import { groqProvider } from "../../supabase/functions/_shared/assist/groq.ts";
 import {
   generateWithFallback,
   ProviderError,
@@ -363,6 +364,9 @@ describe("hear-assist: fallback chain (H-029)", () => {
     const g = fake("gemini", []).p;
     const factories = { gemini: () => g, openai: () => null };
     expect(providersFrom(undefined, factories)).toEqual([g]);
+    const q = fake("groq", []).p;
+    expect(providersFrom(undefined, { gemini: () => g, groq: () => q })).toEqual([g, q]);
+    expect(providersFrom(undefined, { gemini: () => null, groq: () => q })).toEqual([q]);
     expect(providersFrom("openai, gemini", factories)).toEqual([g]);
     expect(providersFrom("none", factories)).toEqual([]);
     expect(providersFrom("", factories)).toEqual([]);
@@ -425,6 +429,88 @@ describe("hear-assist: Gemini adapter (H-029)", () => {
     });
     await expect(failing(400).generate(input, sig)).rejects.toThrow(/e/);
     await expect(failing(400).generate(input, sig)).rejects.not.toBeInstanceOf(ProviderError);
+  });
+});
+
+describe("hear-assist: Groq adapter", () => {
+  const ok = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const answer = (content: string, finish = "stop") =>
+    ok({
+      choices: [{ message: { content }, finish_reason: finish }],
+      usage: { prompt_tokens: 12, completion_tokens: 7 },
+    });
+  const input = { system: "SYS", prompt: "P", maxTokens: 99, tier: "draft" as const };
+  const sig = new AbortController().signal;
+
+  it("posts the system and user messages with the model for the tier, and JSON mode for drafts", async () => {
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => answer('{"ok":true}'));
+    const p = groqProvider({ apiKey: "gk", modelFast: "fast-m", modelDraft: "draft-m" }, fetch)!;
+    const out = await p.generate({ ...input, schema: { type: "object" } }, sig);
+    expect(out).toEqual({
+      text: '{"ok":true}',
+      usage: { input: 12, output: 7 },
+      provider: "groq",
+      model: "draft-m",
+    });
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe("https://api.groq.com/openai/v1/chat/completions");
+    expect((init.headers as Record<string, string>)["authorization"]).toBe("Bearer gk");
+    expect(init.signal).toBe(sig);
+    const body = JSON.parse(String(init.body));
+    expect(body).toMatchObject({
+      model: "draft-m",
+      max_completion_tokens: 99,
+      response_format: { type: "json_object" },
+    });
+    expect(body.messages[0]).toMatchObject({ role: "system" });
+    expect(body.messages[0].content).toContain("SYS");
+    expect(body.messages[0].content).toContain("JSON");
+    expect(body.messages[0].content).toContain('"type":"object"');
+    expect(body.messages[1]).toEqual({ role: "user", content: "P" });
+  });
+
+  it("uses the fast model and plain text for chat", async () => {
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => answer("hello"));
+    const p = groqProvider({ apiKey: "gk", modelFast: "fast-m", modelDraft: "draft-m" }, fetch)!;
+    await p.generate({ ...input, tier: "fast" }, sig);
+    const body = JSON.parse(String(fetch.mock.calls[0]![1].body));
+    expect(body.model).toBe("fast-m");
+    expect(body.response_format).toBeUndefined();
+    expect(body.messages[0].content).toBe("SYS");
+  });
+
+  it("is skipped without a key or model names", () => {
+    const fetch = vi.fn();
+    expect(groqProvider({ modelFast: "f", modelDraft: "d" }, fetch)).toBeNull();
+    expect(groqProvider({ apiKey: "k", modelFast: "f" }, fetch)).toBeNull();
+  });
+
+  it("turns HTTP errors into retry, move-on or stop, and a content filter into a block", async () => {
+    const failing = (status: number, code?: string) =>
+      groqProvider({ apiKey: "k", modelFast: "f", modelDraft: "d" }, async () =>
+        ok({ error: { message: "e", ...(code ? { code } : {}) } }, status),
+      )!;
+    await expect(failing(429).generate(input, sig)).rejects.toMatchObject({ retryable: true });
+    await expect(failing(503).generate(input, sig)).rejects.toMatchObject({ retryable: true });
+    await expect(failing(401).generate(input, sig)).rejects.toMatchObject({
+      retryable: false,
+      status: 401,
+    });
+    await expect(failing(400).generate(input, sig)).rejects.not.toBeInstanceOf(ProviderError);
+    // Groq rejects an answer that is not valid JSON with a 400: the model failed, not the request.
+    await expect(failing(400, "json_validate_failed").generate(input, sig)).rejects.toBeInstanceOf(
+      ProviderError,
+    );
+    const down = groqProvider({ apiKey: "k", modelFast: "f", modelDraft: "d" }, async () => {
+      throw new TypeError("network");
+    })!;
+    await expect(down.generate(input, sig)).rejects.toBeInstanceOf(ProviderError);
+    const filtered = groqProvider({ apiKey: "k", modelFast: "f", modelDraft: "d" }, async () =>
+      answer("", "content_filter"),
+    )!;
+    await expect(filtered.generate(input, sig)).rejects.toMatchObject({ provider: "groq" });
+    await expect(filtered.generate(input, sig)).rejects.not.toBeInstanceOf(ProviderError);
   });
 });
 

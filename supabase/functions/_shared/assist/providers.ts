@@ -65,14 +65,14 @@ export class RequestError extends Error {
 export class AllProvidersFailed extends Error {}
 
 /**
- * Providers named in AI_PROVIDERS, in order. Unset means "gemini"; empty or "none" means
- * rule-based answers only. A provider whose factory returns null (no key) is skipped.
+ * Providers named in AI_PROVIDERS, in order. Unset means "gemini,groq"; empty or "none"
+ * means rule-based answers only. A provider whose factory returns null (no key) is skipped.
  */
 export function providersFrom(
   setting: string | undefined,
   factories: Record<string, () => Provider | null>,
 ): Provider[] {
-  const names = (setting ?? "gemini")
+  const names = (setting ?? "gemini,groq")
     .split(",")
     .map((n) => n.trim().toLowerCase())
     .filter((n) => n && n !== "none");

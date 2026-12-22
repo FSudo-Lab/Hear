@@ -157,7 +157,17 @@ npx supabase functions deploy hear-assist --project-ref qeaxlceivvlsttcdhtjl --n
 ```
 
 `GEMINI_MODEL_FAST` answers questions; `GEMINI_MODEL_DRAFT` writes drafts. Both must be
-set. Optional: `AI_PROVIDERS`, the providers to try in order (default `gemini`; `none`
+set.
+
+Groq is the second provider: when Gemini is busy, out of quota or down, the same request
+goes to Groq. It is used only when its three secrets are set too. Check Groq's data
+terms with the client the same way as Gemini's before using it on real cases.
+
+```sh
+npx supabase secrets set --project-ref qeaxlceivvlsttcdhtjl GROQ_API_KEY=<key> GROQ_MODEL_FAST=<model> GROQ_MODEL_DRAFT=<model>
+```
+
+Optional: `AI_PROVIDERS`, the providers to try in order (default `gemini,groq`; `none`
 turns AI off for every company). `--no-verify-jwt` is safe: the function refuses anyone
 not signed in, and every database call runs as that person.
 

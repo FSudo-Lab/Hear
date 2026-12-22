@@ -1,13 +1,17 @@
 // Hear Assist backend (H-029). Answers case questions and drafts notices with a language
 // model, Google Gemini first. The key and model names are Supabase secrets:
 //   supabase secrets set GEMINI_API_KEY=... GEMINI_MODEL_FAST=... GEMINI_MODEL_DRAFT=...
-// Optional: AI_PROVIDERS (comma list in fallback order, default "gemini"; "none" turns AI off).
+// Groq is the fallback when its secrets are set too:
+//   supabase secrets set GROQ_API_KEY=... GROQ_MODEL_FAST=... GROQ_MODEL_DRAFT=...
+// Optional: AI_PROVIDERS (comma list in fallback order, default "gemini,groq"; "none" turns
+// AI off).
 // Without a key the function answers {fallback}, and the app uses its rule-based assistant.
 // Deployed with --no-verify-jwt: every case read runs as the signed-in user, so the
 // database's own rules decide what the model may see.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { GoogleGenAI } from "npm:@google/genai@3.12.0";
 import { geminiProvider, type GeminiClient } from "../_shared/assist/gemini.ts";
+import { groqProvider } from "../_shared/assist/groq.ts";
 import { providersFrom } from "../_shared/assist/providers.ts";
 import { runAssist } from "../_shared/assist/run.ts";
 import {
@@ -67,6 +71,15 @@ Deno.serve(async (req) => {
           modelDraft: env("GEMINI_MODEL_DRAFT"),
         },
         (apiKey) => new GoogleGenAI({ apiKey }) as unknown as GeminiClient,
+      ),
+    groq: () =>
+      groqProvider(
+        {
+          apiKey: env("GROQ_API_KEY"),
+          modelFast: env("GROQ_MODEL_FAST"),
+          modelDraft: env("GROQ_MODEL_DRAFT"),
+        },
+        (url, init) => fetch(url, init),
       ),
   });
 
