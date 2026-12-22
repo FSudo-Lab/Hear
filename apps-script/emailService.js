@@ -6,7 +6,8 @@
  * Apps Script doPost reads the raw JSON body.
  */
 
-export const APPS_SCRIPT_WEB_APP_URL = "https://script.google.com/macros/s/REPLACE_WITH_DEPLOYMENT_ID/exec";
+export const APPS_SCRIPT_WEB_APP_URL =
+  "https://script.google.com/macros/s/REPLACE_WITH_DEPLOYMENT_ID/exec";
 
 /**
  * @param {{ email: string, subject: string, htmlContent: string, senderName?: string }} input
@@ -86,10 +87,7 @@ export function wrapHtmlEmail({ title, bodyHtml, logoUrl }) {
 }
 
 function escapeText(value) {
-  return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
+  return String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
 function escapeAttr(value) {
