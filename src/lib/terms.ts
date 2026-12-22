@@ -35,6 +35,11 @@ export const SUGGESTED_TERMS: TermsSection[] = [
     body: "Hear handles personal information under the Data Privacy Act of 2012 (Republic Act No. 10173). A report may include your name, the names of the people involved, what happened, dates, location, evidence files, and messages on the case. HR, the assigned approver, and people HR adds to the case can see what they need for the review. The reported employee does not see the reporter's name when the case was filed under Hidden. Case records stay for as long as the company needs them for the review, for its records, and to meet legal duties, then are kept or removed under the company's retention practice. This demo keeps data in the browser only and is not for real reports.",
   },
   {
+    id: "ai",
+    title: "AI assistant",
+    body: "When the company's AI assistant is on, Hear Assist may send the case details the person using it can already see to Google Gemini, on a paid tier that does not use them to train its models, to answer questions and draft notices. Only token counts are kept, not the questions or answers. A person reviews every AI suggestion and decides; Hear Assist never submits, approves or decides anything. The System Admin can turn the AI assistant off.",
+  },
+  {
     id: "use",
     title: "Acceptable use",
     body: "Upload evidence that is relevant to the report and that you are allowed to share. Do not upload malware, unrelated personal data, or files you know are illegal. In case chat, stay on the case, do not harass anyone, and do not share the case outside the people Hear already shows it to.",

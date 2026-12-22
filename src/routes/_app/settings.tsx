@@ -58,6 +58,7 @@ function SettingsPage() {
       <Profile />
       <TermsSettings />
       {(me.role === "hr" || me.role === "admin") && <HRSettings />}
+      {me.role === "admin" && <AiSettings />}
       {me.role === "hr" && (
         <section id="approvers" className="scroll-mt-4">
           <ApproverPrivileges />
@@ -261,6 +262,96 @@ function HRSettings() {
           />
         )}
       </div>
+    </Panel>
+  );
+}
+
+/** H-029: the company's AI assistant switch and monthly token limit, System Admin only. */
+function AiSettings() {
+  const settings = useHear(["company-settings"], (api) => api.getCompanySettings());
+  const status = useHear(["ai-status"], (api) => api.getAiStatus());
+  const enabled = settings.data?.aiEnabled ?? true;
+  const savedLimit = settings.data?.aiMonthlyTokenLimit ?? null;
+  const [limit, setLimit] = useState("");
+  useEffect(() => setLimit(savedLimit === null ? "" : String(savedLimit)), [savedLimit]);
+  const { run, busy } = useRun();
+  const parsed = limit.trim() === "" ? null : Number(limit.replace(/[,\s]/g, ""));
+  const limitOk = parsed === null || (Number.isInteger(parsed) && parsed >= 1);
+
+  return (
+    <Panel title="AI assistant">
+      <div className="flex items-center justify-between gap-4 py-3">
+        <label htmlFor="ai-enabled" className="min-w-0">
+          <span className="block text-sm font-medium">Use AI in Hear Assist</span>
+          <span className="block text-xs text-muted-foreground">
+            When on, Hear Assist can send the case details a person can see to Google Gemini to
+            answer questions and draft notices. When off, Hear Assist and every AI button are hidden
+            for your company.
+          </span>
+        </label>
+        {settings.isLoading ? (
+          <div className="h-5 w-9 shrink-0 animate-pulse rounded-full bg-muted" />
+        ) : (
+          <Switch
+            id="ai-enabled"
+            checked={enabled}
+            disabled={busy}
+            onCheckedChange={(on) =>
+              void run(
+                () => getApi().updateAiSettings(on, savedLimit),
+                on ? "The AI assistant is on." : "The AI assistant is off.",
+              )
+            }
+          />
+        )}
+      </div>
+      {enabled && status.data && !status.data.available && (
+        <p className="pb-3 text-xs text-muted-foreground">
+          No AI provider is set up yet, so Hear Assist answers from its built-in rules.
+        </p>
+      )}
+      <form
+        className="flex flex-wrap items-end gap-2 border-t border-border py-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!limitOk || busy) return;
+          void run(
+            () => getApi().updateAiSettings(enabled, parsed),
+            parsed === null ? "The monthly AI limit is removed." : "The monthly AI limit is saved.",
+          );
+        }}
+      >
+        <div className="min-w-0 flex-1">
+          <Field
+            label="Monthly AI limit (tokens)"
+            htmlFor="ai-limit"
+            error={limitOk ? null : "Enter a whole number of at least 1, or leave it empty."}
+          >
+            <input
+              id="ai-limit"
+              inputMode="numeric"
+              value={limit}
+              onChange={(e) => setLimit(e.target.value)}
+              placeholder="No limit"
+              className={inputClass}
+              aria-describedby="ai-limit-help"
+            />
+          </Field>
+        </div>
+        <Button
+          type="submit"
+          variant="secondary"
+          disabled={busy || !limitOk || parsed === savedLimit}
+          className="h-11 rounded-xl"
+        >
+          Save limit
+        </Button>
+        <p id="ai-limit-help" className="w-full text-xs text-muted-foreground">
+          {status.data?.usedPercent != null ? `${status.data.usedPercent}% used this month. ` : ""}
+          When the limit is reached, Hear Assist answers from its built-in rules until next month.
+          HR is told at 80%.
+        </p>
+      </form>
     </Panel>
   );
 }

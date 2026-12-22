@@ -129,6 +129,31 @@ Optional secrets: `HEAR_APP_URL` (where email links point, default
 `https://hear.fsudolab.com`) and `HEAR_SENDER_NAME` (default `Hear`).
 Redeploy the function after changing `supabase/functions/`.
 
+## Hear Assist with AI (H-029)
+
+The `hear-assist` Edge Function (`supabase/functions/hear-assist`) answers case
+questions and drafts the NTE with a language model, Google Gemini first. It reads the
+case as the signed-in person (`get_case`, `list_messages`, `list_evidence`), so the model
+sees only what that person may see, and it records each call in `ai_requests`: who, case,
+task, provider, model, token counts and the outcome, never the question or the answer.
+Only the company's System Admin can read that log. The System Admin can switch AI off and
+set a monthly token limit in Settings (`update_ai_settings`).
+
+Without a provider key the function answers `{fallback}` and the app uses its rule-based
+assistant, so nothing changes until the key is set. Use a Google project with billing on:
+Gemini's free tier may use what it is sent to improve Google's products, which is not
+acceptable for HR case data. After `migrations/20270101000000_h029_ai_assist.sql`:
+
+```sh
+npx supabase secrets set --project-ref qeaxlceivvlsttcdhtjl GEMINI_API_KEY=<key> GEMINI_MODEL_FAST=<model> GEMINI_MODEL_DRAFT=<model>
+npx supabase functions deploy hear-assist --project-ref qeaxlceivvlsttcdhtjl --no-verify-jwt
+```
+
+`GEMINI_MODEL_FAST` answers questions; `GEMINI_MODEL_DRAFT` writes drafts. Both must be
+set. Optional: `AI_PROVIDERS`, the providers to try in order (default `gemini`; `none`
+turns AI off for every company). `--no-verify-jwt` is safe: the function refuses anyone
+not signed in, and every database call runs as that person.
+
 ## Live updates
 
 Screens show other people's changes as they happen through Supabase Realtime (a

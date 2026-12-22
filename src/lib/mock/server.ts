@@ -389,6 +389,12 @@ export function createLocalApi(
   const noticeIssued = (c: CaseRec) => STATUS_STAGE[c.status] >= 4 && c.status !== "rejected";
   const companyReporterVisibility = (db: DB): ReporterNameVisibility =>
     db.settings?.reporterNameVisibility ?? "hidden";
+  // Saved demo databases from before H-029 have no AI settings: AI on, no limit.
+  const companySettings = (db: DB): CompanySettings => ({
+    reporterNameVisibility: companyReporterVisibility(db),
+    aiEnabled: db.settings?.aiEnabled ?? true,
+    aiMonthlyTokenLimit: db.settings?.aiMonthlyTokenLimit ?? null,
+  });
   const caseReporterVisibility = (c: CaseRec): ReporterNameVisibility =>
     c.reporterNameVisibility ?? "hidden";
   const visibilityLabel = (v: ReporterNameVisibility) => (v === "shown" ? "Shown" : "Hidden");
@@ -1292,7 +1298,7 @@ export function createLocalApi(
     async getCompanySettings(): Promise<CompanySettings> {
       const db = await load();
       me(db);
-      return { reporterNameVisibility: companyReporterVisibility(db) };
+      return companySettings(db);
     },
 
     async updateCompanySettings(patch): Promise<CompanySettings> {
@@ -1305,10 +1311,7 @@ export function createLocalApi(
       const prev = companyReporterVisibility(db);
       const next = patch.reporterNameVisibility ?? prev;
       need(next === "hidden" || next === "shown", "Choose Hidden or Shown.");
-      db.settings = {
-        ...(db.settings ?? { reporterNameVisibility: prev }),
-        reporterNameVisibility: next,
-      };
+      db.settings = { ...db.settings, reporterNameVisibility: next };
       if (next !== prev) {
         audit(
           db,
@@ -1317,7 +1320,44 @@ export function createLocalApi(
         );
         commit(db);
       }
-      return { reporterNameVisibility: next };
+      return companySettings(db);
+    },
+
+    // H-029. Demo mode has no AI provider: Hear Assist answers from the rules, and the switch
+    // only shows or hides it, as on Supabase.
+    async updateAiSettings(enabled, monthlyTokenLimit): Promise<CompanySettings> {
+      const db = await load();
+      const u = me(db);
+      need(u.role === "admin", "Only the System Admin can change the AI assistant settings.");
+      need(
+        monthlyTokenLimit === null ||
+          (Number.isInteger(monthlyTokenLimit) && monthlyTokenLimit >= 1),
+        "The monthly limit must be at least 1 token, or empty for no limit.",
+      );
+      const prev = companySettings(db);
+      db.settings = { ...db.settings, aiEnabled: enabled, aiMonthlyTokenLimit: monthlyTokenLimit };
+      const changes: string[] = [];
+      if (prev.aiEnabled !== enabled)
+        changes.push(`Turned the AI assistant ${enabled ? "on" : "off"}`);
+      if (prev.aiMonthlyTokenLimit !== monthlyTokenLimit)
+        changes.push(
+          monthlyTokenLimit === null
+            ? "removed its monthly limit"
+            : `set its monthly limit to ${monthlyTokenLimit} tokens`,
+        );
+      if (changes.length) {
+        if (!changes[0]!.startsWith("Turned"))
+          changes[0] = `Changed the AI assistant: ${changes[0]}`;
+        audit(db, u.id, changes.join(" and "));
+        commit(db);
+      }
+      return companySettings(db);
+    },
+
+    async getAiStatus() {
+      const db = await load();
+      me(db);
+      return { enabled: companySettings(db).aiEnabled, available: false, usedPercent: null };
     },
 
     async getTerms() {
@@ -2906,7 +2946,7 @@ export function createLocalApi(
       return URL.createObjectURL(blob!);
     },
 
-    async assist(caseId, prompt): Promise<AssistReply> {
+    async assist(caseId, prompt, task = "chat"): Promise<AssistReply> {
       const db = await load();
       const u = me(db);
       const { c, rel } = getCaseFor(db, caseId, u);
@@ -2918,13 +2958,14 @@ export function createLocalApi(
       const v = view(db, c, u, rel); // the assistant only sees what this user may see
       const msgs = p.viewPrivateChat ? await api.listMessages(caseId, "private") : [];
       const group = p.viewGroupChat ? await api.listMessages(caseId, "group") : [];
-      return assistReply(
+      const reply = assistReply(
         v,
         [...msgs, ...group],
-        prompt,
+        task === "draft_nte" ? "draft the NTE" : prompt,
         { name: u.name, position: u.position },
         now(),
       );
+      return { ...reply, source: "rules" };
     },
 
     subscribe(cb) {

@@ -5,15 +5,26 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import { DocumentEditor } from "@/components/case/document-editor";
 import { cn } from "@/lib/utils";
 import { errorText, getApi } from "@/lib/hear";
-import { DOC_LABEL, type AssistReply, type CaseView, type DocKind } from "@/lib/types";
+import {
+  DOC_LABEL,
+  type AiStatus,
+  type AssistReply,
+  type CaseView,
+  type DocKind,
+} from "@/lib/types";
 
 type Turn = {
   id: number;
   who: "me" | "assist";
   text: string;
   draft?: AssistReply["draft"];
+  notice?: string;
+  ai?: boolean;
   error?: boolean;
 };
+
+/** HR is told when the company has used this share of its monthly AI limit (H-029). */
+const LIMIT_WARNING_PERCENT = 80;
 
 /**
  * Hear Assist: answers from what this user may already see on the case, and drafts
@@ -23,10 +34,13 @@ export function AssistPanel({
   c,
   open,
   onOpenChange,
+  ai,
 }: {
   c: CaseView;
   open: boolean;
   onOpenChange: (o: boolean) => void;
+  /** H-029: whether answers come from the AI model; unknown while loading. */
+  ai?: AiStatus | undefined;
 }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [text, setText] = useState("");
@@ -67,7 +81,14 @@ export function AssistPanel({
       const r = await getApi().assist(c.id, q);
       setTurns((t) => [
         ...t,
-        { id: ++seq.current, who: "assist", text: r.text, ...(r.draft ? { draft: r.draft } : {}) },
+        {
+          id: ++seq.current,
+          who: "assist",
+          text: r.text,
+          ...(r.draft ? { draft: r.draft } : {}),
+          ...(r.notice ? { notice: r.notice } : {}),
+          ...(r.source === "ai" ? { ai: true } : {}),
+        },
       ]);
     } catch (e) {
       setTurns((t) => [
@@ -91,9 +112,19 @@ export function AssistPanel({
               Hear Assist
             </SheetTitle>
             <SheetDescription className="mt-1 text-xs">
-              Uses only what you can already see on {c.code}. Suggestions can be wrong — check them
-              before you act.
+              Uses only what you can already see on {c.code}.
+              {ai?.available ? " Answers are written by AI (Google Gemini)." : ""} Suggestions can
+              be wrong — check them before you act.
             </SheetDescription>
+            {c.relation === "hr" &&
+              ai?.usedPercent != null &&
+              ai.usedPercent >= LIMIT_WARNING_PERCENT && (
+                <p className="mt-2 rounded-lg bg-warn-soft px-3 py-2 text-xs text-foreground">
+                  {ai.usedPercent >= 100
+                    ? "Your company has reached this month's AI limit. Hear Assist answers from its built-in rules until next month."
+                    : `Your company has used ${ai.usedPercent}% of this month's AI limit.`}
+                </p>
+              )}
           </div>
 
           <div
@@ -123,7 +154,15 @@ export function AssistPanel({
                         : "rounded-bl-md bg-card",
                   )}
                 >
+                  {t.notice && (
+                    <p className="mb-1.5 text-xs font-semibold text-muted-foreground">{t.notice}</p>
+                  )}
                   <p className="whitespace-pre-wrap break-words">{t.text}</p>
+                  {t.ai && (
+                    <p className="mt-1.5 text-[11px] text-muted-foreground">
+                      Written by AI. Check it before you use it.
+                    </p>
+                  )}
                   {t.draft &&
                     (canDraft(t.draft.kind) ? (
                       <Button

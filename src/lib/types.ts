@@ -80,6 +80,20 @@ export type ReporterNameVisibility = "hidden" | "shown";
 
 export interface CompanySettings {
   reporterNameVisibility: ReporterNameVisibility;
+  /** H-029: the company's AI assistant switch, set by the System Admin. */
+  aiEnabled: boolean;
+  /** H-029: monthly token limit for AI calls; null means no limit. */
+  aiMonthlyTokenLimit: number | null;
+}
+
+/** H-029: whether Hear Assist can use AI right now, for the signed-in user's company. */
+export interface AiStatus {
+  /** The company's switch. Off hides Hear Assist and every AI button. */
+  enabled: boolean;
+  /** On, and the server has an AI provider key. Without one, answers come from the rules. */
+  available: boolean;
+  /** Share of the monthly limit used this month, or null when there is no limit. */
+  usedPercent: number | null;
 }
 
 export interface TermsSection {
@@ -573,9 +587,25 @@ export const COC_MAX_MB = 20;
 export const COC_TITLE_MAX = 150;
 export const COC_CONTENT_MAX = 20000;
 
+export type AssistTask = "chat" | "draft_nte";
+
+/** A Code of Conduct section the AI suggests for an NTE (H-030). */
+export interface PolicySuggestion {
+  sectionId: string;
+  number: string;
+  title: string;
+  reason: string;
+}
+
 export interface AssistReply {
   text: string;
   draft?: { kind: DocKind; fields: Record<string, string> };
+  /** H-030: suggested Code of Conduct sections for an AI-drafted NTE. */
+  policySuggestions?: PolicySuggestion[];
+  /** Shown above the answer, e.g. when the monthly AI limit has been reached. */
+  notice?: string;
+  /** "ai" when a language model wrote it, "rules" for Hear's built-in answers (H-029). */
+  source?: "ai" | "rules";
 }
 
 /** An email Hear sends itself. The server looks up who it goes to. */
@@ -657,6 +687,9 @@ export interface HearApi {
   getMyCompany(): Promise<Company>;
   getCompanySettings(): Promise<CompanySettings>;
   updateCompanySettings(patch: Partial<CompanySettings>): Promise<CompanySettings>;
+  /** H-029: System Admin only. A null limit means no limit. */
+  updateAiSettings(enabled: boolean, monthlyTokenLimit: number | null): Promise<CompanySettings>;
+  getAiStatus(): Promise<AiStatus>;
 
   /** The published terms. Readable without signing in. */
   getTerms(): Promise<TermsVersion>;
@@ -753,7 +786,7 @@ export interface HearApi {
   openCocSource(): Promise<string>;
 
   // assistant
-  assist(caseId: string, prompt: string): Promise<AssistReply>;
+  assist(caseId: string, prompt: string, task?: AssistTask): Promise<AssistReply>;
 
   /**
    * Realtime: called whenever shared data changes. "data": others changed what screens show;

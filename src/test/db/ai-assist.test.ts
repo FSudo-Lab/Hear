@@ -10,6 +10,10 @@ beforeAll(async () => {
   t = await twoCompanies();
 }, 120_000);
 
+/** Runs one statement as a user and returns its single jsonb value, named s. */
+const one = async (who: string, sql: string) =>
+  (await t.db.as<{ s: Record<string, unknown> }>(who, sql))[0]!.s;
+
 /** Writes a log row the way the Edge Function does: as the service role. */
 async function log(
   user: string,
@@ -80,10 +84,7 @@ describe("AI request log (H-029)", () => {
 
 describe("company AI settings (H-029)", () => {
   it("starts on with no limit, and counts this month's tokens for the company only", async () => {
-    const [{ s }] = await t.db.as<{ s: Record<string, unknown> }>(
-      t.a.users.reporter,
-      "select public.ai_status() as s",
-    );
+    const s = await one(t.a.users.reporter, "select public.ai_status() as s");
     expect(s).toMatchObject({ enabled: true, limit: null });
     // 120 + 30 from the first test; company B's row is not counted.
     expect(s["used"]).toBe(150);
@@ -97,15 +98,9 @@ describe("company AI settings (H-029)", () => {
     await expect(
       t.db.as(t.a.users.hr, "select public.update_ai_settings(false, null)"),
     ).rejects.toThrow(/System Admin/);
-    const [{ s }] = await t.db.as<{ s: Record<string, unknown> }>(
-      t.a.users.admin,
-      "select public.update_ai_settings(false, 100000) as s",
-    );
+    const s = await one(t.a.users.admin, "select public.update_ai_settings(false, 100000) as s");
     expect(s).toMatchObject({ enabled: false, limit: 100000 });
-    const [{ s: seen }] = await t.db.as<{ s: Record<string, unknown> }>(
-      t.a.users.hr,
-      "select public.ai_status() as s",
-    );
+    const seen = await one(t.a.users.hr, "select public.ai_status() as s");
     expect(seen).toMatchObject({ enabled: false, limit: 100000 });
     const audit = await t.db.sql<{ action: string }>(
       "select action from public.audit_log where company_id = $1 and action like '%AI assistant%'",
@@ -115,10 +110,7 @@ describe("company AI settings (H-029)", () => {
       "Turned the AI assistant off and set its monthly limit to 100000 tokens",
     ]);
     // Company B keeps its own settings.
-    const [{ s: other }] = await t.db.as<{ s: Record<string, unknown> }>(
-      t.b.users.hr,
-      "select public.ai_status() as s",
-    );
+    const other = await one(t.b.users.hr, "select public.ai_status() as s");
     expect(other).toMatchObject({ enabled: true, limit: null });
   });
 
@@ -126,10 +118,7 @@ describe("company AI settings (H-029)", () => {
     await expect(
       t.db.as(t.a.users.admin, "select public.update_ai_settings(true, 0)"),
     ).rejects.toThrow(/at least 1/);
-    const [{ s }] = await t.db.as<{ s: Record<string, unknown> }>(
-      t.a.users.admin,
-      "select public.update_ai_settings(true, null) as s",
-    );
+    const s = await one(t.a.users.admin, "select public.update_ai_settings(true, null) as s");
     expect(s).toMatchObject({ enabled: true, limit: null });
   });
 });

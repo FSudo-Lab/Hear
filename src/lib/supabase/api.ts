@@ -42,6 +42,9 @@ import {
   type Stats,
 } from "../types";
 import type {
+  AiStatus,
+  AssistReply,
+  PolicySuggestion,
   ChatAttachment,
   CompanyListing,
   CaseDocument,
@@ -395,6 +398,46 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
       p_with_report: withReport,
     });
     if (error) friendly(error, "The files could not be attached. Try again.");
+  }
+
+  /** The rule-based answer, from what this user may see of the case (H-029 fallback). */
+  async function rulesReply(caseId: string, prompt: string): Promise<AssistReply> {
+    const v = await api.getCase(caseId);
+    need(
+      v.permissions.useAssistant,
+      "Hear Assist is available to HR, approvers and employees replying to a notice.",
+    );
+    const priv = v.permissions.viewPrivateChat ? await api.listMessages(caseId, "private") : [];
+    const group = v.permissions.viewGroupChat ? await api.listMessages(caseId, "group") : [];
+    const me = await profileRow(await userId());
+    return assistReply(
+      v,
+      [...priv, ...group],
+      prompt,
+      { name: me?.name ?? "", position: me?.position ?? "" },
+      Date.now(),
+    );
+  }
+
+  type AssistCall =
+    { ok: true; data: Record<string, unknown> } | { ok: false; refused: string | null };
+
+  /** Calls hear-assist. A 400 carries a message for the person; anything else means fall back. */
+  async function invokeAssist(body: Record<string, unknown>): Promise<AssistCall> {
+    try {
+      const { data, error } = await sb.functions.invoke("hear-assist", { body });
+      if (!error) return { ok: true, data: (data ?? {}) as Record<string, unknown> };
+      const context = (error as { context?: Response }).context;
+      if (context?.status === 400) {
+        const msg = ((await context.json().catch(() => null)) as { error?: string } | null)?.error;
+        return { ok: false, refused: msg || "Hear Assist couldn't answer this. Try again." };
+      }
+      if (context?.status === 401)
+        return { ok: false, refused: "Sign in again to use Hear Assist." };
+      return { ok: false, refused: null };
+    } catch {
+      return { ok: false, refused: null };
+    }
   }
 
   const api: HearApi = {
@@ -957,22 +1000,32 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
     },
 
     // ---------- Hear Assist: the same assistant as demo mode, fed only what this user may see ----------
-    async assist(caseId, prompt) {
-      const v = await api.getCase(caseId);
-      need(
-        v.permissions.useAssistant,
-        "Hear Assist is available to HR, approvers and employees replying to a notice.",
-      );
-      const priv = v.permissions.viewPrivateChat ? await api.listMessages(caseId, "private") : [];
-      const group = v.permissions.viewGroupChat ? await api.listMessages(caseId, "group") : [];
-      const me = await profileRow(await userId());
-      return assistReply(
-        v,
-        [...priv, ...group],
-        prompt,
-        { name: me?.name ?? "", position: me?.position ?? "" },
-        Date.now(),
-      );
+    async assist(caseId, prompt, task = "chat") {
+      // H-029: the hear-assist Edge Function answers with a language model. It says when to use
+      // the rules instead (AI off, no key, the monthly limit, every provider down); so does a
+      // function that is not deployed yet. A refusal (a safety block, a bad draft) is shown.
+      const r = await invokeAssist({ task, caseId, prompt });
+      if (r.ok && r.data["kind"] === "answer")
+        return {
+          text: String(r.data["text"] ?? ""),
+          ...(r.data["draft"]
+            ? { draft: r.data["draft"] as NonNullable<AssistReply["draft"]> }
+            : {}),
+          ...(Array.isArray(r.data["policySuggestions"])
+            ? { policySuggestions: r.data["policySuggestions"] as PolicySuggestion[] }
+            : {}),
+          source: "ai",
+        };
+      if (!r.ok && r.refused) fail(r.refused);
+      const rules = await rulesReply(caseId, task === "draft_nte" ? "draft the NTE" : prompt);
+      const notice = r.ok && r.data["reason"] === "limit" ? r.data["notice"] : null;
+      return {
+        ...rules,
+        ...(typeof notice === "string"
+          ? { notice: `${notice}, so this answer comes from Hear's built-in rules.` }
+          : {}),
+        source: "rules",
+      };
     },
 
     async decideReport(caseId, approve, remarks) {
@@ -1177,13 +1230,18 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
     async getCompanySettings(): Promise<CompanySettings> {
       const { data, error } = await sb
         .from("company_settings")
-        .select("reporter_name_visibility")
+        .select("reporter_name_visibility, ai_enabled, ai_monthly_token_limit")
         .maybeSingle();
       if (error) friendly(error, "Company settings could not be loaded. Try again.");
+      const row = data as {
+        reporter_name_visibility: "hidden" | "shown";
+        ai_enabled?: boolean;
+        ai_monthly_token_limit?: number | null;
+      } | null;
       return {
-        reporterNameVisibility:
-          (data as { reporter_name_visibility: "hidden" | "shown" } | null)
-            ?.reporter_name_visibility ?? "hidden",
+        reporterNameVisibility: row?.reporter_name_visibility ?? "hidden",
+        aiEnabled: row?.ai_enabled ?? true,
+        aiMonthlyTokenLimit: row?.ai_monthly_token_limit ?? null,
       };
     },
 
@@ -1192,7 +1250,35 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
         p_visibility: patch.reporterNameVisibility ?? null,
       });
       if (error) friendly(error, "Company settings could not be saved. Try again.");
-      return data as CompanySettings;
+      void data;
+      return api.getCompanySettings();
+    },
+
+    // H-029: the AI switch and monthly limit, System Admin only.
+    async updateAiSettings(enabled, monthlyTokenLimit): Promise<CompanySettings> {
+      const { data, error } = await sb.rpc("update_ai_settings", {
+        p_enabled: enabled,
+        p_limit: monthlyTokenLimit,
+      });
+      if (error) friendly(error, "The AI assistant settings could not be saved. Try again.");
+      const saved = data as { enabled: boolean; limit: number | null };
+      return {
+        ...(await api.getCompanySettings()),
+        aiEnabled: saved.enabled,
+        aiMonthlyTokenLimit: saved.limit,
+      };
+    },
+
+    async getAiStatus(): Promise<AiStatus> {
+      const r = await invokeAssist({ task: "status" });
+      if (r.ok && r.data["kind"] === "status")
+        return {
+          enabled: !!r.data["enabled"],
+          available: !!r.data["available"],
+          usedPercent: typeof r.data["usedPercent"] === "number" ? r.data["usedPercent"] : null,
+        };
+      // The function is not deployed or cannot be reached: Hear Assist answers from the rules.
+      return { enabled: true, available: false, usedPercent: null };
     },
 
     // ---------- Code of Conduct editing (HR) ----------
