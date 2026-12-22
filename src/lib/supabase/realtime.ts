@@ -56,9 +56,7 @@ export function listenForChanges(
       (payload: { new?: Row; old?: Row }) => {
         const me = myId();
         const own =
-          table === "profiles" &&
-          !!me &&
-          (payload.new?.id === me || payload.old?.id === me);
+          table === "profiles" && !!me && (payload.new?.id === me || payload.old?.id === me);
         queue(own ? "session" : "data");
       },
     );
