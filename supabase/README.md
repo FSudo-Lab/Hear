@@ -42,7 +42,8 @@ are read-only and are written through functions added in each feature's ticket.
    `20261227000000_hear_revisions.sql`, then
    `20261228000000_case_invite_reported.sql`, then
    `20261229000000_realtime.sql`, then
-   `20261230000000_case_chat_parties.sql`. With the Supabase CLI linked to the
+   `20261230000000_case_chat_parties.sql`, then
+   `20261231000000_call_fixes.sql`. With the Supabase CLI linked to the
    project, `supabase db push` does the same.
 
    **Report options.** Run `seed/demo_reference.sql` for the same categories,
@@ -112,9 +113,13 @@ The files are not deployed with the app: after changing one, paste it again.
 
 Account invitations (temporary password), case invitations and the notice to a
 reported employee are sent by the `send-email` Edge Function
-(`supabase/functions/send-email`) through the Apps Script web app in
-`apps-script/Code.gs`. The Apps Script URL is a Supabase secret, so no clone,
-Lovable preview or host needs it in `.env`. The browser only names the email
+(`supabase/functions/send-email`). It sends through Brevo when the Supabase
+secrets `BREVO_API_KEY` and `BREVO_SENDER_EMAIL` are set (`BREVO_SENDER_NAME`
+is optional), and otherwise through the Apps Script web app in
+`apps-script/Code.gs` (secret `APPS_SCRIPT_WEB_APP_URL`). These are Supabase
+secrets, so no clone, Lovable preview or host needs them in `.env`. Brevo
+delivers best from an address on a domain you verified in Brevo; a Gmail sender
+is often marked as spam or rejected. The browser only names the email
 (which account, invitation or case); `email_to_send()` checks that the
 signed-in person may send it and returns the recipient from the database.
 

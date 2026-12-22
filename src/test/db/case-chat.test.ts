@@ -122,3 +122,77 @@ describe("case chat", () => {
     expect(await error(send(t.a.users.reporter, "private", "Hello"))).toMatch(/has closed/);
   });
 });
+
+describe("other fixes from the call of Dec 21", () => {
+  it("lets the people in the case chat read what happened", async () => {
+    const v = (await view(t.a.users.other)) as unknown as { description: string | null };
+    expect(v.description).toBe("Long enough to be accepted as the description of a report.");
+  });
+
+  it("signs the approved notice with the approver's eSignature", async () => {
+    const v = (await view(t.a.users.hr)) as unknown as {
+      documents: { kind: string; approval: { signature: { image: string } | null } | null }[];
+    };
+    const nte = v.documents.find((d) => d.kind === "nte")!;
+    expect(nte.approval?.signature?.image).toMatch(/^data:image\/png/);
+  });
+
+  it("does not approve a notice for an approver with no eSignature", async () => {
+    const u = t.a.users;
+    const [row] = await t.db.as<{ r: { id: string } }>(
+      u.reporter,
+      "select public.submit_report($1::jsonb) as r",
+      [
+        JSON.stringify({
+          accusedId: u.accused,
+          categoryId: t.a.ids.category,
+          subcategory: "Cash",
+          severity: "low",
+          sourceId: t.a.ids.source,
+          locationId: t.a.ids.location,
+          departmentId: t.a.ids.department,
+          incidentDateFrom: "2026-01-06",
+          termsAccepted: true,
+          description: "A second report, long enough to be accepted as a description.",
+        }),
+      ],
+    );
+    const second = row!.r.id;
+    await t.db.as(u.approver, "select public.decide_report($1, true, '')", [second]);
+    const [nte] = await t.db.as<{ r: { id: string } }>(
+      u.hr,
+      "select public.save_document($1, 'nte', $2::jsonb, true, false, false) as r",
+      [
+        second,
+        JSON.stringify({
+          to: "Al Accused",
+          subject: "Notice",
+          allegations: "Accepted a second envelope.",
+          policy: "Section 1",
+          instructions: "Reply in five days.",
+        }),
+      ],
+    );
+    const [saved] = await t.db.sql<{ data_url: string }>(
+      "delete from public.profile_signatures where user_id = $1 returning data_url",
+      [u.approver],
+    );
+    try {
+      expect(
+        await error(
+          t.db.as(u.approver, "select public.decide_document($1, true, '', false)", [nte!.r.id]),
+        ),
+      ).toMatch(/Save your eSignature in Settings/);
+      await t.db.as(
+        u.approver,
+        "select public.decide_document($1, false, 'Please add the dates.', false)",
+        [nte!.r.id],
+      );
+    } finally {
+      await t.db.sql(
+        "insert into public.profile_signatures (user_id, data_url, company_id) values ($1, $2, $3)",
+        [u.approver, saved!.data_url, t.a.id],
+      );
+    }
+  });
+});

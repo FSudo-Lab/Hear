@@ -728,8 +728,10 @@ export function createLocalApi(
         awaitingApprover(c) &&
         eligibleApprovers(db, c).length === 0,
       assignedHr: c.assignedHrId ? ref(c.assignedHrId) : null,
-      // The reported employee reads what was reported (Hear revisions #31).
-      description: staffOrReporter || rel === "accused" ? c.description : null,
+      // The reported employee reads what was reported (Hear revisions #31), and so do the
+      // people in the case chat, who are asked about it (call of Dec 21).
+      description:
+        staffOrReporter || rel === "accused" || rel === "participant" ? c.description : null,
       source:
         c.sourceId === "other"
           ? staffOrReporter && c.sourceOther
@@ -1987,7 +1989,12 @@ export function createLocalApi(
         approve || remarks.trim().length >= 10,
         "Explain what HR should revise (at least 10 characters).",
       );
-      if (sign) need(u.signature, "Save your eSignature in Settings first.");
+      // An approved notice always carries the approver's signature (call of Dec 21).
+      if (sign || approve)
+        need(
+          u.signature,
+          "Save your eSignature in Settings first. An approved notice carries your signature.",
+        );
       d!.status = approve ? "approved" : "rejected";
       d!.approval = {
         byId: u.id,
@@ -1995,7 +2002,7 @@ export function createLocalApi(
         decision: approve ? "approved" : "rejected",
         remarks: remarks.trim(),
         signature:
-          sign && u.signature ? { name: u.name, image: u.signature, signedAt: iso() } : null,
+          approve && u.signature ? { name: u.name, image: u.signature, signedAt: iso() } : null,
       };
       const label = DOC_LABEL[d!.kind];
       if (!approve) {

@@ -130,8 +130,9 @@ async function fill(db: TestDb, company: string, mark: string): Promise<CompanyF
   await db.as(users.hr, "select public.save_coc_draft($1::jsonb)", [JSON.stringify([section])]);
   await db.as(users.hr, "select public.publish_coc()");
 
-  // A report needs the reporter's eSignature (Hear revisions #28).
-  for (const who of [users.reporter, users.other])
+  // A report needs the reporter's eSignature (Hear revisions #28), and an approved notice
+  // carries the approver's (call of Dec 21).
+  for (const who of [users.reporter, users.other, users.approver])
     await db.sql(
       "insert into public.profile_signatures (user_id, data_url, company_id) values ($1, $2, $3)",
       [who, PNG, company],

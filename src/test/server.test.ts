@@ -1285,6 +1285,56 @@ describe("case chat (call of Dec 21)", () => {
     );
   });
 
+  it("lets a person HR adds read what happened", async () => {
+    const ethan = await as("ethan@demo.com");
+    const filed = await ethan.submitReport(report(), []);
+    const hr = await as("hr@demo.com");
+    await hr.inviteToCase(filed.id, { userId: "u_mia", role: "witness" });
+    const mia = await as("mia@demo.com");
+    expect((await mia.getCase(filed.id)).description).toBe(report().description);
+  });
+
+  it("signs every approved notice with the approver's eSignature", async () => {
+    const ethan = await as("ethan@demo.com");
+    const filed = await ethan.submitReport(report(), []);
+    await issueNotice(filed.id);
+    const hr = await as("hr@demo.com");
+    const nte = (await hr.getCase(filed.id)).documents.find((d) => d.kind === "nte")!;
+    expect(nte.status).toBe("approved");
+    expect(nte.approval?.signature?.image).toBe(TEST_SIGNATURE);
+  });
+
+  it("does not approve a notice for an approver with no eSignature", async () => {
+    const ethan = await as("ethan@demo.com");
+    const filed = await ethan.submitReport(report(), []);
+    const hr = await as("hr@demo.com");
+    const paula = await as("approver@demo.com");
+    await paula.decideReport(filed.id, true, "");
+    await hr.saveDocument(
+      filed.id,
+      "nte",
+      {
+        to: "Leo Garcia",
+        subject: "NTE",
+        allegations: "Late three times.",
+        policy: "Section 1.1",
+        instructions: "Reply in 5 days.",
+      },
+      { submit: true },
+    );
+    await paula.saveSignature(null);
+    const nte = (await paula.getCase(filed.id)).documents.find(
+      (d) => d.status === "pending_approval",
+    )!;
+    await expect(paula.decideDocument(nte.id, true, "", false)).rejects.toThrow(
+      /Save your eSignature in Settings/,
+    );
+    await paula.decideDocument(nte.id, false, "Please add the dates.", false);
+    expect((await hr.getCase(filed.id)).documents.find((d) => d.id === nte.id)!.status).toBe(
+      "rejected",
+    );
+  });
+
   it("adds no one without an account, and HR can still remove a person", async () => {
     const ethan = await as("ethan@demo.com");
     const filed = await ethan.submitReport(report(), []);
