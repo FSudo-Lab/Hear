@@ -125,7 +125,11 @@ export async function sendHearEmail(body: unknown, deps: SendEmailDeps): Promise
     } catch {
       detail = "";
     }
-    throw new EmailError(`The email could not be sent.${detail}`);
+    // Keep email working while Brevo is being set up: Apps Script sends it instead.
+    if (!scriptUrlOk(deps.scriptUrl)) throw new EmailError(`The email could not be sent.${detail}`);
+    console.warn(
+      `Brevo refused the email (${response.status}).${detail} Sent through Apps Script.`,
+    );
   }
 
   const response = await deps.fetch(deps.scriptUrl!, {

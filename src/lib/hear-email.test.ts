@@ -232,11 +232,26 @@ describe("send-email through Brevo (call of Dec 21)", () => {
     expect(String(calls[0]!.body["htmlContent"])).toContain("Notice to Explain");
   });
 
-  it("reports what Brevo refused", async () => {
+  it("reports what Brevo refused when there is no Apps Script to fall back to", async () => {
     const { d } = brevoDeps(400, { code: "invalid_parameter", message: "sender is not valid" });
-    await expect(sendHearEmail({ kind: "reported", code: "HEAR-26-7KQ4" }, d)).rejects.toThrow(
-      "The email could not be sent. sender is not valid",
-    );
+    await expect(
+      sendHearEmail({ kind: "reported", code: "HEAR-26-7KQ4" }, { ...d, scriptUrl: undefined }),
+    ).rejects.toThrow("The email could not be sent. sender is not valid");
+  });
+
+  it("falls back to Apps Script when Brevo refuses", async () => {
+    const urls: string[] = [];
+    const { d } = deps({
+      brevo: BREVO,
+      fetch: (async (url: string) => {
+        urls.push(String(url));
+        if (String(url).includes("brevo"))
+          return new Response(JSON.stringify({ message: "sender is not valid" }), { status: 400 });
+        return new Response(JSON.stringify({ status: "success" }));
+      }) as typeof fetch,
+    });
+    await sendHearEmail({ kind: "reported", code: "HEAR-26-7KQ4" }, d);
+    expect(urls).toEqual(["https://api.brevo.com/v3/smtp/email", SCRIPT]);
   });
 
   it("ignores a Brevo setting without a sender", async () => {
