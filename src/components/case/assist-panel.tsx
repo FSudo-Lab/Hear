@@ -9,6 +9,7 @@ import {
   DOC_LABEL,
   type AiStatus,
   type AssistReply,
+  type AssistTask,
   type CaseView,
   type DocKind,
 } from "@/lib/types";
@@ -58,27 +59,36 @@ export function AssistPanel({
   const canDraft = (k: DocKind) =>
     k === "nte" ? p.draftNte : k === "nod" ? p.draftNod : p.submitExplanation;
   const staff = c.relation === "hr" || c.relation === "approver";
-  const chips = [
+  const chips: { label: string; prompt: string; task?: AssistTask }[] = [
     { label: "Summarize this case", prompt: "Summarize this case" },
     { label: "What should I do next?", prompt: "What should I do next?" },
     { label: "Deadline", prompt: "When is the deadline?" },
     { label: "Timeline", prompt: "Show the timeline" },
     ...(staff ? [{ label: "Risks and gaps", prompt: "Any risks or insights?" }] : []),
-    ...(p.draftNte ? [{ label: "Draft the NTE", prompt: "Draft the NTE" }] : []),
+    // H-030: with AI available, the chip asks the model for the NTE draft.
+    ...(p.draftNte
+      ? [
+          {
+            label: "Draft the NTE",
+            prompt: "Draft the NTE",
+            ...(ai?.available ? { task: "draft_nte" as const } : {}),
+          },
+        ]
+      : []),
     ...(p.draftNod ? [{ label: "Draft the NOD", prompt: "Draft the NOD" }] : []),
     ...(p.submitExplanation
       ? [{ label: "Help me write my explanation", prompt: "Draft my explanation" }]
       : []),
   ];
 
-  async function ask(prompt: string) {
+  async function ask(prompt: string, task?: AssistTask) {
     const q = prompt.trim();
     if (!q || busy) return;
     setText("");
     setTurns((t) => [...t, { id: ++seq.current, who: "me", text: q }]);
     setBusy(true);
     try {
-      const r = await getApi().assist(c.id, q);
+      const r = await getApi().assist(c.id, q, task);
       setTurns((t) => [
         ...t,
         {
@@ -208,7 +218,7 @@ export function AssistPanel({
                   key={ch.label}
                   type="button"
                   disabled={busy}
-                  onClick={() => void ask(ch.prompt)}
+                  onClick={() => void ask(ch.prompt, ch.task)}
                   className="min-h-11 rounded-full bg-secondary px-3 py-1.5 text-xs font-semibold text-secondary-foreground transition hover:bg-accent disabled:opacity-50 sm:min-h-0"
                 >
                   {ch.label}
