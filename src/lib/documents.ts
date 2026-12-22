@@ -1,4 +1,4 @@
-import type { CaseView, DocKind } from "./types";
+import type { CaseView, CocSection, DocKind } from "./types";
 import { NTE_DEADLINE_DAYS } from "./types";
 
 export const ORG_NAME = "Hear Demo Workplace, Inc.";
@@ -405,4 +405,33 @@ export function formatEffectivity(raw: string, decision?: string) {
   if (v.startsWith("Effective from")) return "";
 
   return v;
+}
+
+const SAMPLE_COC_PARTS: Record<string, string> = {
+  "1": "Respect and dignity",
+  "2": "Health and safety",
+  "3": "Integrity",
+  "4": "Conflicts of interest",
+  "5": "Confidentiality",
+  "6": "Attendance and conduct",
+  "7": "Speaking up",
+};
+
+/**
+ * A sample Code of Conduct, the one demo mode uses, for a company that has none yet
+ * (call of Dec 21). HR edits it like any other draft before publishing.
+ */
+export function sampleCocSections(): CocSection[] {
+  const sections: CocSection[] = [];
+  for (const [n, title] of Object.entries(SAMPLE_COC_PARTS)) {
+    sections.push({ id: `coc${n}`, number: n, title, content: "" });
+    for (const c of CODE_OF_CONDUCT.filter((x) => x.section.split(".")[0] === n))
+      sections.push({
+        id: `coc${c.section.replace(".", "_")}`,
+        number: c.section,
+        title: c.title,
+        content: c.text,
+      });
+  }
+  return sections;
 }

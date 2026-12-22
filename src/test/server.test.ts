@@ -1248,70 +1248,142 @@ describe("Terms and Conditions", () => {
   });
 });
 
-describe("case invitations", () => {
-  it("keeps the person out until they accept, and blocks everyone else", async () => {
+describe("case chat (call of Dec 21)", () => {
+  const issueNotice = async (id: string) => {
+    const hr = await as("hr@demo.com");
+    const paula = await as("approver@demo.com");
+    await paula.decideReport(id, true, "");
+    await hr.saveDocument(
+      id,
+      "nte",
+      {
+        to: "Leo Garcia",
+        subject: "NTE",
+        allegations: "Late three times.",
+        policy: "Section 1.1",
+        instructions: "Reply in 5 days.",
+      },
+      { submit: true },
+    );
+    const nte = (await paula.getCase(id)).documents.find((d) => d.status === "pending_approval")!;
+    await paula.decideDocument(nte.id, true, "", false);
+  };
+
+  it("adds a person at once, with no invitation to accept", async () => {
     const ethan = await as("ethan@demo.com");
     const filed = await ethan.submitReport(report(), []);
     const hr = await as("hr@demo.com");
     const result = await hr.inviteToCase(filed.id, { userId: "u_mia", role: "witness" });
     expect(result.sent).toBe(true);
-    expect(result.invite?.status).toBe("pending");
-    const before = await hr.getCase(filed.id);
-    expect(before.participants.some((person) => person.id === "u_mia")).toBe(false);
-    expect(
-      before.invites.some((invite) => invite.userId === "u_mia" && invite.status === "pending"),
-    ).toBe(true);
-
+    expect(result.invite?.status).toBe("accepted");
     const mia = await as("mia@demo.com");
-    await expect(mia.getCase(filed.id)).rejects.toThrow(/do not have access/);
-    expect(await mia.getCaseInvite(result.invite!.token)).toMatchObject({
-      state: "pending",
-      code: filed.code,
-      role: "witness",
-      invitedBy: "Hannah Reyes",
-    });
-    expect(await mia.myPendingCaseInvites()).toEqual([
-      expect.objectContaining({
-        caseId: filed.id,
-        code: filed.code,
-        role: "witness",
-        invitedBy: "Hannah Reyes",
-        token: result.invite!.token,
-      }),
-    ]);
-    const leo = await as("leo@demo.com");
-    expect(await leo.getCaseInvite(result.invite!.token)).toEqual({ state: "wrong-user" });
-    expect(await leo.myPendingCaseInvites()).toEqual([]);
-
-    await mia.acceptCaseInvite(result.invite!.token);
-    expect((await mia.getCase(filed.id)).participants.some((person) => person.id === "u_mia")).toBe(
-      true,
+    expect((await mia.getCase(filed.id)).relation).toBe("participant");
+    expect(await mia.myPendingCaseInvites()).toEqual([]);
+    expect((await mia.listNotifications()).some((n) => n.title === "Added to a case")).toBe(true);
+    await expect(hr.inviteToCase(filed.id, { userId: "u_leo", role: "involved" })).rejects.toThrow(
+      /once the Notice to Explain is issued/,
     );
-    expect(
-      (await hr.getCase(filed.id)).invites.find((invite) => invite.userId === "u_mia")?.status,
-    ).toBe("accepted");
   });
 
-  it("sends nothing to someone without an account and retires a removed invitation", async () => {
+  it("lets a person HR adds read what happened", async () => {
     const ethan = await as("ethan@demo.com");
     const filed = await ethan.submitReport(report(), []);
     const hr = await as("hr@demo.com");
-    const missing = await hr.inviteToCase(filed.id, {
-      email: "nobody@example.com",
-      role: "approver",
-    });
-    expect(missing).toEqual({
-      sent: false,
-      message:
-        "nobody@example.com doesn't have a Hear account yet, so they weren't sent an invitation.",
-    });
-    const result = await hr.inviteToCase(filed.id, { userId: "u_mia", role: "involved" });
-    await hr.removeCaseInvite(result.invite!.id);
+    await hr.inviteToCase(filed.id, { userId: "u_mia", role: "witness" });
     const mia = await as("mia@demo.com");
-    expect(await mia.getCaseInvite(result.invite!.token)).toEqual({ state: "inactive" });
-    await expect(mia.acceptCaseInvite(result.invite!.token)).rejects.toThrow(
-      "This invitation is no longer active.",
+    expect((await mia.getCase(filed.id)).description).toBe(report().description);
+  });
+
+  it("signs every approved notice with the approver's eSignature", async () => {
+    const ethan = await as("ethan@demo.com");
+    const filed = await ethan.submitReport(report(), []);
+    await issueNotice(filed.id);
+    const hr = await as("hr@demo.com");
+    const nte = (await hr.getCase(filed.id)).documents.find((d) => d.kind === "nte")!;
+    expect(nte.status).toBe("approved");
+    expect(nte.approval?.signature?.image).toBe(TEST_SIGNATURE);
+  });
+
+  it("does not approve a notice for an approver with no eSignature", async () => {
+    const ethan = await as("ethan@demo.com");
+    const filed = await ethan.submitReport(report(), []);
+    const hr = await as("hr@demo.com");
+    const paula = await as("approver@demo.com");
+    await paula.decideReport(filed.id, true, "");
+    await hr.saveDocument(
+      filed.id,
+      "nte",
+      {
+        to: "Leo Garcia",
+        subject: "NTE",
+        allegations: "Late three times.",
+        policy: "Section 1.1",
+        instructions: "Reply in 5 days.",
+      },
+      { submit: true },
     );
+    await paula.saveSignature(null);
+    const nte = (await paula.getCase(filed.id)).documents.find(
+      (d) => d.status === "pending_approval",
+    )!;
+    await expect(paula.decideDocument(nte.id, true, "", false)).rejects.toThrow(
+      /Save your eSignature in Settings/,
+    );
+    await paula.decideDocument(nte.id, false, "Please add the dates.", false);
+    expect((await hr.getCase(filed.id)).documents.find((d) => d.id === nte.id)!.status).toBe(
+      "rejected",
+    );
+  });
+
+  it("adds no one without an account, and HR can still remove a person", async () => {
+    const ethan = await as("ethan@demo.com");
+    const filed = await ethan.submitReport(report(), []);
+    const hr = await as("hr@demo.com");
+    expect(
+      await hr.inviteToCase(filed.id, { email: "nobody@example.com", role: "approver" }),
+    ).toEqual({
+      sent: false,
+      message: "nobody@example.com doesn't have a Hear account yet, so they weren't added.",
+    });
+    await hr.inviteToCase(filed.id, { userId: "u_mia", role: "involved" });
+    await hr.removeParticipant(filed.id, "u_mia");
+    await expect((await as("mia@demo.com")).getCase(filed.id)).rejects.toThrow(
+      /do not have access/,
+    );
+  });
+
+  it("adds the people named in the report once the Notice to Explain is issued", async () => {
+    const ethan = await as("ethan@demo.com");
+    const filed = await ethan.submitReport(
+      report({ people: [{ employeeId: "u_mia", name: "Mia", role: "witness", roleOther: "" }] }),
+      [],
+    );
+    const mia = await as("mia@demo.com");
+    await expect(mia.getCase(filed.id)).rejects.toThrow(/do not have access/);
+    await issueNotice(filed.id);
+    const seen = await mia.getCase(filed.id);
+    expect(seen.relation).toBe("participant");
+    expect(seen.permissions.postGroupChat).toBe(true);
+  });
+
+  it("keeps the private chat between the reporter and the reported employee", async () => {
+    const ethan = await as("ethan@demo.com");
+    const filed = await ethan.submitReport(report(), []);
+    const leo = await as("leo@demo.com");
+    const hr = await as("hr@demo.com");
+    expect((await ethan.getCase(filed.id)).permissions.viewPartiesChat).toBe(false);
+    await issueNotice(filed.id);
+
+    await ethan.sendMessage(filed.id, "parties", "Can we talk?");
+    await leo.sendMessage(filed.id, "parties", "Yes.");
+    const msgs = await leo.listMessages(filed.id, "parties");
+    expect(msgs.map((m) => m.body)).toEqual(["Can we talk?", "Yes."]);
+    // The company hides reporters' names: the reported employee sees "Confidential reporter".
+    expect(msgs[0]!.senderLabel).toBe("Confidential reporter");
+
+    await expect(hr.listMessages(filed.id, "parties")).rejects.toThrow(/not part of/);
+    await expect(hr.sendMessage(filed.id, "parties", "Hi")).rejects.toThrow(/cannot post/);
+    await expect(hr.sendMessage(filed.id, "private", "Hi")).rejects.toThrow(/has closed/);
   });
 });
 

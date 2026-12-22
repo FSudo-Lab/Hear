@@ -1,4 +1,6 @@
-// Sends Hear's own emails through the Apps Script web app. The URL is a Supabase secret:
+// Sends Hear's own emails through Brevo when it is set up (Supabase secrets):
+//   supabase secrets set BREVO_API_KEY=... BREVO_SENDER_EMAIL=... BREVO_SENDER_NAME=Hear
+// and otherwise through the Apps Script web app:
 //   supabase secrets set APPS_SCRIPT_WEB_APP_URL=https://script.google.com/macros/s/.../exec
 // Optional: HEAR_APP_URL (links in emails, default the live site) and HEAR_SENDER_NAME.
 // Deployed with --no-verify-jwt: email_to_send() checks the signed-in user itself.
@@ -41,6 +43,11 @@ Deno.serve(async (req) => {
         return data as Record<string, unknown>;
       },
       scriptUrl: Deno.env.get("APPS_SCRIPT_WEB_APP_URL")?.trim(),
+      brevo: {
+        apiKey: Deno.env.get("BREVO_API_KEY") ?? "",
+        senderEmail: Deno.env.get("BREVO_SENDER_EMAIL") ?? "",
+        senderName: Deno.env.get("BREVO_SENDER_NAME") || undefined,
+      },
       appUrl: Deno.env.get("HEAR_APP_URL") || "https://hear.fsudolab.com",
       senderName: Deno.env.get("HEAR_SENDER_NAME") || "Hear",
       fetch,

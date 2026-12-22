@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { Link } from "@tanstack/react-router";
 import {
   CheckCircle2,
   FileText,
@@ -347,7 +348,7 @@ function DecidePanel({ doc }: { doc: CaseDocument }) {
   const { session } = useSession();
   const { run, busy } = useRun();
   const [remarks, setRemarks] = useState("");
-  const [sign, setSign] = useState(!!session?.user.hasSignature);
+  // An approved notice always carries the approver's eSignature (call of Dec 21).
   const hasSig = !!session?.user.hasSignature;
   const label = DOC_LABEL[doc.kind];
   return (
@@ -361,19 +362,22 @@ function DecidePanel({ doc }: { doc: CaseDocument }) {
         placeholder="Remarks (required if you return it for revision)"
         className={cn(inputClass, "h-auto py-2")}
       />
-      <label className={cn("flex items-center gap-2 text-sm", !hasSig && "text-muted-foreground")}>
-        <input
-          type="checkbox"
-          className="size-4 accent-[var(--primary)]"
-          checked={sign && hasSig}
-          disabled={!hasSig}
-          onChange={(e) => setSign(e.target.checked)}
-        />
-        {hasSig ? "Sign with my saved eSignature" : "Save an eSignature in Settings to sign"}
-      </label>
+      <p className={cn("text-sm", hasSig ? "text-muted-foreground" : "text-destructive")}>
+        {hasSig ? (
+          "Approving signs the notice with your saved eSignature."
+        ) : (
+          <>
+            Save your eSignature in{" "}
+            <Link to="/settings" className="font-medium underline">
+              Settings
+            </Link>{" "}
+            before you approve. An approved notice carries your signature.
+          </>
+        )}
+      </p>
       <div className="flex flex-wrap gap-2">
         <ConfirmButton
-          disabled={busy}
+          disabled={busy || !hasSig}
           className="rounded-xl"
           title={`Approve and issue this ${label}?`}
           summary={
@@ -385,14 +389,14 @@ function DecidePanel({ doc }: { doc: CaseDocument }) {
             { label: "Document", value: `${label} v${doc.version}` },
             {
               label: "Signature",
-              value: sign && hasSig ? "Signed with your eSignature" : "Not signed",
+              value: "Signed with your eSignature",
             },
             ...(remarks.trim() ? [{ label: "Remarks", value: remarks.trim() }] : []),
           ]}
           confirmLabel="Yes, approve and issue"
           onConfirm={() =>
             run(
-              () => getApi().decideDocument(doc.id, true, remarks, sign && hasSig),
+              () => getApi().decideDocument(doc.id, true, remarks, true),
               `${label} approved and issued.`,
             )
           }

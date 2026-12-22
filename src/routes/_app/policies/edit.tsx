@@ -8,6 +8,7 @@ import {
   ArrowUp,
   CircleAlert,
   CircleCheck,
+  FileText,
   FileUp,
   ListOrdered,
   Loader2,
@@ -28,6 +29,7 @@ import { UnsavedGuard } from "@/components/unsaved";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { fmtDateTime } from "@/lib/format";
+import { sampleCocSections } from "@/lib/documents";
 import { errorText, getApi, useHear, useSession } from "@/lib/hear";
 import { cocIssues, nextChildNumber, nextTopNumber, renumberCoc, sortCoc } from "@/lib/coc";
 import {
@@ -526,7 +528,7 @@ function Editor() {
             <Panel>
               <EmptyState
                 title="No sections yet"
-                body="Add the first section, or upload your existing Code of Conduct and let the reader fill the editor."
+                body="Add the first section, upload your existing Code of Conduct and let the reader fill the editor, or start from a sample and change it to fit your company."
                 action={
                   <>
                     <Button className="rounded-xl" onClick={addTop}>
@@ -536,6 +538,17 @@ function Editor() {
                     <Button variant="secondary" className="rounded-xl" onClick={pick}>
                       <FileUp className="h-4 w-4" />
                       Upload document
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      className="rounded-xl"
+                      onClick={() => {
+                        change(sampleCocSections());
+                        toast.success("Sample added. Check each section, then publish.");
+                      }}
+                    >
+                      <FileText className="h-4 w-4" />
+                      Start from a sample
                     </Button>
                   </>
                 }

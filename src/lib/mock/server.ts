@@ -529,6 +529,32 @@ export function createLocalApi(
     );
   }
 
+  /** May this person read, or post in, this chat? */
+  function chatAllowed(p: CasePermissions, ch: Channel, post: boolean) {
+    if (ch === "group") return post ? p.postGroupChat : p.viewGroupChat;
+    if (ch === "parties") return p.viewPartiesChat;
+    return !post && p.viewPrivateChat;
+  }
+
+  /** Once the Notice to Explain is issued, the people named in the report join the case chat. */
+  function addNamedPeople(db: DB, c: CaseRec) {
+    for (const id of c.involvedIds) {
+      const person = userById(db, id);
+      if (!person || !person.active || person.role === "admin") continue;
+      if (id === c.reporterId || id === c.accusedId || c.participantIds.includes(id)) continue;
+      c.participantIds.push(id);
+      log(db, c, `${person.name} joined the case chat (named in the report)`, null, "staff");
+      notify(
+        db,
+        id,
+        c.id,
+        "Added to a case",
+        `You were named in ${c.code}. You can now read and write in its case chat.`,
+        "messages",
+      );
+    }
+  }
+
   function permsFor(db: DB, c: CaseRec, u: UserRec, rel: Relation): CasePermissions {
     const closed = c.status === "closed" || c.status === "rejected";
     // Any eligible approver may decide; turning the privilege off removes them at once.
@@ -538,7 +564,12 @@ export function createLocalApi(
       viewReporter: rel !== "accused" || caseReporterVisibility(c) === "shown",
       viewEvidence: rel === "hr" || rel === "approver" || rel === "reporter",
       uploadEvidence: (rel === "reporter" || rel === "hr") && !closed,
-      viewPrivateChat: rel === "reporter" || rel === "hr",
+      // The earlier reporter–HR chat: read only, shown when something was said there.
+      viewPrivateChat:
+        (rel === "reporter" || rel === "hr") &&
+        db.messages.some((m) => m.caseId === c.id && m.channel === "private"),
+      // The private chat is between the reporter and the reported employee (call of Dec 21).
+      viewPartiesChat: (rel === "reporter" || rel === "accused") && noticeIssued(c),
       // One case chat for everyone in the case (Hear revisions #29).
       viewGroupChat:
         rel === "hr" ||
@@ -697,8 +728,10 @@ export function createLocalApi(
         awaitingApprover(c) &&
         eligibleApprovers(db, c).length === 0,
       assignedHr: c.assignedHrId ? ref(c.assignedHrId) : null,
-      // The reported employee reads what was reported (Hear revisions #31).
-      description: staffOrReporter || rel === "accused" ? c.description : null,
+      // The reported employee reads what was reported (Hear revisions #31), and so do the
+      // people in the case chat, who are asked about it (call of Dec 21).
+      description:
+        staffOrReporter || rel === "accused" || rel === "participant" ? c.description : null,
       source:
         c.sourceId === "other"
           ? staffOrReporter && c.sourceOther
@@ -1956,7 +1989,12 @@ export function createLocalApi(
         approve || remarks.trim().length >= 10,
         "Explain what HR should revise (at least 10 characters).",
       );
-      if (sign) need(u.signature, "Save your eSignature in Settings first.");
+      // An approved notice always carries the approver's signature (call of Dec 21).
+      if (sign || approve)
+        need(
+          u.signature,
+          "Save your eSignature in Settings first. An approved notice carries your signature.",
+        );
       d!.status = approve ? "approved" : "rejected";
       d!.approval = {
         byId: u.id,
@@ -1964,7 +2002,7 @@ export function createLocalApi(
         decision: approve ? "approved" : "rejected",
         remarks: remarks.trim(),
         signature:
-          sign && u.signature ? { name: u.name, image: u.signature, signedAt: iso() } : null,
+          approve && u.signature ? { name: u.name, image: u.signature, signedAt: iso() } : null,
       };
       const label = DOC_LABEL[d!.kind];
       if (!approve) {
@@ -1987,6 +2025,7 @@ export function createLocalApi(
       } else if (d!.kind === "nte") {
         c.status = "nte_issued";
         c.nteDueAt = new Date(now() + NTE_DEADLINE_DAYS * 86400_000).toISOString();
+        addNamedPeople(db, c);
         log(
           db,
           c,
@@ -2139,11 +2178,11 @@ export function createLocalApi(
       const db = await load();
       const u = me(db);
       const { c, rel } = getCaseFor(db, caseId, u);
-      need(permsFor(db, c, u, rel).manageParticipants, "Only HR can invite people to a case.");
+      need(permsFor(db, c, u, rel).manageParticipants, "Only HR can add people to a case.");
       const role = input.role;
       need(
         role === "witness" || role === "approver" || role === "involved",
-        "Choose a role for this invitation.",
+        "Choose a part in the case for this person.",
       );
       const email = input.email?.trim().toLowerCase() ?? "";
       const person = input.userId
@@ -2153,20 +2192,20 @@ export function createLocalApi(
       if (!person || !person.active) {
         return {
           sent: false,
-          message: `${label} doesn't have a Hear account yet, so they weren't sent an invitation.`,
+          message: `${label} doesn't have a Hear account yet, so they weren't added.`,
         };
       }
-      need(person.role !== "admin", "System Admin accounts are not invited to a case.");
+      need(person.role !== "admin", "System Admin accounts are not added to a case.");
+      need(
+        person.id !== c.accusedId || noticeIssued(c),
+        `${person.name} is the reported employee. They can join the case once the Notice to Explain is issued.`,
+      );
       need(!c.participantIds.includes(person.id), `${person.name} is already in this case.`);
       db.caseInvites ??= [];
-      const pending = db.caseInvites.find(
-        (invite) =>
-          invite.caseId === c.id &&
-          invite.userId === person.id &&
-          !invite.removedAt &&
-          !invite.acceptedAt,
-      );
-      need(!pending, `An invitation for ${person.name} is already pending.`);
+      // HR adds people directly (call of Dec 21); an invitation from before is replaced.
+      for (const old of db.caseInvites)
+        if (old.caseId === c.id && old.userId === person.id && !old.removedAt && !old.acceptedAt)
+          old.removedAt = iso();
       const invite = {
         id: uid("ci"),
         caseId: c.id,
@@ -2177,16 +2216,26 @@ export function createLocalApi(
         token: rand(20),
         invitedById: u.id,
         createdAt: iso(),
-        acceptedAt: null,
+        acceptedAt: iso(),
         removedAt: null,
       };
       db.caseInvites.unshift(invite);
+      c.participantIds.push(person.id);
+      touch(c);
       log(
         db,
         c,
-        `${person.name} was invited to the case as ${CASE_INVITE_ROLE_LABEL[role]}`,
+        `${person.name} was added to the case as ${CASE_INVITE_ROLE_LABEL[role]}`,
         u.id,
         "staff",
+      );
+      notify(
+        db,
+        person.id,
+        c.id,
+        "Added to a case",
+        `HR added you to ${c.code} as ${CASE_INVITE_ROLE_LABEL[role]}.`,
+        "messages",
       );
       commit(db);
       const summary: CaseInviteSummary = {
@@ -2194,7 +2243,7 @@ export function createLocalApi(
         name: invite.name,
         email: invite.email,
         role: invite.role,
-        status: "pending",
+        status: "accepted",
         token: invite.token,
         userId: invite.userId,
       };
@@ -2345,10 +2394,7 @@ export function createLocalApi(
       const u = me(db);
       const { c, rel } = getCaseFor(db, caseId, u);
       const p = permsFor(db, c, u, rel);
-      need(
-        ch === "group" ? p.viewGroupChat : p.viewPrivateChat,
-        "You are not part of this conversation.",
-      );
+      need(chatAllowed(p, ch, false), "You are not part of this conversation.");
       return db.messages
         .filter((m) => m.caseId === c.id && m.channel === ch)
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
@@ -2373,10 +2419,7 @@ export function createLocalApi(
       const m = db.messages.find(
         (x) => x.caseId === c.id && x.attachment?.path === attachment.path,
       );
-      need(
-        m && (m.channel === "group" ? p.viewGroupChat : p.viewPrivateChat),
-        "You do not have access to this file.",
-      );
+      need(m && chatAllowed(p, m.channel, false), "You do not have access to this file.");
       const blob = await getBlob(attachment.path);
       need(blob, "This file is no longer available on this device.");
       return URL.createObjectURL(blob!);
@@ -2391,10 +2434,8 @@ export function createLocalApi(
         c.status !== "closed" && c.status !== "rejected",
         "This case is closed. The conversation is kept for the record.",
       );
-      need(
-        ch === "group" ? p.postGroupChat : p.viewPrivateChat,
-        "You cannot post in this conversation.",
-      );
+      need(ch !== "private", "The private chat with HR has closed. Use the case chat.");
+      need(chatAllowed(p, ch, true), "You cannot post in this conversation.");
       const text = body.trim();
       need(
         (text.length > 0 || !!file) && text.length <= 2000,
@@ -2424,10 +2465,8 @@ export function createLocalApi(
         attachment,
       });
       const recipients =
-        ch === "private"
-          ? rel === "reporter"
-            ? [c.assignedHrId]
-            : [c.reporterId]
+        ch === "parties"
+          ? [u.id === c.reporterId ? c.accusedId : c.reporterId]
           : [
               c.assignedHrId,
               c.reporterId,
@@ -2445,7 +2484,7 @@ export function createLocalApi(
             db,
             r!,
             c.id,
-            ch === "private" ? "New private message" : "New message in case chat",
+            ch === "parties" ? "New private message" : "New message in case chat",
             `${c.code}: ${senderName} sent a message.`,
             "messages",
           );
@@ -2453,10 +2492,10 @@ export function createLocalApi(
       recordActivity(
         db,
         u.id,
-        ch === "private" ? "Sent a private message" : "Sent a message in case chat",
+        ch === "parties" ? "Sent a private message" : "Sent a message in case chat",
         {
           caseId: c.id,
-          audience: ch === "private" ? "reporter" : "staff",
+          audience: ch === "parties" ? "reporter" : "staff",
         },
       );
       commit(db);
@@ -2917,10 +2956,11 @@ export function createLocalApi(
       );
       const v = view(db, c, u, rel); // the assistant only sees what this user may see
       const msgs = p.viewPrivateChat ? await api.listMessages(caseId, "private") : [];
+      const parties = p.viewPartiesChat ? await api.listMessages(caseId, "parties") : [];
       const group = p.viewGroupChat ? await api.listMessages(caseId, "group") : [];
       return assistReply(
         v,
-        [...msgs, ...group],
+        [...msgs, ...parties, ...group],
         prompt,
         { name: u.name, position: u.position },
         now(),

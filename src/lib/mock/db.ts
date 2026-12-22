@@ -21,7 +21,7 @@ import type {
   TermsSection,
   MaintenanceStatus,
 } from "../types";
-import { CODE_OF_CONDUCT } from "../documents";
+import { sampleCocSections } from "../documents";
 import { SUGGESTED_TERMS } from "../terms";
 
 export interface UserRec {
@@ -858,25 +858,8 @@ export function seedTerms(publishedAt: string): TermsStore {
 
 /** Demo Code of Conduct, published once by the seeded HR officer. */
 export function seedCoc(publishedAt: string): CocStore {
-  const parents: Record<string, string> = {
-    "1": "Respect and dignity",
-    "2": "Health and safety",
-    "3": "Integrity",
-    "4": "Conflicts of interest",
-    "5": "Confidentiality",
-    "6": "Attendance and conduct",
-    "7": "Speaking up",
+  return {
+    versions: [{ version: 1, sections: sampleCocSections(), publishedAt, publishedById: "u_hr" }],
+    draft: null,
   };
-  const sections: CocSection[] = [];
-  for (const [n, title] of Object.entries(parents)) {
-    sections.push({ id: `coc${n}`, number: n, title, content: "" });
-    for (const s of CODE_OF_CONDUCT.filter((c) => c.section.split(".")[0] === n))
-      sections.push({
-        id: `coc${s.section.replace(".", "_")}`,
-        number: s.section,
-        title: s.title,
-        content: s.text,
-      });
-  }
-  return { versions: [{ version: 1, sections, publishedAt, publishedById: "u_hr" }], draft: null };
 }
