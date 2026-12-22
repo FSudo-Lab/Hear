@@ -188,7 +188,11 @@ function SystemPage() {
                     min={earliestDate}
                     onChange={(value) => {
                       setExpectedEndDate(value);
-                      setError(null);
+                      setError(
+                        value && expectedEndTime && expectedEndIsPast(value, expectedEndTime)
+                          ? "Choose a future date and time for the expected end."
+                          : null,
+                      );
                     }}
                     className="font-normal text-foreground"
                   />
@@ -201,16 +205,14 @@ function SystemPage() {
                     value={expectedEndTime}
                     min={expectedEndDate === earliestDate ? earliestTime : undefined}
                     onChange={(value) => {
-                      if (
-                        expectedEndDate === earliestDate &&
-                        value &&
-                        value < earliestTime
-                      ) {
-                        setError("Choose a future date and time for the expected end.");
-                        return;
-                      }
                       setExpectedEndTime(value);
-                      setError(null);
+                      setError(
+                        value &&
+                          expectedEndDate === earliestDate &&
+                          expectedEndIsPast(expectedEndDate, value)
+                          ? "Choose a future date and time for the expected end."
+                          : null,
+                      );
                     }}
                     className="font-normal text-foreground"
                   />
