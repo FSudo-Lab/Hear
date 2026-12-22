@@ -39,11 +39,7 @@ export function TermsSettings() {
         )}
       </div>
       {open && (
-        <TermsEditor
-          sections={sections}
-          setSections={setSections}
-          onClose={() => setOpen(false)}
-        />
+        <TermsEditor sections={sections} setSections={setSections} onClose={() => setOpen(false)} />
       )}
     </Panel>
   );

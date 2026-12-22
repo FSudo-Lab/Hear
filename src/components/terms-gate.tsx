@@ -77,7 +77,12 @@ export function TermsGate() {
               </Link>
             </span>
           </label>
-          <Button type="button" className="h-11 w-full" disabled={busy} onClick={() => void accept()}>
+          <Button
+            type="button"
+            className="h-11 w-full"
+            disabled={busy}
+            onClick={() => void accept()}
+          >
             {busy ? "Saving…" : "Accept and continue"}
           </Button>
         </div>

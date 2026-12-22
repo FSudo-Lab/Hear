@@ -17,7 +17,8 @@ export const Route = createFileRoute("/terms")({
   component: TermsPage,
 });
 
-const backClass = "inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline";
+const backClass =
+  "inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline";
 
 function TermsBack() {
   const { session, ready } = useSession();
@@ -51,7 +52,9 @@ function TermsPage() {
       <div className="mt-8">
         {terms.isLoading && <p className="text-sm text-muted-foreground">Loading the terms…</p>}
         {terms.isError && (
-          <p className="text-sm text-destructive">The terms could not be loaded. Refresh the page.</p>
+          <p className="text-sm text-destructive">
+            The terms could not be loaded. Refresh the page.
+          </p>
         )}
         {terms.data && <TermsDocument terms={terms.data} />}
       </div>

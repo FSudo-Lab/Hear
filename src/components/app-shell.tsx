@@ -378,6 +378,7 @@ function AppFrame({ children, signOut }: { children: ReactNode; signOut: () => P
   const { session } = useSession();
   const navigate = useNavigate();
   const path = useRouterState({ select: (s) => s.location.pathname });
+  const search = useRouterState({ select: (s) => s.location.search });
   const { theme, toggle } = useTheme();
   const { cardView } = useCardView();
   const maintenance = useMaintenanceStatus();
@@ -388,7 +389,6 @@ function AppFrame({ children, signOut }: { children: ReactNode; signOut: () => P
     await signOut();
     await navigate({ to: "/" });
   };
-  const search = useRouterState({ select: (s) => s.location.search });
   const onLauncher = path === "/dashboard" && !isOverview(search);
 
   return (

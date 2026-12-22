@@ -29,7 +29,9 @@ export function CardViewProvider({ userId, children }: { userId: string; childre
     }
   };
   return (
-    <CardViewContext.Provider value={{ cardView, setCardView }}>{children}</CardViewContext.Provider>
+    <CardViewContext.Provider value={{ cardView, setCardView }}>
+      {children}
+    </CardViewContext.Provider>
   );
 }
 

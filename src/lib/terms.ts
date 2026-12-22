@@ -22,7 +22,7 @@ export const SUGGESTED_TERMS: TermsSection[] = [
   {
     id: "confidentiality",
     title: "Confidentiality and your identity",
-    body: "Hear is confidential, not anonymous. HR and the approver assigned to your report can see your name. Whether the employee you report can see your name depends on the company's reporter-name setting at the time you file. That choice is saved on the case and does not change if the company setting changes later. When the setting is Hidden, the reported employee sees \"Confidential reporter\". When it is Shown, they see your full name.",
+    body: 'Hear is confidential, not anonymous. HR and the approver assigned to your report can see your name. Whether the employee you report can see your name depends on the company\'s reporter-name setting at the time you file. That choice is saved on the case and does not change if the company setting changes later. When the setting is Hidden, the reported employee sees "Confidential reporter". When it is Shown, they see your full name.',
   },
   {
     id: "retaliation",

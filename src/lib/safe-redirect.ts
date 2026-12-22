@@ -20,8 +20,7 @@ export function caseSignInSearch(
   if (parts.length !== 2 || parts[0] !== "cases") return undefined;
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(parts[1] ?? "")) return undefined;
   const rawInvite = url.searchParams.get("invite");
-  const invite =
-    rawInvite && /^[A-HJ-NP-Z2-9]{10,40}$/.test(rawInvite) ? rawInvite : undefined;
+  const invite = rawInvite && /^[A-HJ-NP-Z2-9]{10,40}$/.test(rawInvite) ? rawInvite : undefined;
   const redirect = `/cases/${parts[1]}`;
   return invite ? { redirect, invite } : { redirect };
 }

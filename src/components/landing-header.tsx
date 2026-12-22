@@ -5,11 +5,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Menu } from "lucide-react";
 import { useRef } from "react";
-import {
-  PublicAccountLinks,
-  PublicHeaderLogo,
-  PublicHeaderRow,
-} from "@/components/public-header";
+import { PublicAccountLinks, PublicHeaderLogo, PublicHeaderRow } from "@/components/public-header";
 import {
   Accordion,
   AccordionContent,
