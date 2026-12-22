@@ -194,3 +194,54 @@ describe("send-email Edge Function", () => {
     );
   });
 });
+
+describe("send-email through Brevo (call of Dec 21)", () => {
+  const BREVO = {
+    apiKey: "test-brevo-key",
+    senderEmail: "no-reply@fsudolab.com",
+    senderName: "Hear",
+  };
+  const brevoDeps = (status = 201, body: unknown = { messageId: "<m1@brevo>" }) => {
+    const calls: { url: string; headers: Record<string, string>; body: Record<string, unknown> }[] =
+      [];
+    const { d } = deps({
+      brevo: BREVO,
+      fetch: (async (url: string, init?: RequestInit) => {
+        calls.push({
+          url: String(url),
+          headers: init?.headers as Record<string, string>,
+          body: JSON.parse(String(init?.body)),
+        });
+        return new Response(JSON.stringify(body), { status });
+      }) as typeof fetch,
+    });
+    return { d, calls };
+  };
+
+  it("sends through Brevo when it is set up, even without Apps Script", async () => {
+    const { d, calls } = brevoDeps();
+    await sendHearEmail({ kind: "reported", code: "HEAR-26-7KQ4" }, { ...d, scriptUrl: undefined });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe("https://api.brevo.com/v3/smtp/email");
+    expect(calls[0]!.headers["api-key"]).toBe("test-brevo-key");
+    expect(calls[0]!.body["sender"]).toEqual({ email: "no-reply@fsudolab.com", name: "Hear" });
+    expect(calls[0]!.body["to"]).toEqual([{ email: "leo@demo.com", name: "Leo Garcia" }]);
+    expect(calls[0]!.body["subject"]).toBe(
+      "You have been named in a workplace report: HEAR-26-7KQ4",
+    );
+    expect(String(calls[0]!.body["htmlContent"])).toContain("Notice to Explain");
+  });
+
+  it("reports what Brevo refused", async () => {
+    const { d } = brevoDeps(400, { code: "invalid_parameter", message: "sender is not valid" });
+    await expect(sendHearEmail({ kind: "reported", code: "HEAR-26-7KQ4" }, d)).rejects.toThrow(
+      "The email could not be sent. sender is not valid",
+    );
+  });
+
+  it("ignores a Brevo setting without a sender", async () => {
+    const { d, posts } = deps({ brevo: { apiKey: "test-brevo-key", senderEmail: "" } });
+    await sendHearEmail({ kind: "reported", code: "HEAR-26-7KQ4" }, d);
+    expect(posts[0]!.url).toBe(SCRIPT);
+  });
+});

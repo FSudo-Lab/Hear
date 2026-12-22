@@ -20,8 +20,10 @@ export type EmailRequest =
 export interface SendEmailDeps {
   /** email_to_send(kind, ref) as the signed-in user. Throws with the database's message. */
   lookup(kind: EmailRequest["kind"], ref: string): Promise<Record<string, unknown>>;
-  /** The Apps Script web app URL (a Supabase secret). */
+  /** The Apps Script web app URL (a Supabase secret). Used when Brevo is not set up. */
   scriptUrl: string | undefined;
+  /** Brevo (Supabase secrets BREVO_API_KEY, BREVO_SENDER_EMAIL, BREVO_SENDER_NAME). */
+  brevo?: { apiKey: string; senderEmail: string; senderName?: string };
   /** Where links in the email point: the live site. */
   appUrl: string;
   senderName: string;
@@ -51,17 +53,26 @@ export function scriptUrlOk(url: string | undefined): url is string {
   return !!url && url.startsWith("https://script.google.com/macros/s/") && url.endsWith("/exec");
 }
 
+export const BREVO_URL = "https://api.brevo.com/v3/smtp/email";
+
+function brevoOk(b: SendEmailDeps["brevo"]): b is NonNullable<SendEmailDeps["brevo"]> {
+  return !!b && !!b.apiKey.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.senderEmail.trim());
+}
+
 export async function sendHearEmail(body: unknown, deps: SendEmailDeps): Promise<void> {
   const req = parse(body);
-  if (!scriptUrlOk(deps.scriptUrl))
+  const brevo = brevoOk(deps.brevo) ? deps.brevo : null;
+  if (!brevo && !scriptUrlOk(deps.scriptUrl))
     throw new EmailError("Hear email is not set up yet. Contact your System Admin.");
   const origin = deps.appUrl.replace(/\/+$/, "");
 
   let message: { subject: string; html: string };
   let to: string;
+  let toName = "";
   if (req.kind === "account") {
     const d = await deps.lookup("account", req.email);
     to = str(d["to"]);
+    toName = str(d["name"]);
     message = accountInviteMessage({
       to,
       name: str(d["name"]),
@@ -73,6 +84,7 @@ export async function sendHearEmail(body: unknown, deps: SendEmailDeps): Promise
   } else if (req.kind === "case") {
     const d = await deps.lookup("case", req.token);
     to = str(d["to"]);
+    toName = str(d["name"]);
     message = caseInviteMessage({
       to,
       name: str(d["name"]),
@@ -86,10 +98,37 @@ export async function sendHearEmail(body: unknown, deps: SendEmailDeps): Promise
   } else {
     const d = await deps.lookup("reported", req.code);
     to = str(d["to"]);
+    toName = str(d["name"]);
     message = reportedNoticeMessage({ to, name: str(d["name"]), code: str(d["code"]), origin });
   }
 
-  const response = await deps.fetch(deps.scriptUrl, {
+  if (brevo) {
+    const response = await deps.fetch(BREVO_URL, {
+      method: "POST",
+      headers: {
+        "api-key": brevo.apiKey.trim(),
+        accept: "application/json",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        sender: { email: brevo.senderEmail.trim(), name: brevo.senderName || deps.senderName },
+        to: [toName ? { email: to, name: toName } : { email: to }],
+        subject: message.subject,
+        htmlContent: message.html,
+      }),
+    });
+    if (response.ok) return;
+    let detail = "";
+    try {
+      const result = (await response.json()) as { message?: string };
+      detail = result.message ? ` ${result.message}` : "";
+    } catch {
+      detail = "";
+    }
+    throw new EmailError(`The email could not be sent.${detail}`);
+  }
+
+  const response = await deps.fetch(deps.scriptUrl!, {
     method: "POST",
     redirect: "follow",
     headers: { "content-type": "text/plain;charset=utf-8" },
