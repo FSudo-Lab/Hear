@@ -24,6 +24,7 @@ import { cocPublishProblem } from "../coc";
 import { isValidEffectivity } from "../documents";
 import { assistReply } from "../mock/assist";
 import { CocReadError, readCocFile } from "../mock/coc-reader";
+import { listenForChanges } from "./realtime";
 import {
   EVIDENCE_TYPES,
   MAX_EVIDENCE_BYTES,
@@ -1301,11 +1302,18 @@ export function createSupabaseApi(sb: SupabaseClient, origin = defaultOrigin()):
     },
 
     subscribe(cb) {
+      let me: string | undefined;
       // Supabase runs auth callbacks while holding its lock: call back afterwards.
-      const { data } = sb.auth.onAuthStateChange((event) => {
-        if (event !== "INITIAL_SESSION") setTimeout(cb, 0);
+      const { data } = sb.auth.onAuthStateChange((event, session) => {
+        me = session?.user.id;
+        if (event !== "INITIAL_SESSION") setTimeout(() => cb("session"), 0);
       });
-      return () => data.subscription.unsubscribe();
+      // Other people's changes, as they happen (Realtime; see ./realtime.ts).
+      const stopLive = listenForChanges(sb, () => me, cb);
+      return () => {
+        data.subscription.unsubscribe();
+        stopLive();
+      };
     },
   };
   return api;

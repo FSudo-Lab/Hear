@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { pullDemoDb } from "./demo-sync";
+import { isReferenceQuery } from "./live-refresh";
 import { createLocalApi } from "./mock/server";
 import { createSupabaseApi } from "./supabase/api";
 import { getSupabase } from "./supabase/client";
@@ -60,7 +61,12 @@ export function HearProvider({ children }: { children: ReactNode }) {
       if (!live) return;
       setBooted(true);
       // Shared data changed (this tab or another): refetch everything on screen.
-      unsub = getApi().subscribe(() => {
+      // Only queries on screen refetch now; the rest are marked stale for later.
+      unsub = getApi().subscribe((kind) => {
+        if (kind === "data") {
+          void qc.invalidateQueries({ predicate: (q) => !isReferenceQuery(q.queryKey) });
+          return;
+        }
         void qc.invalidateQueries();
         void getApi()
           .getSession()

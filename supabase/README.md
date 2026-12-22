@@ -129,6 +129,15 @@ Optional secrets: `HEAR_APP_URL` (where email links point, default
 `https://hear.fsudolab.com`) and `HEAR_SENDER_NAME` (default `Hear`).
 Redeploy the function after changing `supabase/functions/`.
 
+## Live updates
+
+Screens show other people's changes as they happen through Supabase Realtime (a
+websocket). `migrations/20261229000000_realtime.sql` adds the case tables, notifications
+and profiles to the `supabase_realtime` publication; run it after the migrations above
+(it is safe to run again). Realtime applies each listener's row-level security, so a
+change reaches only people who can already read that row. Without it the app still
+works, but screens update only on reload or when the tab regains focus.
+
 ## Adding a company
 
 The first company's System Admin adds a company in the app: **System →
