@@ -39,7 +39,8 @@ are read-only and are written through functions added in each feature's ticket.
    `20261224010000_h028_1_with_maintenance.sql`, then
    `20261225000000_h028_2_separation.sql`, then
    `20261226000000_h028_4_company_setup.sql`, then
-   `20261227000000_hear_revisions.sql`. With the Supabase CLI linked to the
+   `20261227000000_hear_revisions.sql`, then
+   `20261228000000_case_invite_reported.sql`. With the Supabase CLI linked to the
    project, `supabase db push` does the same.
 
    **Report options.** Run `seed/demo_reference.sql` for the same categories,
