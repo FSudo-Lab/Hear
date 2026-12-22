@@ -10,7 +10,7 @@ Unit tests always use the demo backend. Every feature runs on Supabase:
 | Accounts        | Sign in and out, sessions, forgot / reset / change password, own profile, notification preferences, eSignature, accounts created with a temporary password, account list and edits, Approver privilege |
 | Reports         | Filing (evidence files and links), case list, case view, deciding reports, dashboard, recent activity, people picker                                                                                   |
 | Notices         | NTE and NOD drafting, sending and approval; the written explanation; proceeding after the deadline                                                                                                     |
-| Case work       | People in a case, case invitations, private and group chat, evidence files, Hear Assist                                                                                                                |
+| Case work       | People in a case, case invitations, private and case chat, evidence files, Hear Assist                                                                                                                 |
 | HR and admin    | Statistics, CSV export, activity log, audit log, company settings, report options, Terms and Conditions, site-wide maintenance mode                                                                    |
 | Code of Conduct | Reading, editing, importing from a file, publishing                                                                                                                                                    |
 
@@ -40,7 +40,9 @@ are read-only and are written through functions added in each feature's ticket.
    `20261225000000_h028_2_separation.sql`, then
    `20261226000000_h028_4_company_setup.sql`, then
    `20261227000000_hear_revisions.sql`, then
-   `20261228000000_case_invite_reported.sql`. With the Supabase CLI linked to the
+   `20261228000000_case_invite_reported.sql`, then
+   `20261229000000_realtime.sql`, then
+   `20261230000000_case_chat_parties.sql`. With the Supabase CLI linked to the
    project, `supabase db push` does the same.
 
    **Report options.** Run `seed/demo_reference.sql` for the same categories,
@@ -205,8 +207,10 @@ older migration file:** some would put back functions without the company check.
 - The reported employee's view includes the description once they are notified;
   the reporter's name still follows the visibility setting.
 - Bucket `chat-files` is private: files sent in a case chat live under
-  `<case id>/<group|private>/` and open only for people who may read that
-  conversation; only people who may post there can upload.
+  `<case id>/<group|parties>/` and open only for people who may read that
+  conversation; only people who may post there can upload. `parties` is the
+  private chat between the reporter and the reported employee; files of the
+  earlier reporter–HR chat (`private`) still open for those two.
 - Storage buckets `evidence` and `coc-sources` are private. Evidence files live
   under `<case id>/`: the reporter and HR of an open case may upload there, and
   a file opens (through a 5-minute signed link) only for someone who may see that

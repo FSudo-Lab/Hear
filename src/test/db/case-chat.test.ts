@@ -14,11 +14,13 @@ const error = (p: Promise<unknown>) =>
     (e: Error) => e.message,
   );
 const view = async (who: string) =>
-  (await t.db.as<{ v: { relation: string; permissions: Record<string, boolean> } }>(
-    who,
-    "select public.get_case($1) as v",
-    [caseId],
-  ))[0]!.v;
+  (
+    await t.db.as<{ v: { relation: string; permissions: Record<string, boolean> } }>(
+      who,
+      "select public.get_case($1) as v",
+      [caseId],
+    )
+  )[0]!.v;
 const messages = (who: string, channel: string) =>
   t.db.as<{ m: { body: string }[] }>(who, "select public.list_messages($1, $2) as m", [
     caseId,
@@ -82,11 +84,12 @@ describe("case chat", () => {
   });
 
   it("lets HR add a person directly, without an invitation to accept", async () => {
-    const [{ r }] = (await t.db.as(
-      t.a.users.hr,
-      "select public.invite_to_case($1, $2, null, 'witness') as r",
-      [caseId, t.a.users.admin],
-    ).catch(() => [{ r: null }])) as [{ r: unknown }];
+    const [{ r }] = (await t.db
+      .as(t.a.users.hr, "select public.invite_to_case($1, $2, null, 'witness') as r", [
+        caseId,
+        t.a.users.admin,
+      ])
+      .catch(() => [{ r: null }])) as [{ r: unknown }];
     expect(r).toBeNull(); // System Admin accounts are not added to a case
 
     await t.db.as(t.a.users.hr, "select public.remove_participant($1, $2)", [
@@ -104,8 +107,8 @@ describe("case chat", () => {
     const u = t.a.users;
     await send(u.reporter, "parties", "Can we talk about the envelope?");
     await send(u.accused, "parties", "Yes.");
-    const [{ m }] = await messages(u.accused, "parties");
-    expect(m.map((x) => x.body)).toEqual(["Can we talk about the envelope?", "Yes."]);
+    const [row] = await messages(u.accused, "parties");
+    expect(row!.m.map((x) => x.body)).toEqual(["Can we talk about the envelope?", "Yes."]);
 
     for (const who of [u.hr, u.approver, u.other]) {
       expect(await error(messages(who, "parties"))).toMatch(/not part of this conversation/);

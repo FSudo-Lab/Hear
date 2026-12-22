@@ -71,6 +71,7 @@ const baseCase: CaseView = {
     viewEvidence: true,
     uploadEvidence: false,
     viewPrivateChat: false,
+    viewPartiesChat: false,
     viewGroupChat: true,
     postGroupChat: false,
     manageParticipants: false,
@@ -237,7 +238,9 @@ describe("Document format, paper size, and NOD effectivity", () => {
     }
 
     render(<ControlledNte />);
-    const subject = document.querySelector<HTMLElement>('[data-placeholder="Click to add subject"]')!;
+    const subject = document.querySelector<HTMLElement>(
+      '[data-placeholder="Click to add subject"]',
+    )!;
     let writes = 0;
     Object.defineProperty(subject, "innerText", {
       configurable: true,

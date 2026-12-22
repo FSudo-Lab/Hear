@@ -18,16 +18,18 @@ import {
 } from "@/lib/types";
 
 /**
- * Two separate conversations: the private reporter–HR thread (only those two sides)
- * and the case chat for everyone in the case (HR, approvers, the reporter, the reported
- * employee once notified, and people HR adds). In the case chat the reported employee sees
- * the reporter as "Confidential reporter" when the company hides reporters' names.
+ * The case chat for everyone in the case (HR, approvers, the reporter, the reported employee
+ * once notified, the people named in the report from the NTE on, and people HR adds), and the
+ * private chat between the reporter and the reported employee from the NTE on (call of Dec 21).
+ * The reported employee sees the reporter as "Confidential reporter" when the company hides
+ * reporters' names. The earlier reporter–HR chat stays readable when something was said there.
  */
 export function ChatColumn({ c }: { c: CaseView }) {
   const p = c.permissions;
   const channels: Channel[] = [
-    ...(p.viewPrivateChat ? (["private"] as const) : []),
+    ...(p.viewPartiesChat ? (["parties"] as const) : []),
     ...(p.viewGroupChat ? (["group"] as const) : []),
+    ...(p.viewPrivateChat ? (["private"] as const) : []),
   ];
   const [ch, setCh] = useState<Channel | null>(channels[0] ?? null);
   useEffect(() => {
@@ -48,7 +50,7 @@ export function ChatColumn({ c }: { c: CaseView }) {
 
   const reporterSide = c.relation === "reporter";
   const label = (x: Channel) =>
-    x === "private" ? (reporterSide ? "Private with HR" : "Private with reporter") : "Case chat";
+    x === "parties" ? "Private chat" : x === "private" ? "Earlier with HR" : "Case chat";
 
   return (
     <section aria-label="Chat" className="flex h-full min-h-0 flex-col">
@@ -60,7 +62,10 @@ export function ChatColumn({ c }: { c: CaseView }) {
         <div
           role="tablist"
           aria-label="Conversation"
-          className="mt-3 grid shrink-0 grid-cols-2 gap-1 rounded-xl bg-muted p-1"
+          className={cn(
+            "mt-3 grid shrink-0 gap-1 rounded-xl bg-muted p-1",
+            channels.length > 2 ? "grid-cols-3" : "grid-cols-2",
+          )}
         >
           {channels.map((x) => (
             <button
@@ -83,19 +88,26 @@ export function ChatColumn({ c }: { c: CaseView }) {
       )}
       <p className="mt-2 flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
         <Lock className="h-3 w-3" />
-        {ch === "private"
+        {ch === "parties"
           ? reporterSide
-            ? "Only you and HR can read this."
-            : "Only HR and the reporter can read this."
-          : c.reporterNameVisibility === "shown"
-            ? "Visible to HR, the approvers and people HR added. Reporter names are visible to case viewers."
-            : "Visible to HR, the approvers and people HR added. The reporter's name stays hidden from the reported employee."}
+            ? "Only you and the reported employee can read this."
+            : c.reporterNameVisibility === "shown"
+              ? "Only you and the reporter can read this."
+              : "Only you and the reporter can read this. The reporter's name stays hidden."
+          : ch === "private"
+            ? "Earlier messages between the reporter and HR. This chat has closed."
+            : c.reporterNameVisibility === "shown"
+              ? "Visible to HR, the approvers and people HR added. Reporter names are visible to case viewers."
+              : "Visible to HR, the approvers and people HR added. The reporter's name stays hidden from the reported employee."}
       </p>
       <Thread
         key={ch}
         c={c}
         ch={ch}
-        canPost={!closed && (ch === "private" ? p.viewPrivateChat : p.postGroupChat)}
+        canPost={
+          !closed &&
+          (ch === "parties" ? p.viewPartiesChat : ch === "group" ? p.postGroupChat : false)
+        }
         closed={closed}
       />
     </section>
@@ -356,16 +368,12 @@ function Participants({ c }: { c: CaseView }) {
       detail: `${x.userCode} · ${x.position}`,
     }));
 
-  async function sendInvite(target: { userId?: string; email?: string }) {
-    const box: { result?: CaseInviteResult } = {};
+  // HR adds people directly; there is no invitation to accept (call of Dec 21).
+  async function addPerson(target: { userId?: string; email?: string }) {
     const sent = await run(async () => {
-      box.result = await getApi().inviteToCase(c.id, { ...target, role });
-      const result = box.result;
-      if (!result?.sent || !result.invite) {
-        throw new Error(result?.message ?? "The invitation was not sent.");
-      }
-      await getApi().sendEmail({ kind: "case", token: result.invite.token });
-    }, "Invitation email sent.");
+      const result: CaseInviteResult = await getApi().inviteToCase(c.id, { ...target, role });
+      if (!result.sent) throw new Error(result.message ?? "The person was not added.");
+    }, "Added to the case.");
     if (sent) {
       setPick("");
       setEmail("");
@@ -385,7 +393,8 @@ function Participants({ c }: { c: CaseView }) {
         <p className="text-sm font-semibold">People in the group chat</p>
         <p className="text-xs text-muted-foreground">
           HR{c.assignedHr ? ` (${c.assignedHr.name})` : ""} and the approver can always read it.
-          Invited people join only after they accept the email.
+          People named in the report join when the Notice to Explain is issued. People you add join
+          at once.
         </p>
         {c.participants.length === 0 ? (
           <p className="text-sm text-muted-foreground">No one added yet.</p>
@@ -465,11 +474,11 @@ function Participants({ c }: { c: CaseView }) {
               value={pick}
               onChange={setPick}
               options={options}
-              placeholder="Invite someone with an account"
+              placeholder="Add someone with an account"
               searchPlaceholder="Search name or ID…"
             />
             <label className="block space-y-1 text-xs text-muted-foreground">
-              Or invite by email
+              Or add by email
               <input
                 type="email"
                 value={email}
@@ -503,10 +512,10 @@ function Participants({ c }: { c: CaseView }) {
               size="sm"
               className="w-full rounded-xl"
               disabled={(!pick && !email.trim()) || busy}
-              onClick={() => void sendInvite(pick ? { userId: pick } : { email: email.trim() })}
+              onClick={() => void addPerson(pick ? { userId: pick } : { email: email.trim() })}
             >
               <UserPlus className="h-4 w-4" />
-              Send invitation
+              Add to case
             </Button>
           </div>
         )}
